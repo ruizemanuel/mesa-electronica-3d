@@ -11,7 +11,7 @@ El entorno (mesa, lámpara, herramientas, taza, silla) usa assets **OpenUSD de [
 ```bash
 pnpm install
 pnpm dev          # http://localhost:5173
-pnpm test         # tests de la física (MNA, transitorio, diodos, capacitores, instrumentos, térmica, fusibles)
+pnpm test         # tests de la física (MNA, transitorio, AC, diodos, capacitores, instrumentos, térmica, fusibles) y de la corrección de ejercicios
 pnpm build
 ```
 
@@ -63,7 +63,7 @@ La imagen de vista previa del link (`public/og.jpg`, 1200×630) también sale de
 | Circuito | Análisis nodal modificado (MNA) exacto, con gmin de 1 pS como SPICE. Cables, puentes y puntas tienen su resistencia (30 / 15 / 50 mΩ). Con diodos, el sistema no es lineal: se resuelve con **Newton-Raphson**, linealizando cada juntura en cada iteración y limitando el paso de tensión como SPICE (`pnjlim`). Cada paso arranca desde la solución anterior, así converge en 1 o 2 iteraciones. |
 | Análisis transitorio | Con capacitores o con el generador encendido, el circuito se integra en el tiempo con un **paso propio**, más fino que los 20 ms del bucle: 64 puntos por período de la señal, 250 por pantalla del osciloscopio y 16 por constante de tiempo (de 0,25 µs a 1 ms). Cada capacitor se reemplaza por su **modelo de compañía con integración trapezoidal**; después de cada discontinuidad (flanco de la cuadrada, puente que se saca, cambio CV/CC de la fuente) se dan pasos de **Euler implícito**, en medios pasos para que la matriz no cambie, y así no aparece el *ringing* del trapezoidal. Con el generador, el período se divide en una cantidad entera de pasos para que los flancos caigan justo al principio de uno. La matriz se factoriza una vez por cuadro y se guarda la respuesta a cada entrada (fuentes, historia de cada capacitor, corriente de cada juntura): cada paso es una superposición y **Newton-Raphson se resuelve solo en las junturas** (un sistema de k×k). Cuesta ≈ 0,7 µs por paso en una PC, así entran miles por cuadro. |
 | Capacitores | **Cerámicos** X7R (1 nF – 470 nF, ±10 %, con su código «104») y **electrolíticos** (1 µF – 1000 µF, ±20 %, 25 V o 16 V) con ESR = tan δ / ωC y la lata del tamaño real. El electrolítico tiene **polaridad**: al revés conduce como un diodo (≈ 1 mA con 1,5 V inversos) y se calienta según la superficie de la lata; arriba de 125 °C se infla y queda abierto. Con los 200 mA del generador solo se entibia. Se pueden descargar (un corto con el destornillador). |
-| Generador de funciones | Senoidal, cuadrada y triangular de 0,1 Hz a 20 kHz, amplitud hasta 20 Vpp y offset ±10 V (se recortan entre sí). **Salida de 50 Ω**: en el filtro RC la frecuencia de corte medida da un poco menor que la teórica, como en el laboratorio. La masa del BNC va a la **tierra del enchufe**. |
+| Generador de funciones | Senoidal, cuadrada y triangular de 0,1 Hz a 20 kHz, amplitud hasta 20 Vpp y offset ±10 V (se recortan entre sí). **Salida de 50 Ω**: en el RC se suma a R en la constante de tiempo; en el pasabajos, la fc medida contra la amplitud programada da un poco menor que la teórica (comparando con CH1, que mide la entrada real del filtro, no). La masa del BNC va a la **tierra del enchufe**. |
 | Osciloscopio | 2 canales, 8 bits (25 niveles por división, con ruido de medio nivel), recorte a ±5 div, puntas ×10 de **10 MΩ**. Base de tiempo de 1 µs a 1 s/div (ROLL desde 100 ms/div), posición horizontal, **disparo por flanco** con histéresis e interpolado a fracción de muestra (la traza queda quieta), modos AUTO / NORMAL / SINGLE y RUN/STOP. Acoplamiento DC, AC (≈ 7 Hz) o GND. **Mediciones** (Vpp, promedio y eficaz sobre períodos enteros, frecuencia y **fase** entre canales), **cursores** de tiempo (con la tensión de la traza en cada uno) y de tensión, y **AUTOSET**. Su masa también es la del enchufe: apoyar la pinza en un nodo que no es la masa del generador lo cortocircuita (**lazo de masa**), y el panel lo advierte. |
 | Resistores | Valor real dentro de la tolerancia (±5 % carbón, ±1 % metal film), coeficiente térmico (carbón ≈ −400 ppm/°C, metal ≈ +35 ppm/°C), modelo térmico de 1.er orden (~150 °C a potencia nominal), humo arriba de 230 °C, se quema (abierto) a 340 °C. Código de colores IEC 60062. |
 | Diodos | Modelo de Shockley `I = Is·(e^(V/nVt) − 1)` con resistencia serie. **1N4007** con el modelo SPICE clásico (0,55 V a 1 mA, 0,91 V a 1 A). Cada muestra tiene su propia Vf dentro de la dispersión del lote, la Vf baja ≈ 2 mV/°C al calentarse y hay modelo térmico de 1.er orden (Rth 50 °C/W). |
@@ -88,13 +88,28 @@ Con diodos:
 Capacitores y señales:
 
 - **Carga y descarga RC**: una cuadrada de 0 a 5 V sobre 10 kΩ y 100 nF. Con los cursores de tiempo se mide τ en el 63,2 % del salto (≈ 1 ms, más los 50 Ω del generador). A 1 kHz ya no le da el tiempo de cargarse.
-- **Filtro RC pasabajos**: 1 kΩ y 100 nF (fc ≈ 1,59 kHz). Se barre la frecuencia y se busca dónde la salida cae al 70,7 % y atrasa 45° (el osciloscopio mide la fase); a 10 × fc, −20 dB. Con una cuadrada, el filtro redondea los flancos.
+- **Filtro RC pasabajos**: 1 kΩ y 100 nF (fc ≈ 1,59 kHz). Se barre la frecuencia y se busca dónde la salida cae al 70,7 % y atrasa 45° (el osciloscopio mide la fase); a 10 × fc, −20 dB. Comparando con CH1 los 50 Ω del generador no cuentan (CH1 mide la entrada real del filtro); comparando con la amplitud programada, sí, y la fc da menor. Con una cuadrada, el filtro redondea los flancos.
 
 En los tres, el osciloscopio arranca con las puntas puestas y escalas razonables (como lo dejaría un ayudante de laboratorio); las puntas y la pinza de masa se pueden mover como las del multímetro. Con «Ver valores teóricos» el panel muestra τ, fc, ganancia y fase o ripple con los valores nominales y con los reales.
 
 En 3D, el electrolítico tiene la funda con la franja del negativo y la válvula en cruz del techo (que se abomba si se infla); el cerámico, su gota naranja con el código impreso.
 
 En 3D, el LED de 5 mm tiene la pata del ánodo más larga (el sobrante queda como codo al calzarla en el protoboard), el borde plano del lado del cátodo y el marco interno visible a través del epoxi; encendido, el epoxi emite, aparece un halo y una luz ilumina la placa. El 1N4007 tiene la banda del cátodo y la leyenda impresa.
+
+## Ejercicios con corrección automática
+
+Cada circuito guía tiene un **modo Ejercicio** (selector «Práctica guiada / Ejercicio» del panel): los valores de los componentes salen al azar y quedan **tapados** (los resistores llevan una cinta de papel con su nombre, como hace un docente; los capacitores, sin su código ni su valor impreso; el panel y las etiquetas no muestran valores ni temperaturas). Hay consignas del tipo «medí la potencia en R2», «medí τ», «encontrá fc» o «¿cuántos dB atenúa a 12 kHz?», y la respuesta se escribe con su unidad (coma o punto, y prefijo en la lista o escrito: `4,7 mA`, `1,59k`).
+
+- **La referencia sale de la física, no de la fórmula.** Se simula la medición en un banco gemelo con los mismos componentes reales: el voltímetro de 10 MΩ cargando el circuito, el amperímetro en serie con su shunt, los 50 Ω del generador, las puntas de 10 MΩ del osciloscopio y lo que cambian los resistores y los diodos al calentarse (la lectura válida va de recién conectado a régimen térmico). Las frecuencias de corte, fases y atenuaciones salen de un **análisis AC** (MNA con números complejos); τ, del Thévenin que ve el capacitor con la cuadrada en régimen periódico; el ripple y la media del rectificador, de simular el transitorio.
+- **La tolerancia es la del instrumento.** Multímetro: ±(% + dígitos) del rango que elige el autorango para ese valor (el multímetro de la app siempre cumple su especificación; hay un test que lo verifica con miles de lecturas). Osciloscopio: los niveles del conversor (25 por división) y la separación de los puntos de la pantalla para los cursores, con escalas razonables. No depende de cómo quedaron los instrumentos: si no, un rango grueso «compraría» tolerancia. Al terminar cada consigna se muestran la medición de referencia y la cuenta de la tolerancia.
+- **Si la respuesta está fuera, explica qué pasó** cuando reconoce el error: el prefijo, la tensión de otro componente o la de la fuente, la resistencia medida en el circuito (con los caminos en paralelo) o con la fuente encendida, el valor sin el voltímetro, el 50 % en vez del 63,2 %, 5τ, ω en vez de f, el punto de −6 dB, olvidarse los 50 Ω del generador, el valor eficaz en vez del pico a pico, 10·log en vez de 20·log, la fuente en otra tensión que la pedida… y avisa si hay un componente quemado o dado vuelta.
+- **Puntaje:** tres intentos por consigna (10, 7 y 4 puntos). «Compartir resultado» abre la hoja de compartir del celular (o copia el resumen en la PC), con el link del ejercicio: `?ejercicio=serie-4821` arma exactamente el mismo circuito, con las mismas muestras de componentes.
+
+Hay tests que cierran el lazo: arman cada ejercicio en el banco, miden como un alumno con el multímetro y el osciloscopio de la app (cursores en la carga del RC, barrido de frecuencia del pasabajos, ripple en AC) y verifican que la corrección acepta esas lecturas; y otros contra soluciones a mano (divisor con la carga del voltímetro, τ = C·(R + 50 Ω), fc con CH1 como referencia).
+
+## Accesibilidad
+
+Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo, cursores, modo) son grupos de radio: `role="radiogroup"` con su nombre, cada opción `role="radio"` con `aria-checked`, foco itinerante y flechas para elegir (Inicio y Fin van a los extremos). Los botones que se prenden y apagan (CH1, CH2, OUTPUT, STOP, los puentes, el sonido) llevan `aria-pressed`, los de símbolos (▲ ▼ ◀ ▶ ↗ ↘) tienen nombre, y el foco del teclado se ve. En el celular, el teclado achica la página (`interactive-widget=resizes-content`) para que el campo que se edita quede a la vista.
 
 ## Controles
 
@@ -108,9 +123,9 @@ En 3D, el LED de 5 mm tiene la pata del ánodo más larga (el sobrante queda com
 ## Estructura
 
 ```
-src/sim/      física pura y testeada (mna, transient, resistor, diode, capacitor, psu, dmm, fgen, scope, circuits, bench)
+src/sim/      física pura y testeada (mna, transient, ac, resistor, diode, capacitor, psu, dmm, fgen, scope, circuits, bench, exercise)
 src/scene/    three.js: mundo, protoboard, LED y diodos, capacitores, multímetro, fuente, osciloscopio, generador, puntas/cables, picking
-src/ui/       panel lateral, curva I-V y pantalla del osciloscopio
+src/ui/       panel lateral, ejercicios, accesibilidad, curva I-V y pantalla del osciloscopio
 tools/        descarga y conversión de assets SimReady
 ```
 

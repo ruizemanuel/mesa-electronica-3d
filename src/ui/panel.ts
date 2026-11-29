@@ -4,8 +4,11 @@ import { CIRCUITS, type CircuitGroup } from "../sim/circuits";
 import { DIODE_TYPES, type DiodeType } from "../sim/diode";
 import { DIAL_FUNCTIONS, DIAL_LABEL, type Dial, type Jack } from "../sim/dmm";
 import { WAVES, WAVE_LABEL, formatFreq, type Wave } from "../sim/fgen";
-import { colorBands, eSeriesValues, formatSI, type PowerRating, type ResistorSpec } from "../sim/resistor";
+import { colorBands, eSeriesValues, formatSI, techOf, type PowerRating, type ResistorSpec } from "../sim/resistor";
 import { TDIVS, VDIVS, type Oscilloscope } from "../sim/scope";
+import { setupText, type ExerciseSession } from "../sim/exercise";
+import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
+import { ExerciseView } from "./exerciseview";
 import { graticuleRect } from "./scopescreen";
 import { version } from "../../package.json";
 
@@ -40,6 +43,11 @@ export interface PanelActions {
   flipCap(id: string): void;
   dischargeCap(id: string): void;
   replaceCap(id: string): void;
+  /** Práctica guiada (valores a la vista) o ejercicio (valores tapados y corrección). */
+  setMode(mode: "practice" | "exercise"): void;
+  /** Otro ejercicio del mismo circuito. */
+  newExercise(): void;
+  share(text: string): void;
 }
 
 interface Note {
@@ -109,6 +117,9 @@ export class Panel {
   /** Canvas de la pantalla del osciloscopio (el mismo que usa el modelo 3D como textura). */
   scopeCanvas: HTMLCanvasElement | null = null;
   private dragCursor: 0 | 1 | null = null;
+  /** Ejercicio en curso (valores tapados) o null en la práctica guiada. */
+  private session: ExerciseSession | null = null;
+  private exerciseUrl = "";
 
   constructor(
     private readonly bench: Bench,
@@ -120,17 +131,34 @@ export class Panel {
     this.render();
   }
 
+  /** Pasa a un ejercicio (o vuelve a la práctica con null). Hay que llamar a render() después. */
+  setExercise(session: ExerciseSession | null, url = ""): void {
+    this.session = session;
+    this.exerciseUrl = url;
+    if (session) {
+      this.showTheory = false;
+      this.showTruth = false;
+    }
+  }
+  get hidden(): boolean {
+    return this.session !== null;
+  }
+
   /** Re-renderiza la estructura (al cambiar de circuito). */
   render(): void {
     const b = this.bench;
     const c = b.circuit;
+    const ex = this.session?.ex;
+    const desc = ex
+      ? `Los valores de los componentes están tapados: medilos con los instrumentos y respondé las consignas. ${setupText(ex)}`
+      : c.description;
     this.root.innerHTML = `
       <header class="brand">
         <div>
           <h1>Mesa de electrónica</h1>
           <p>Assets 3D: <a href="https://huggingface.co/datasets/nvidia/simready-assets" target="_blank" rel="noopener">NVIDIA SimReady</a> (CC-BY-4.0) · <a href="${REPO}" target="_blank" rel="noopener">código en GitHub</a> · <a href="${REPO}/releases" target="_blank" rel="noopener" title="Novedades de cada versión">v${version}</a></p>
         </div>
-        <button class="icon" id="mute" title="Sonido">🔊</button>
+        <button class="icon" id="mute" title="Sonido" aria-label="Silenciar">🔊</button>
       </header>
 
       <section>
@@ -140,13 +168,15 @@ export class Panel {
             .map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${x.name}</option>`)
             .join("")}</optgroup>`,
         ).join("")}</select>
-        <p class="desc">${c.description}</p>
+        <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}">Ejercicio</button></div>
+        <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
           .map(([k, v]) => `<button data-view="${k}">${v.name}</button>`)
           .join("")}</div>
       </section>
 
       <section class="hint" id="hint"></section>
+${ex ? `<section class="exercise" id="exercise" aria-label="Ejercicio"></section>` : ""}
 
       <section>
         <h2>Multímetro</h2>
@@ -157,7 +187,7 @@ export class Panel {
         </div>
         <div class="row">
           <label class="lbl">Punta roja en</label>
-          <div class="seg" id="jack">${(["VOhm", "mA", "A"] as Jack[]).map((j) => `<button data-jack="${j}">${JACK_LABEL[j]}</button>`).join("")}</div>
+          <div class="seg" id="jack" aria-label="Borna de la punta roja">${(["VOhm", "mA", "A"] as Jack[]).map((j) => `<button data-jack="${j}">${JACK_LABEL[j]}</button>`).join("")}</div>
         </div>
         <div class="row buttons">
           <button data-dmm="SELECT" class="select">SELECT</button><button data-dmm="RANGE">RANGE</button><button data-dmm="HOLD">HOLD</button><button data-dmm="REL">REL Δ</button>
@@ -226,13 +256,26 @@ ${this.scopeHtml()}
         }
       </section>
 
-      <section>
+      ${
+        ex
+          ? `<section>
+        <h2>Cómo se corrige</h2>
+        <ul class="tasks rules">
+          <li>La respuesta sale de la física del circuito real, no de la fórmula: con la carga del voltímetro, la caída del amperímetro, los 50 Ω del generador y lo que cambian los resistores al calentarse.</li>
+          <li>Se acepta el error propio del instrumento: ±(% + dígitos) del rango que elige el autorango del multímetro, o los niveles del conversor y la separación de los puntos del osciloscopio con escalas razonables.</li>
+          <li>Tres intentos por consigna (10, 7 y 4 puntos). Si te equivocás, te dice qué pudo haber pasado.</li>
+          <li>El link del ejercicio arma exactamente el mismo circuito: sirve para compartirlo o repetirlo.</li>
+        </ul>
+        <div id="theory" hidden></div>
+      </section>`
+          : `<section>
         <h2>Guía</h2>
         <ol class="tasks">${c.tasks.map((t) => `<li>${t}</li>`).join("")}</ol>
         <label class="check"><input type="checkbox" id="showTheory"> Ver valores teóricos (nominales, instrumento ideal)</label>
         <label class="check"><input type="checkbox" id="showTruth"> Ver solución real del circuito (sin el multímetro)</label>
         <div id="theory"></div>
-      </section>
+      </section>`
+      }
 
       <section class="help">
         <h2>Controles</h2>
@@ -261,17 +304,26 @@ ${this.scopeHtml()}
     vset.addEventListener("change", () => this.act.setPsu(Number(vset.value), null));
     iset.addEventListener("change", () => this.act.setPsu(null, Number(iset.value)));
     $("note").addEventListener("click", () => this.noteReading());
-    ($("showTheory") as HTMLInputElement).checked = this.showTheory;
-    ($("showTruth") as HTMLInputElement).checked = this.showTruth;
-    $("showTheory").addEventListener("change", (e) => {
-      this.showTheory = (e.target as HTMLInputElement).checked;
-      this.updateTheory();
-      this.renderIv();
-    });
-    $("showTruth").addEventListener("change", (e) => {
-      this.showTruth = (e.target as HTMLInputElement).checked;
-      this.updateTheory();
-    });
+    this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        if (!btn.classList.contains("on")) this.act.setMode(btn.dataset.mode as "practice");
+      }),
+    );
+    const st = this.root.querySelector<HTMLInputElement>("#showTheory");
+    const sr = this.root.querySelector<HTMLInputElement>("#showTruth");
+    if (st && sr) {
+      st.checked = this.showTheory;
+      sr.checked = this.showTruth;
+      st.addEventListener("change", () => {
+        this.showTheory = st.checked;
+        this.updateTheory();
+        this.renderIv();
+      });
+      sr.addEventListener("change", () => {
+        this.showTruth = sr.checked;
+        this.updateTheory();
+      });
+    }
     this.els.calcV.addEventListener("change", () => this.updateCalc());
     this.els.calcI.addEventListener("change", () => this.updateCalc());
 
@@ -280,8 +332,9 @@ ${this.scopeHtml()}
     for (const id of ivIds) delete this.els[id]; // los del circuito anterior ya no están en la página
     if (ivAdd) {
       for (const id of ivIds) this.els[id] = $(id);
+      // en un ejercicio el valor de R está tapado: hay que medirlo
       const r1 = c.resistors[0]?.spec.nominal;
-      if (r1) (this.els.ivR as HTMLInputElement).value = String(r1);
+      if (r1 && !ex) (this.els.ivR as HTMLInputElement).value = String(r1);
       ivAdd.addEventListener("click", () => this.addIvPoint());
     }
 
@@ -292,6 +345,11 @@ ${this.scopeHtml()}
     this.renderCaps();
     this.renderNotes();
     this.renderIv();
+    if (this.session) {
+      const view = new ExerciseView(b, this.session, c.name, this.exerciseUrl, { newExercise: () => this.act.newExercise(), share: (t) => this.act.share(t) });
+      view.mount($("exercise"));
+    }
+    initRadioGroups(this.root, () => this.update());
     this.update();
   }
 
@@ -302,7 +360,7 @@ ${this.scopeHtml()}
       <section>
         <h2>Generador de funciones</h2>
         <div class="readout gen" id="genReadout">—</div>
-        <div class="seg wave" id="genWave">${WAVES.map((w) => `<button data-wave="${w}">${WAVE_LABEL[w]}</button>`).join("")}</div>
+        <div class="seg wave" id="genWave" aria-label="Forma de onda">${WAVES.map((w) => `<button data-wave="${w}">${WAVE_LABEL[w]}</button>`).join("")}</div>
         <div class="row three">
           <label>Frecuencia <input id="genFreq" type="number" min="0.1" max="20000" step="any"> Hz</label>
           <label>Amplitud <input id="genVpp" type="number" min="0.002" max="20" step="0.1"> Vpp</label>
@@ -341,8 +399,8 @@ ${this.scopeHtml()}
         <div class="sc-ch ch${c + 1}">
           <button class="chbtn" data-ch="${c}">CH${c + 1}</button>
           <select data-vdiv="${c}" aria-label="Escala vertical CH${c + 1}">${vdivOpts}</select>
-          <span class="nudge"><button data-pos="${c}" data-d="1" title="Subir la traza">▲</button><button data-pos="${c}" data-d="-1" title="Bajar la traza">▼</button></span>
-          <div class="seg mini">${(["DC", "AC", "GND"] as const).map((k) => `<button data-cpl="${c}" data-v="${k}">${k}</button>`).join("")}</div>
+          <span class="nudge"><button data-pos="${c}" data-d="1" title="Subir la traza CH${c + 1}" aria-label="Subir la traza CH${c + 1}">▲</button><button data-pos="${c}" data-d="-1" title="Bajar la traza CH${c + 1}" aria-label="Bajar la traza CH${c + 1}">▼</button></span>
+          <div class="seg mini" aria-label="Acoplamiento CH${c + 1}">${(["DC", "AC", "GND"] as const).map((k) => `<button data-cpl="${c}" data-v="${k}">${k}</button>`).join("")}</div>
         </div>`;
     return `
       <section class="scope-sec">
@@ -355,19 +413,19 @@ ${this.scopeHtml()}
         <div class="sc-row">
           <label class="lbl">Horizontal</label>
           <select id="scTdiv" aria-label="Base de tiempo">${TDIVS.map((t) => `<option value="${t}">${fmtDiv(t, "s")}/div</option>`).join("")}</select>
-          <span class="nudge"><button data-hpos="-1" title="Mover a la izquierda">◀</button><button data-hpos="1" title="Mover a la derecha">▶</button></span>
+          <span class="nudge"><button data-hpos="-1" title="Mover a la izquierda" aria-label="Mover la traza a la izquierda">◀</button><button data-hpos="1" title="Mover a la derecha" aria-label="Mover la traza a la derecha">▶</button></span>
         </div>
         <div class="sc-row">
           <label class="lbl">Disparo</label>
-          <div class="seg mini" id="scTsrc"><button data-tsrc="0">CH1</button><button data-tsrc="1">CH2</button></div>
-          <div class="seg mini" id="scSlope"><button data-slope="rise" title="Flanco de subida">↗</button><button data-slope="fall" title="Flanco de bajada">↘</button></div>
-          <span class="nudge"><button data-lvl="1" title="Subir el nivel">▲</button><button data-lvl="-1" title="Bajar el nivel">▼</button></span>
-          <div class="seg mini" id="scTmode">${(["AUTO", "NORMAL", "SINGLE"] as const).map((m) => `<button data-tmode="${m}">${m === "NORMAL" ? "NORM" : m}</button>`).join("")}</div>
+          <div class="seg mini" id="scTsrc" aria-label="Fuente del disparo"><button data-tsrc="0">CH1</button><button data-tsrc="1">CH2</button></div>
+          <div class="seg mini" id="scSlope" aria-label="Flanco del disparo"><button data-slope="rise" title="Flanco de subida">↗</button><button data-slope="fall" title="Flanco de bajada">↘</button></div>
+          <span class="nudge"><button data-lvl="1" title="Subir el nivel" aria-label="Subir el nivel de disparo">▲</button><button data-lvl="-1" title="Bajar el nivel" aria-label="Bajar el nivel de disparo">▼</button></span>
+          <div class="seg mini" id="scTmode" aria-label="Modo de disparo">${(["AUTO", "NORMAL", "SINGLE"] as const).map((m) => `<button data-tmode="${m}">${m === "NORMAL" ? "NORM" : m}</button>`).join("")}</div>
         </div>
         <div class="sc-row">
           <label class="lbl">Cursores</label>
-          <div class="seg mini" id="scCur"><button data-cur="off">No</button><button data-cur="time">Tiempo</button><button data-cur="volt">Tensión</button></div>
-          <div class="seg mini" id="scCurCh"><button data-curch="0">CH1</button><button data-curch="1">CH2</button></div>
+          <div class="seg mini" id="scCur" aria-label="Cursores"><button data-cur="off">No</button><button data-cur="time">Tiempo</button><button data-cur="volt">Tensión</button></div>
+          <div class="seg mini" id="scCurCh" aria-label="Canal de los cursores"><button data-curch="0">CH1</button><button data-curch="1">CH2</button></div>
           <label class="check inline"><input type="checkbox" id="scMeas"> Mediciones</label>
         </div>
         <p class="small muted" id="scopeStatus"></p>
@@ -482,13 +540,17 @@ ${this.scopeHtml()}
     const r = this.root;
     const on = (sel: string, pred: (el: HTMLElement) => boolean) => r.querySelectorAll<HTMLElement>(sel).forEach((el) => el.classList.toggle("on", pred(el)));
     on("[data-ch]", (el) => s.ch[+el.dataset.ch!].on);
+    r.querySelectorAll<HTMLElement>("[data-ch]").forEach((el) => setPressed(el, s.ch[+el.dataset.ch!].on));
     on("[data-cpl]", (el) => s.ch[+el.dataset.cpl!].coupling === el.dataset.v);
     on("[data-tsrc]", (el) => s.trig.src === +el.dataset.tsrc!);
     on("[data-slope]", (el) => s.trig.slope === el.dataset.slope);
     on("[data-tmode]", (el) => s.trig.mode === el.dataset.tmode);
     on("[data-cur]", (el) => s.cursor.mode === el.dataset.cur);
     on("[data-curch]", (el) => s.cursor.chan === +el.dataset.curch!);
-    r.querySelector<HTMLElement>('[data-sc="run"]')?.classList.toggle("stopped", !s.running);
+    const run = r.querySelector<HTMLElement>('[data-sc="run"]');
+    run?.classList.toggle("stopped", !s.running);
+    setPressed(run, !s.running);
+    run?.setAttribute("aria-label", "STOP (detener la adquisición)");
     r.querySelectorAll<HTMLSelectElement>("[data-vdiv]").forEach((sel) => {
       const v = String(s.ch[+sel.dataset.vdiv!].vdiv);
       if (document.activeElement !== sel && sel.value !== v) sel.value = v;
@@ -512,6 +574,18 @@ ${this.scopeHtml()}
     for (const c of this.bench.circuit.capacitors ?? []) {
       const part = this.bench.caps.get(c.id)!;
       const row = h("div", { class: "part cap", "data-cid": c.id });
+      if (this.hidden) {
+        row.innerHTML = `
+        <div class="rhead"><b>${c.id}</b><span class="csym ${part.polarized ? "elec" : ""}"></span><span class="tape">${part.polarized ? "electrolítico" : "cerámico"} · valor tapado</span><span class="rstate" data-state></span></div>
+        <div class="rinfo"><span class="small" data-where></span><span>${part.polarized ? `<button class="ghost small" data-flip>Dar vuelta</button> ` : ""}<button class="ghost small" data-dis title="Un corto con el destornillador">Descargar</button> <button class="ghost small" data-replace hidden>Reemplazar</button></span></div>
+        <div class="rinfo"><span data-temp></span></div>`;
+        row.querySelector("[data-flip]")?.addEventListener("click", () => this.act.flipCap(c.id));
+        row.querySelector("[data-dis]")!.addEventListener("click", () => this.act.dischargeCap(c.id));
+        row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceCap(c.id));
+        if (c.id === this.selectedPart) row.classList.add("selected");
+        wrap.appendChild(row);
+        continue;
+      }
       row.innerHTML = `
         <div class="rhead"><b>${c.id}</b><span class="csym ${part.polarized ? "elec" : ""}" title="${part.polarized ? "Electrolítico" : "Cerámico"}"></span><span class="small" data-where></span><span class="rstate" data-state></span></div>
         <div class="dctl">
@@ -538,6 +612,17 @@ ${this.scopeHtml()}
       const part = this.bench.diodes.get(d.id)!;
       const m = part.model;
       const row = h("div", { class: "part diode", "data-did": d.id });
+      if (this.hidden) {
+        row.innerHTML = `
+        <div class="rhead"><b>${d.id}</b><span class="dsym${m.led ? " led" : ""}" style="--c:${m.light ?? "#1b1b1d"}" title="${m.name}"></span><span class="small">${DIODE_LABEL[part.type]}</span><span class="rstate" data-state></span></div>
+        <div class="rinfo"><span class="small" data-where></span><span><button class="ghost small" data-flip>Dar vuelta</button> <button class="ghost small" data-replace hidden>Reemplazar</button></span></div>
+        <div class="rinfo"><span data-temp></span></div>`;
+        row.querySelector("[data-flip]")!.addEventListener("click", () => this.act.flipDiode(d.id));
+        row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceDiode(d.id));
+        if (d.id === this.selectedPart) row.classList.add("selected");
+        wrap.appendChild(row);
+        continue;
+      }
       row.innerHTML = `
         <div class="rhead"><b>${d.id}</b><span class="dsym${m.led ? " led" : ""}" style="--c:${m.light ?? "#1b1b1d"}" title="${m.name}"></span><span class="small" data-where></span><span class="rstate" data-state></span></div>
         <div class="dctl">
@@ -564,6 +649,15 @@ ${this.scopeHtml()}
       const part = this.bench.parts.get(r.id)!;
       const s = part.spec;
       const row = h("div", { class: "resistor", "data-id": r.id });
+      if (this.hidden) {
+        row.innerHTML = `
+        <div class="rhead"><b>${r.id}</b><span class="tape">valor tapado con cinta</span><span class="rstate" data-state></span></div>
+        <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace hidden>Reemplazar</button></div>`;
+        row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceResistor(r.id));
+        if (r.id === this.selectedPart) row.classList.add("selected");
+        wrap.appendChild(row);
+        continue;
+      }
       const bands = colorBands(s.nominal, s.tolerance)
         .map((b) => `<i style="background:${b.hex}" title="${b.name}"></i>`)
         .join("");
@@ -807,6 +901,7 @@ ${this.scopeHtml()}
       : `<span class="muted">apagado</span>`;
     (this.els.dial as HTMLSelectElement).value = b.dmm.dial;
     this.root.querySelectorAll<HTMLButtonElement>("[data-jack]").forEach((btn) => btn.classList.toggle("on", btn.dataset.jack === b.dmm.red));
+    const hidden = this.hidden;
     this.els.probeWhere.innerHTML = `<span class="dot red"></span> ${b.describeTarget(b.probes.red)} &nbsp; <span class="dot black"></span> ${b.describeTarget(b.probes.black)}`;
     const fuse = (label: string, f: { blown: boolean; label: string }, which: "mA" | "A") =>
       `<span class="${f.blown ? "bad" : "ok"}">${label}: ${f.blown ? "QUEMADO" : "ok"}</span>${f.blown ? ` <button class="ghost small" data-fuse="${which}">Cambiar</button>` : ""}`;
@@ -827,7 +922,12 @@ ${this.scopeHtml()}
     this.els.psuReadout.innerHTML = `<span class="mono v">${pd.v}</span> V &nbsp; <span class="mono a">${pd.a}</span> A <small>${b.psu.output ? b.psu.mode : "OFF"}${pd.showingSet && b.psu.output ? " · SET" : ""}</small>`;
     this.els.output.classList.toggle("on", b.psu.output);
     this.els.output.textContent = b.psu.output ? "OUTPUT: ENCENDIDA" : "OUTPUT: APAGADA";
-    this.root.querySelectorAll<HTMLButtonElement>("[data-jumper]").forEach((btn) => btn.classList.toggle("off", !b.jumperPresent.get(btn.dataset.jumper!)));
+    setPressed(this.els.output, b.psu.output);
+    this.root.querySelectorAll<HTMLButtonElement>("[data-jumper]").forEach((btn) => {
+      const present = !!b.jumperPresent.get(btn.dataset.jumper!);
+      btn.classList.toggle("off", !present);
+      setPressed(btn, present);
+    });
 
     this.root.querySelectorAll<HTMLElement>(".resistor").forEach((row) => {
       const part = b.parts.get(row.dataset.id!)!;
@@ -838,7 +938,10 @@ ${this.scopeHtml()}
       // la potencia disipada solo se muestra con la solución visible (es lo que hay que medir)
       const p = b.power.get(part.id) ?? 0;
       const extra = this.showTruth ? ` · disipa ${formatSI(p, "W", 3)} de ${POWER_LABEL[part.spec.power]}` : ` · máx. ${POWER_LABEL[part.spec.power]}`;
-      row.querySelector<HTMLElement>("[data-temp]")!.textContent = `${part.tempC.toFixed(0)} °C${extra}`;
+      // en un ejercicio no se muestra la temperatura: con ella se despeja la potencia
+      row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? `${techOf(part.spec) === "metal" ? "metal film" : "carbón"} · máx. ${POWER_LABEL[part.spec.power]}` : `${part.tempC.toFixed(0)} °C${extra}`;
+      const repR = row.querySelector<HTMLElement>("[data-replace]");
+      if (repR && hidden) repR.hidden = part.state === "ok" && part.drift <= 1.001;
     });
     this.root.querySelectorAll<HTMLElement>(".diode").forEach((row) => {
       const part = b.diodes.get(row.dataset.did!);
@@ -852,7 +955,9 @@ ${this.scopeHtml()}
       st.textContent = part.state === "quemado" ? "QUEMADO" : part.tempC > m.tjMax ? "¡MUY CALIENTE!" : part.reversed ? "al revés" : lit ? "encendido" : "ok";
       st.className = `rstate ${part.state === "quemado" || part.tempC > m.tjMax ? "bad" : part.tempC > m.tjMax * 0.7 || part.reversed ? "warm" : "ok"}`;
       const extra = this.showTruth ? ` · ${formatSI(part.current, "A", 3)} · ${formatSI(part.power, "W", 3)}` : "";
-      row.querySelector<HTMLElement>("[data-temp]")!.textContent = `${part.tempC.toFixed(0)} °C · máx. ${formatSI(m.ifMax, "A")}${extra}`;
+      row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? `máx. ${formatSI(m.ifMax, "A")}` : `${part.tempC.toFixed(0)} °C · máx. ${formatSI(m.ifMax, "A")}${extra}`;
+      const repD = row.querySelector<HTMLElement>("[data-replace]");
+      if (repD && hidden) repD.hidden = part.state !== "quemado";
     });
     this.root.querySelectorAll<HTMLElement>(".cap").forEach((row) => {
       const part = b.caps.get(row.dataset.cid!);
@@ -864,7 +969,9 @@ ${this.scopeHtml()}
       st.textContent = part.state === "inflado" ? "INFLADO" : part.tempC > 85 ? "¡MUY CALIENTE!" : part.tempC > 45 ? "caliente" : part.reversed ? "al revés" : "ok";
       st.className = `rstate ${part.state === "inflado" || part.tempC > 85 ? "bad" : part.tempC > 45 || part.reversed ? "warm" : "ok"}`;
       const extra = this.showTruth ? ` · ${formatCap(part.farads)} reales · ${formatSI(part.volts, "V", 3)}` : "";
-      row.querySelector<HTMLElement>("[data-temp]")!.textContent = `${part.tempC.toFixed(0)} °C · ${part.polarized ? `máx. ${part.model.vMax} V` : "50 V"}${extra}`;
+      row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? "" : `${part.tempC.toFixed(0)} °C · ${part.polarized ? `máx. ${part.model.vMax} V` : "50 V"}${extra}`;
+      const repC = row.querySelector<HTMLElement>("[data-replace]");
+      if (repC && hidden) repC.hidden = part.state !== "inflado";
     });
     if (this.els.genOutput) {
       const g = b.gen;
@@ -880,8 +987,11 @@ ${this.scopeHtml()}
       }
       this.els.genOutput.classList.toggle("on", g.output);
       this.els.genOutput.textContent = g.output ? "OUTPUT: ENCENDIDA" : "OUTPUT: APAGADA";
+      setPressed(this.els.genOutput, g.output);
     }
     this.updateScope();
     if (this.showTheory || this.showTruth) this.updateTheory();
+    setPressed(this.els.mute, this.els.mute.textContent === "🔇");
+    syncRadioGroups(this.root);
   }
 }

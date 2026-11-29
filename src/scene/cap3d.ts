@@ -83,12 +83,13 @@ export interface Cap3D {
  * Electrolítico parado entre `pos` y `neg` (bocas de los agujeros, en el marco del protoboard, en m).
  * El grupo queda con +X de la pata + hacia la −, así la franja mira al negativo.
  */
-export function buildElectrolytic(m: CapModel, pos: THREE.Vector3, neg: THREE.Vector3, burst: boolean): Cap3D {
+/** `hidden`: sin la capacidad impresa (modo ejercicio); la franja del negativo queda, hace falta para ponerlo. */
+export function buildElectrolytic(m: CapModel, pos: THREE.Vector3, neg: THREE.Vector3, burst: boolean, hidden = false): Cap3D {
   const group = new THREE.Group();
   const r = m.dia / 2;
   const base = LIFT;
   const bodyH = m.len;
-  const sleeve = new THREE.MeshStandardMaterial({ map: sleeveTexture(m.marking, burst), roughness: 0.42 });
+  const sleeve = new THREE.MeshStandardMaterial({ map: sleeveTexture(hidden ? "" : m.marking, burst), roughness: 0.42 });
   // lata con el borde superior redondeado (la funda se dobla sobre el techo)
   const prof: THREE.Vector2[] = [new THREE.Vector2(r * 0.86, 0), new THREE.Vector2(r, 0.5), new THREE.Vector2(r, bodyH - 0.9)];
   for (let i = 1; i <= 6; i++) {
@@ -157,7 +158,8 @@ function codeTexture(code: string): THREE.CanvasTexture {
 }
 
 /** Cerámico de disco entre dos agujeros (las patas se abren o se cierran hasta la separación de los agujeros). */
-export function buildCeramic(m: CapModel, a: THREE.Vector3, b: THREE.Vector3): Cap3D {
+/** `hidden`: sin el código de 3 cifras (modo ejercicio). */
+export function buildCeramic(m: CapModel, a: THREE.Vector3, b: THREE.Vector3, hidden = false): Cap3D {
   const group = new THREE.Group();
   const r = m.dia / 2;
   const t = m.len;
@@ -168,7 +170,7 @@ export function buildCeramic(m: CapModel, a: THREE.Vector3, b: THREE.Vector3): C
   group.add(body);
   // el código en las dos caras
   const codeMat = new THREE.MeshBasicMaterial({ map: codeTexture(m.marking), transparent: true, depthWrite: false });
-  for (const s of [1, -1]) {
+  for (const s of hidden ? [] : [1, -1]) {
     const decal = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.4 * MM, r * 1.4 * MM), codeMat);
     decal.position.set(0, discY * MM, s * (t / 2 + 0.02) * MM);
     if (s < 0) decal.rotation.y = Math.PI;

@@ -65,7 +65,8 @@ export interface ScopeRecord {
   stamp: number;
 }
 
-const nextUp = (list: number[], x: number) => list.find((v) => v >= x * 0.999) ?? list[list.length - 1];
+/** Primer valor de la lista (de menor a mayor) que no es menor que x: la escala que elegiría AUTOSET. */
+export const nextUp = (list: number[], x: number): number => list.find((v) => v >= x * 0.999) ?? list[list.length - 1];
 
 /** Estadística rápida de cada canal para AUTOSET (ventana de 0,2 s en dos mitades). */
 class Tracker {
@@ -157,6 +158,8 @@ export class Oscilloscope {
   private readonly rng: Rng;
   private readonly trackers = [new Tracker(), new Tracker()];
   private settingsKey = "";
+  /** Puntos cuantizados de un canal para las mediciones (se reusa: no se aloca por cuadro). */
+  private readonly q = new Float64Array(POINTS + 1);
 
   constructor(seed = 7) {
     this.rng = new Rng(seed);
@@ -395,7 +398,7 @@ export class Oscilloscope {
       let max = -Infinity;
       let min = Infinity;
       let clipped = false;
-      const q = new Float64Array(POINTS + 1);
+      const q = this.q;
       for (let i = 0; i <= POINTS; i++) {
         const raw = r.volts[c][i];
         if (isNaN(raw)) {

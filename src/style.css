@@ -104,7 +104,8 @@ body.holding #viewport canvas {
   margin: 8px 0 10px;
 }
 select,
-input[type="number"] {
+input[type="number"],
+input[type="text"] {
   width: 100%;
   background: var(--panel-2);
   color: var(--text);
@@ -132,6 +133,14 @@ button {
 button:hover {
   border-color: #3c424b;
   background: #252930;
+}
+/* foco visible al navegar con el teclado (no al tocar o hacer clic) */
+#panel button:focus-visible,
+#panel select:focus-visible,
+#panel input:focus-visible,
+#panel summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 button.primary {
   background: var(--accent);
@@ -658,8 +667,15 @@ table.theory td span {
     display: none;
   }
   #panel button,
-  #panel select {
+  #panel select,
+  #panel input[type="text"] {
     min-height: 40px;
+  }
+  .ex-ans input {
+    font-size: 16px;
+  }
+  #panel button.link {
+    min-height: 32px;
   }
   .views button {
     padding: 9px 4px;
@@ -667,6 +683,185 @@ table.theory td span {
   .tooltip {
     font-size: 13px;
   }
+}
+
+/* ---------------------------------------------------------------- modo ejercicio */
+.seg.mode {
+  margin: 10px 0 0;
+}
+.seg.mode button {
+  font-family: inherit;
+  font-weight: 600;
+}
+.seg.mode button.on {
+  background: #2a2410;
+  border-color: var(--accent);
+  color: #ffe4a3;
+}
+/* el valor tapado: la cinta de papel que pone el docente */
+.tape {
+  font-size: 11px;
+  color: #3b3220;
+  background: #e9dfbd;
+  border-radius: 3px;
+  padding: 1px 7px;
+  font-weight: 600;
+}
+.exercise {
+  background: #15171b;
+}
+.ex-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ex-head h2 small {
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.ex-score {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--accent);
+}
+.ex-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ex-task {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 11px;
+}
+.ex-task.done {
+  border-color: #5a3330;
+}
+.ex-task.done.ok {
+  border-color: #245a34;
+}
+.ex-q {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.ex-n {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #2c3038;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+.ex-ans {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+.ex-ans input {
+  font-family: var(--mono);
+  font-size: 15px;
+}
+.ex-ans select {
+  width: auto;
+  min-width: 64px;
+}
+.ex-unit {
+  padding: 0 6px;
+  color: var(--muted);
+}
+.ex-check {
+  background: var(--accent);
+  color: #1b1405;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.ex-check:hover {
+  background: #f6c64f;
+  border-color: #f6c64f;
+}
+.ex-parse {
+  margin: 4px 0 0;
+  min-height: 1em;
+  font-family: var(--mono);
+}
+.ex-parse:empty {
+  display: none;
+}
+.ex-msg {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: #ffcdc8;
+}
+.ex-meta {
+  margin: 8px 0 0;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #9cc3ff;
+  text-decoration: underline;
+  font-size: inherit;
+}
+.ex-result {
+  margin: 0;
+  font-weight: 700;
+}
+.ex-result.ok {
+  color: var(--green);
+}
+.ex-result.bad {
+  color: var(--red);
+}
+.ex-sol {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #c9ced6;
+}
+.ex-sol b {
+  color: var(--text);
+}
+.ex-foot {
+  margin-top: 12px;
+}
+.ex-total {
+  margin: 0 0 8px;
+}
+.row.buttons.ex-btns button {
+  font-family: inherit;
+}
+.ex-summary summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.ex-summary pre {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: #0c0d0f;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  user-select: all;
+}
+.rules li {
+  color: #c9ced6;
 }
 
 /* ---------------------------------------------------------------- generador y osciloscopio */

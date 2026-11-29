@@ -22,7 +22,7 @@ export const GROUND = "psu-";
 /** Tierra del enchufe: la comparten la masa del osciloscopio, la del generador y el borne GND de la fuente. */
 export const EARTH = "earth";
 const LEAD_PSU = 0.03; // Ω, cable banana–cocodrilo + contacto
-const LEAD_PROBE = 0.05; // Ω por punta de prueba
+export const LEAD_PROBE = 0.05; // Ω por punta de prueba
 const JUMPER = 0.015; // Ω, puente de protoboard
 const LEAD_GEN = 0.05; // Ω, cable BNC–cocodrilo
 const LEAD_SCOPE_GND = 0.1; // Ω, cablecito de masa de la punta del osciloscopio
@@ -110,6 +110,11 @@ export class Bench {
   /** Paso de integración del último cuadro (s); 0 si el circuito se resolvió en continua. */
   lastH = 0;
   budget: StepBudget = { maxSteps: 20000 };
+  /**
+   * Recibe cada muestra que ve el osciloscopio (tensión de CH1 y CH2 respecto de tierra), antes de
+   * su acoplamiento y su conversor. Para calcular referencias (ejercicios); null en la app.
+   */
+  sampler: ((t: number, ch1: number, ch2: number) => void) | null = null;
   private listeners: ((e: BenchEvent) => void)[] = [];
   private rngParts: Rng;
   private lastMode: PsuMode = "OFF";
@@ -127,7 +132,7 @@ export class Bench {
   private dmmWin: DmmWindow & { y: number; sumV: number; sumY: number; sumY2: number; sumIma: number; sumIA: number } = this.emptyWindow();
   private dmmForce = false;
 
-  constructor(seed = 20261104) {
+  constructor(readonly seed = 20261104) {
     this.psu = new BenchSupply(new Rng(hashSeed("psu", seed)));
     this.dmm = new Multimeter(new Rng(hashSeed("dmm", seed)), hashSeed("dmm-cal", seed));
     this.rngParts = new Rng(hashSeed("parts", seed));
@@ -141,8 +146,9 @@ export class Bench {
     for (const l of this.listeners) l(e);
   }
 
-  loadCircuit(id: string): void {
-    const def = CIRCUITS.find((c) => c.id === id);
+  /** Arma un circuito guía (por id) o uno dado por su definición. */
+  loadCircuit(id: string | CircuitDef): void {
+    const def = typeof id === "string" ? CIRCUITS.find((c) => c.id === id) : id;
     if (!def) throw new Error(`Circuito ${id} desconocido`);
     this.circuit = def;
     this.parts.clear();
@@ -189,6 +195,48 @@ export class Bench {
     this.tCarry = 0;
     this.lastSig = "";
     this.dmmWin = this.emptyWindow();
+  }
+
+  /** Reinicia el sorteo de las muestras de componentes (el mismo ejercicio da los mismos valores reales). */
+  reseedParts(seed: number): void {
+    this.rngParts = new Rng(seed);
+  }
+
+  /**
+   * Banco gemelo para calcular referencias: el mismo circuito y las mismas muestras de componentes
+   * (los valores reales), pero sanos, a temperatura ambiente y puestos como en el circuito original.
+   * La fuente y el generador quedan con los mismos ajustes, apagados; las puntas del multímetro,
+   * guardadas, y las del osciloscopio, donde las deja el circuito.
+   */
+  twin(): Bench {
+    const b = new Bench(this.seed);
+    b.loadCircuit(this.circuit);
+    for (const [id, p] of this.parts) {
+      const q = b.parts.get(id)!;
+      q.spec = { ...p.spec };
+      q.r25 = p.r25;
+      q.tcr = p.tcr;
+    }
+    for (const [id, d] of this.diodes) {
+      const q = b.diodes.get(id)!;
+      q.type = d.type;
+      q.vfOffset = d.vfOffset;
+    }
+    for (const [id, c] of this.caps) {
+      const q = b.caps.get(id)!;
+      q.nominal = c.nominal;
+      q.model = c.model;
+      q.farads = c.farads;
+    }
+    b.psu.vset = this.psu.vset;
+    b.psu.iset = this.psu.iset;
+    const g = this.gen;
+    b.gen.setWave(g.wave);
+    b.gen.offset = 0;
+    b.gen.setVpp(g.vpp);
+    b.gen.setOffset(g.offset);
+    b.gen.setFreq(g.freq);
+    return b;
   }
 
   setResistor(id: string, spec: ResistorSpec): void {
@@ -378,6 +426,7 @@ export class Bench {
     const v2 = sol.vab(this.netOf(this.probes.ch2, "probe:ch2"), EARTH);
     this.scope.push(t0 + Math.min(this.scope.ts, dt / 2), v1, v2);
     this.scope.push(this.time, v1, v2);
+    if (this.sampler) this.sampler(this.time, v1, v2);
     this.scope.update();
 
     this.dmm.update(dt, (r) => (r === this.dmm.ohmRangeForStep() ? sol : this.solveAt(r).sol));
@@ -524,7 +573,10 @@ export class Bench {
       const xv = (k: number) => (k >= 0 ? x[k] : 0);
       // instrumentos
       const earth = xv(tap.earth);
-      this.scope.push(this.time, xv(tap.ch1) - earth, xv(tap.ch2) - earth);
+      const s1 = xv(tap.ch1) - earth;
+      const s2 = xv(tap.ch2) - earth;
+      this.scope.push(this.time, s1, s2);
+      if (this.sampler) this.sampler(this.time, s1, s2);
       const vx = xv(tap.vohm) - xv(tap.com);
       w.y = isNaN(w.y) ? vx : w.y + (vx - w.y) * alpha;
       w.sumV += vx * h;
@@ -672,12 +724,18 @@ export class Bench {
       rows.push({ label: "63,2 % del salto", theory: fmt(0.632 * this.gen.vpp, "V"), real: "" });
       rows.push({ label: "Semiciclo / τ", theory: (0.5 / this.gen.freq / tN).toFixed(1).replace(".", ","), real: (0.5 / this.gen.freq / tR).toFixed(1).replace(".", ",") });
     } else if (kind === "lowpass") {
+      // CH2/CH1: CH1 mide la entrada del filtro, después de los 50 Ω del generador (no cuentan)
       const fcN = 1 / (2 * Math.PI * R.spec.nominal * C.nominal);
-      const fcR = 1 / (2 * Math.PI * (R.ohms + rg) * C.farads);
+      const fcR = 1 / (2 * Math.PI * R.ohms * C.farads);
       const f = this.gen.freq;
       const gain = (fc: number) => 1 / Math.sqrt(1 + (f / fc) ** 2);
       const ph = (fc: number) => (-Math.atan(f / fc) * 180) / Math.PI;
-      rows.push({ label: "fc = 1/(2πRC)", theory: fmt(fcN, "Hz"), real: fmt(fcR, "Hz") });
+      rows.push({ label: "fc = 1/(2πRC) (CH2 / CH1)", theory: fmt(fcN, "Hz"), real: fmt(fcR, "Hz") });
+      rows.push({
+        label: "fc contra la amplitud del generador",
+        theory: fmt(1 / (2 * Math.PI * (R.spec.nominal + rg) * C.nominal), "Hz"),
+        real: `${fmt(1 / (2 * Math.PI * (R.ohms + rg) * C.farads), "Hz")} (sus 50 Ω en serie con R)`,
+      });
       rows.push({ label: `Vsal/Vent a ${fmt(f, "Hz")}`, theory: gain(fcN).toFixed(3).replace(".", ","), real: gain(fcR).toFixed(3).replace(".", ",") });
       rows.push({ label: "Desfasaje", theory: `${ph(fcN).toFixed(1).replace(".", ",")}°`, real: `${ph(fcR).toFixed(1).replace(".", ",")}°` });
       rows.push({ label: "Ganancia", theory: `${(20 * Math.log10(gain(fcN))).toFixed(1).replace(".", ",")} dB`, real: `${(20 * Math.log10(gain(fcR))).toFixed(1).replace(".", ",")} dB` });

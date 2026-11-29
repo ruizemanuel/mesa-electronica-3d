@@ -71,6 +71,23 @@ export const RANGES: Record<Exclude<Dial, "OFF">, Range[]> = {
 
 export const decimalsOf = (r: Range): number => Math.max(0, Math.round(-Math.log10(r.res / r.mult)));
 
+/** Exactitud ±(pct % de la lectura + dgt dígitos) en unidades base. */
+export const accuracyOf = (r: Range, x: number): number => (r.pct / 100) * Math.abs(x) + r.dgt * r.res;
+
+/**
+ * Rangos en los que el autorango puede mostrar |x|: el más chico en el que entra y, si x está en el
+ * último 10 % de ese rango, también el siguiente (la histéresis lo deja ahí si venía de más arriba).
+ */
+export function autoRanges(dial: Exclude<Dial, "OFF">, x: number): Range[] {
+  const list = RANGES[dial];
+  const a = Math.abs(x);
+  let i = list.findIndex((r) => a / r.res <= r.maxCounts);
+  if (i < 0) i = list.length - 1;
+  const out = [list[i]];
+  if (i + 1 < list.length && a / list[i].res >= 0.9 * list[i].maxCounts) out.push(list[i + 1]);
+  return out;
+}
+
 /** Fusible con modelo I²t simplificado: t_fusión ≈ k / ((I/In)² − 1). */
 export class Fuse {
   heat = 0;
@@ -304,13 +321,18 @@ export class Multimeter {
     }
   }
 
+  /**
+   * Error de calibración de un rango. Con el ruido y el redondeo, el instrumento siempre queda dentro
+   * de su especificación: ganancia hasta 0,73·pct %, y offset (≤ 0,35·dgt) + ruido (≤ 0,7 cuentas) +
+   * redondeo (0,5 cuentas) no pasan de dgt cuentas.
+   */
   private cal(rangeKey: string, r: Range): { gain: number; off: number } {
     let c = this.calib.get(rangeKey);
     if (!c) {
       const cr = new Rng(hashSeed(rangeKey, this.calSeed));
       c = {
         gain: cr.gaussTrunc((r.pct * 1e-2) / 3, 2.2),
-        off: cr.uniform(-0.6, 0.6) * r.dgt,
+        off: cr.uniform(-0.35, 0.35) * r.dgt,
       };
       this.calib.set(rangeKey, c);
     }
@@ -437,7 +459,7 @@ export class Multimeter {
     this.lastRaw = raw;
     const r = ranges[this.rangeIdx];
     const c = this.cal(`${this.dial}:${this.rangeIdx}`, r);
-    const noise = this.rng.gaussTrunc(0.35, 3);
+    const noise = this.rng.gaussTrunc(0.35, 2);
     let shown = isFinite(raw) ? raw * (1 + c.gain) + (c.off + noise) * r.res : Infinity;
     // en V~ el convertidor de valor eficaz no baja de cero (y el offset no lo vuelve negativo)
     if (this.dial === "VAC" && isFinite(shown)) shown = Math.abs(shown);

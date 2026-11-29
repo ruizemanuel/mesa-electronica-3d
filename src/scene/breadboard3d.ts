@@ -119,6 +119,49 @@ function latheAlongAxis(L: number, pts: number[][]): THREE.LatheGeometry {
   return geo;
 }
 
+/**
+ * Cuerpo tapado con cinta de papel y el nombre escrito con fibra, como hace un docente para que no se
+ * lea el código de colores (modo ejercicio). En el canvas, U da la vuelta al cuerpo y V va a lo largo:
+ * el texto va rotado y estirado en U para que las letras no salgan deformadas.
+ */
+function tapeTexture(spec: ResistorSpec, label: string, lenMM: number, rMM: number): THREE.CanvasTexture {
+  const W = 256;
+  const H = 512;
+  const { ctx, tex } = canvasTexture(W, H);
+  ctx.fillStyle = techOf(spec) === "metal" ? "#79a9d6" : "#d8bf8f";
+  ctx.fillRect(0, 0, W, H);
+  // la cinta cubre la zona de las bandas (del 12 % al 88 % del largo), con el borde algo irregular
+  const y0 = 0.12 * H;
+  const y1 = 0.88 * H;
+  ctx.fillStyle = "#ece2c0";
+  ctx.fillRect(0, y0, W, y1 - y0);
+  for (let i = 0; i < 260; i++) {
+    ctx.fillStyle = `rgba(${150 + Math.random() * 60},${130 + Math.random() * 50},90,${0.05 + Math.random() * 0.06})`;
+    ctx.fillRect(Math.random() * W, y0 + Math.random() * (y1 - y0), 2 + Math.random() * 6, 1 + Math.random() * 3);
+  }
+  ctx.fillStyle = "rgba(120,100,60,0.35)";
+  ctx.fillRect(0, y0, W, 2);
+  ctx.fillRect(0, y1 - 2, W, 2);
+  // px por mm en cada eje de la textura
+  const pxU = W / (2 * Math.PI * rMM);
+  const pxV = H / lenMM;
+  const size = 1.45 * pxU; // letras de 1,45 mm de alto
+  ctx.fillStyle = "#1d2a6b";
+  ctx.font = `800 ${size}px "Inter", "Segoe UI", Arial, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const u of [0.25, 0.75]) {
+    ctx.save();
+    ctx.translate(u * W, H / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.scale(pxV / pxU, 1);
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
 function bandTexture(spec: ResistorSpec, burned: boolean): THREE.CanvasTexture {
   const { canvas, ctx, tex } = canvasTexture(64, 256);
   const metal = techOf(spec) === "metal";
@@ -153,6 +196,8 @@ export class Breadboard3D {
   private readonly resistorObjs = new Map<string, { group: THREE.Group; key: string; def: ResistorDef }>();
   private readonly diodeObjs = new Map<string, { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }>();
   private readonly capObjs = new Map<string, { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }>();
+  /** Modo ejercicio: valores tapados (resistores con cinta, capacitores sin su código). */
+  private hidden = false;
   /**
    * Luz de los LED: siempre en la escena (agregarla o sacarla obligaría a recompilar todos los shaders).
    * three.js satura la caída 1/d² por debajo de 10 cm, así que a esta escala el alcance lo da la
@@ -286,7 +331,8 @@ export class Breadboard3D {
     this.marker.position.copy(this.holeLocal(hole)).add(new THREE.Vector3(0, 0.05 * MM, 0));
   }
 
-  build(circuit: CircuitDef, parts: Map<string, ResistorPart>, diodes: Map<string, DiodePart> = new Map(), caps: Map<string, CapacitorPart> = new Map()): void {
+  build(circuit: CircuitDef, parts: Map<string, ResistorPart>, diodes: Map<string, DiodePart> = new Map(), caps: Map<string, CapacitorPart> = new Map(), hidden = false): void {
+    this.hidden = hidden;
     this.parts.clear();
     this.resistorObjs.clear();
     this.diodeObjs.clear();
@@ -308,12 +354,15 @@ export class Breadboard3D {
   }
 
   private keyOf(part: ResistorPart): string {
-    return `${part.spec.nominal}|${part.spec.tolerance}|${part.spec.power}|${part.state === "quemado"}`;
+    return `${part.spec.nominal}|${part.spec.tolerance}|${part.spec.power}|${part.state === "quemado"}|${this.hidden}`;
   }
 
   private makeResistorMeshes(group: THREE.Group, def: ResistorDef, spec: ResistorSpec, burned: boolean): void {
     const dims = bodyDims(spec);
-    this.makeAxial(group, def.a, def.b, dims, resistorBodyGeometry, () => new THREE.MeshStandardMaterial({ map: bandTexture(spec, burned), roughness: 0.55 }));
+    const tape = this.hidden && !burned;
+    this.makeAxial(group, def.a, def.b, dims, resistorBodyGeometry, (len) =>
+      new THREE.MeshStandardMaterial({ map: tape ? tapeTexture(spec, def.id, len, dims.dia / 2) : bandTexture(spec, burned), roughness: tape ? 0.8 : 0.55 }),
+    );
   }
 
   /**
@@ -437,7 +486,7 @@ export class Breadboard3D {
   }
 
   private capKey(part: CapacitorPart): string {
-    return `${part.nominal}|${part.reversed}|${part.state}`;
+    return `${part.nominal}|${part.reversed}|${part.state}|${this.hidden}`;
   }
 
   private makeCapMeshes(o: { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }, part: CapacitorPart): void {
@@ -445,8 +494,8 @@ export class Breadboard3D {
     const [hp, hn] = part.reversed ? [o.def.b, o.def.a] : [o.def.a, o.def.b];
     o.holes = [hp, hn];
     const c = part.polarized
-      ? buildElectrolytic(part.model, this.holeLocal(hp), this.holeLocal(hn), part.state === "inflado")
-      : buildCeramic(part.model, this.holeLocal(hp), this.holeLocal(hn));
+      ? buildElectrolytic(part.model, this.holeLocal(hp), this.holeLocal(hn), part.state === "inflado", this.hidden)
+      : buildCeramic(part.model, this.holeLocal(hp), this.holeLocal(hn), this.hidden);
     o.group.add(c.group);
     shadows(o.group, true, false);
     tag(o.group, `cap:${part.id}`);

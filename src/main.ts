@@ -17,7 +17,8 @@ import { DIAL_LABEL, type Jack } from "./sim/dmm";
 import { WAVE_LABEL, formatFreq } from "./sim/fgen";
 import type { Oscilloscope } from "./sim/scope";
 import { DIODE_LABEL } from "./ui/ivcurve";
-import { colorBands, formatSI } from "./sim/resistor";
+import { colorBands, formatSI, techOf } from "./sim/resistor";
+import { ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
 import { Panel } from "./ui/panel";
 import { installCapture } from "./capture";
 import { IS_TOUCH, TAP } from "./input";
@@ -191,15 +192,80 @@ function scopeDo(fn: (s: Oscilloscope) => void): void {
   audio.click();
 }
 
+// ------------------------------------------------------------------ ejercicios
+/** Ejercicio en curso: valores tapados y corrección automática (null en la práctica guiada). */
+let session: ExerciseSession | null = null;
+const randomSeed = () => 1000 + Math.floor(Math.random() * 9000);
+const exerciseUrl = (ex: Exercise) => `${location.origin}${location.pathname}?ejercicio=${exerciseKey(ex)}`;
+/** El link de la página lleva el ejercicio: al recargar o compartirlo, arma el mismo circuito. */
+function syncUrl(): void {
+  const q = new URLSearchParams(location.search);
+  if (session) q.set("ejercicio", exerciseKey(session.ex));
+  else q.delete("ejercicio");
+  const qs = q.toString();
+  history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
+}
+function rebuildBoard(): void {
+  bb.build(bench.circuit, bench.parts, bench.diodes, bench.caps, session !== null);
+  buildGenPins();
+  setHolding(null);
+}
+function startExercise(circuit: string, seed: number): void {
+  const ex = generateExercise(circuit, seed);
+  applyExercise(bench, ex);
+  session = new ExerciseSession(ex);
+  rebuildBoard();
+  panel.setExercise(session, exerciseUrl(ex));
+  panel.render();
+  syncUrl();
+}
+function exitExercise(): void {
+  session = null;
+  bench.loadCircuit(bench.circuit.id);
+  rebuildBoard();
+  panel.setExercise(null);
+  panel.render();
+  syncUrl();
+}
+/** En el celular, la hoja de compartir del sistema; si no, al portapapeles. */
+async function shareText(text: string): Promise<void> {
+  if (IS_TOUCH && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: "Mesa de electrónica 3D", text });
+      return;
+    } catch (e) {
+      if ((e as DOMException).name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Resumen copiado: pegalo donde quieras.", "ok");
+  } catch {
+    toast("No pude copiarlo: abrí «Ver el resumen» y copialo a mano.", "info");
+  }
+}
+
 const panel = new Panel(
   bench,
   {
   loadCircuit(id) {
+    if (session) {
+      startExercise(id, randomSeed());
+      return;
+    }
     bench.loadCircuit(id);
-    bb.build(bench.circuit, bench.parts, bench.diodes, bench.caps);
-    buildGenPins();
-    setHolding(null);
+    rebuildBoard();
     panel.render();
+  },
+  setMode(mode) {
+    if (mode === "exercise") startExercise(bench.circuit.id, randomSeed());
+    else exitExercise();
+  },
+  newExercise() {
+    if (session) startExercise(session.ex.circuit, randomSeed());
+  },
+  share(text) {
+    void shareText(text);
   },
   view(name) {
     world.goTo(VIEWS[name]);
@@ -531,6 +597,8 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     if (id.startsWith("resistor:")) {
       const part = bench.parts.get(id.slice(9))!;
       const s = part.spec;
+      if (session)
+        return `<b>${part.id}</b> · valor tapado con cinta<br><span class="k">${techOf(s) === "metal" ? "metal film" : "carbón"} · ${s.power} W</span>${part.state !== "ok" ? ` · <b>${part.state.toUpperCase()}</b>` : ""}`;
       const bands = colorBands(s.nominal, s.tolerance)
         .map((b) => b.name)
         .join(" · ");
@@ -542,13 +610,15 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const m = part.model;
       const legs = m.led ? `Ánodo (pata larga) en ${ha} · cátodo (lado plano) en ${hk}` : `Ánodo en ${ha} · cátodo (banda) en ${hk}`;
       const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
-      return `<b>${part.id}</b> ${DIODE_LABEL[part.type]}${m.led ? " 5 mm" : " · 1 A / 1000 V"}${state}<br><span class="k">${legs}</span><br>${part.tempC.toFixed(0)} °C · máx. ${formatSI(m.ifMax, "A")}`;
+      const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
+      return `<b>${part.id}</b> ${DIODE_LABEL[part.type]}${m.led ? " 5 mm" : " · 1 A / 1000 V"}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}`;
     }
     if (id.startsWith("cap:")) {
       const part = bench.caps.get(id.slice(4))!;
       const [hp, hn] = bb.capHoles(part.id) ?? ["", ""];
-      const kind = part.polarized ? `electrolítico ${part.model.vMax} V · + en ${hp}, − (franja) en ${hn}` : `cerámico «${part.model.marking}» · 50 V`;
+      const kind = part.polarized ? `electrolítico ${part.model.vMax} V · + en ${hp}, − (franja) en ${hn}` : `cerámico${session ? "" : ` «${part.model.marking}»`} · 50 V`;
       const state = part.state === "inflado" ? " · <b>INFLADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
+      if (session) return `<b>${part.id}</b> · valor tapado${state}<br><span class="k">${kind}</span>`;
       return `<b>${part.id}</b> ${formatCap(part.nominal)} ±${part.model.tolerance * 100} %${state}<br><span class="k">${kind}</span><br>${part.tempC.toFixed(0)} °C`;
     }
     if (id.startsWith("scope:btn:")) return SCOPE_BTN[id.slice(10) as ScopeButton];
@@ -806,6 +876,13 @@ function computeHint(): string {
   return t(`Anotá las lecturas en el cuaderno${IS_TOUCH ? "" : " (<kbd>Espacio</kbd>)"} para calcular la potencia.`);
 }
 
+// el link de un ejercicio (?ejercicio=serie-4821) lo abre directamente
+{
+  const key = new URLSearchParams(location.search).get("ejercicio");
+  const ex = key && !CAPTURE ? parseExerciseKey(key) : null;
+  if (ex) startExercise(ex.circuit, ex.seed);
+}
+
 // ------------------------------------------------------------------ carga de assets
 let simready: Map<string, THREE.Object3D> | null = null;
 const loading = document.getElementById("loading")!;
@@ -939,4 +1016,4 @@ if (CAPTURE) {
 }
 
 // para depurar desde la consola
-if (import.meta.env.DEV || CAPTURE) Object.assign(window, { bench, world, bb, dmm3d, psu3d, scope3d, fgen3d, THREE, quality });
+if (import.meta.env.DEV || CAPTURE) Object.assign(window, { bench, world, bb, dmm3d, psu3d, scope3d, fgen3d, THREE, quality, exercise: () => session });
