@@ -119,12 +119,39 @@ function latheAlongAxis(L: number, pts: number[][]): THREE.LatheGeometry {
   return geo;
 }
 
+/** Una copia del nombre escrito en la cinta: dónde da la vuelta (U) y si el texto corre hacia +V (a lo largo, de la pata a a la b). */
+interface TapeLabel {
+  u: number;
+  alongV: boolean;
+}
+
+/**
+ * Dónde escribir el nombre para que se lea de los dos lados de la mesa: una copia inclinada 45° hacia
+ * cada lado desde arriba, cada una con el sentido de lectura de quien la mira de ese lado (la de atrás,
+ * dada vuelta). `dir` es el eje del cuerpo, de la pata a a la b, en las coordenadas del protoboard.
+ * En LatheGeometry, U = φ / 2π y la normal es (sen φ, 0, cos φ) en el marco del cuerpo (eje Y local).
+ */
+export function tapeLabels(dir: THREE.Vector3): TapeLabel[] {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  const up = new THREE.Vector3(0, 1, 0);
+  const upLocal = up.clone().applyQuaternion(q.clone().invert());
+  const phiUp = Math.atan2(upLocal.x, upLocal.z);
+  return [-1, 1].map((side) => {
+    const phi = phiUp + (side * Math.PI) / 4;
+    const n = new THREE.Vector3(Math.sin(phi), 0, Math.cos(phi)).applyQuaternion(q).setY(0);
+    // quien mira desde el lado n tiene la derecha en (−n) × arriba: el texto tiene que correr hacia ahí
+    const right = n.clone().negate().cross(up);
+    const u = (((phi / (2 * Math.PI)) % 1) + 1) % 1;
+    return { u, alongV: right.dot(dir) >= 0 };
+  });
+}
+
 /**
  * Cuerpo tapado con cinta de papel y el nombre escrito con fibra, como hace un docente para que no se
  * lea el código de colores (modo ejercicio). En el canvas, U da la vuelta al cuerpo y V va a lo largo:
  * el texto va rotado y estirado en U para que las letras no salgan deformadas.
  */
-function tapeTexture(spec: ResistorSpec, label: string, lenMM: number, rMM: number): THREE.CanvasTexture {
+function tapeTexture(spec: ResistorSpec, label: string, lenMM: number, rMM: number, labels: TapeLabel[]): THREE.CanvasTexture {
   const W = 256;
   const H = 512;
   const { ctx, tex } = canvasTexture(W, H);
@@ -150,13 +177,17 @@ function tapeTexture(spec: ResistorSpec, label: string, lenMM: number, rMM: numb
   ctx.font = `800 ${size}px "Inter", "Segoe UI", Arial, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (const u of [0.25, 0.75]) {
-    ctx.save();
-    ctx.translate(u * W, H / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.scale(pxV / pxU, 1);
-    ctx.fillText(label, 0, 0);
-    ctx.restore();
+  for (const l of labels) {
+    // también corrida una vuelta, por si la copia cae sobre la costura de la textura (U = 0 = 1)
+    for (const k of [-1, 0, 1]) {
+      ctx.save();
+      ctx.translate((l.u + k) * W, H / 2);
+      // la fila 0 del canvas es V = 1: girar −90° deja la línea de base hacia +V
+      ctx.rotate(l.alongV ? -Math.PI / 2 : Math.PI / 2);
+      ctx.scale(pxV / pxU, 1);
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    }
   }
   tex.wrapS = THREE.RepeatWrapping;
   return tex;
@@ -360,8 +391,9 @@ export class Breadboard3D {
   private makeResistorMeshes(group: THREE.Group, def: ResistorDef, spec: ResistorSpec, burned: boolean): void {
     const dims = bodyDims(spec);
     const tape = this.hidden && !burned;
+    const labels = tape ? tapeLabels(this.holeLocal(def.b).sub(this.holeLocal(def.a)).normalize()) : [];
     this.makeAxial(group, def.a, def.b, dims, resistorBodyGeometry, (len) =>
-      new THREE.MeshStandardMaterial({ map: tape ? tapeTexture(spec, def.id, len, dims.dia / 2) : bandTexture(spec, burned), roughness: tape ? 0.8 : 0.55 }),
+      new THREE.MeshStandardMaterial({ map: tape ? tapeTexture(spec, def.id, len, dims.dia / 2, labels) : bandTexture(spec, burned), roughness: tape ? 0.8 : 0.55 }),
     );
   }
 

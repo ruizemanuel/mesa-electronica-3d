@@ -1,5 +1,6 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { BAND_LAYOUT, resistorBodyGeometry } from "./breadboard3d";
+import { BAND_LAYOUT, resistorBodyGeometry, tapeLabels } from "./breadboard3d";
 import { glowOf, ledLegPoints, polylineLength } from "./diode3d";
 import { MM } from "./util";
 
@@ -15,6 +16,40 @@ describe("cuerpo del resistor", () => {
       maxErr = Math.max(maxErr, Math.abs(uv.getY(i) - axial));
     }
     expect(maxErr).toBeLessThan(1e-6);
+  });
+
+  it("el nombre en la cinta se lee desde los dos lados de la mesa", () => {
+    const up = new THREE.Vector3(0, 1, 0);
+    const geo = resistorBodyGeometry(1.15, 6);
+    const pos = geo.getAttribute("position");
+    const uv = geo.getAttribute("uv");
+    const nor = geo.getAttribute("normal");
+    // resistores a lo largo de las filas (en los dos sentidos) y a lo ancho del protoboard
+    for (const dir of [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1)]) {
+      const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
+      const sides = tapeLabels(dir).map((l) => {
+        // la normal real de la geometría en esa U, a mitad del cuerpo
+        let best = -1;
+        let bd = Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          const du = Math.abs(uv.getX(i) - l.u);
+          const d = Math.min(du, 1 - du) + Math.abs(uv.getY(i) - 0.5);
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        }
+        const n = new THREE.Vector3(nor.getX(best), nor.getY(best), nor.getZ(best)).applyQuaternion(q);
+        expect(n.y).toBeGreaterThan(0.6); // mira hacia arriba, inclinada hacia un lado
+        const h = n.setY(0).normalize();
+        // quien la mira desde ese lado lee de izquierda a derecha si el texto corre hacia su derecha
+        const right = h.clone().negate().cross(up);
+        expect(right.dot(dir) >= 0).toBe(l.alongV);
+        return { h, alongV: l.alongV };
+      });
+      expect(sides[0].h.dot(sides[1].h)).toBeLessThan(-0.9); // una para cada lado
+      expect(sides[0].alongV).not.toBe(sides[1].alongV);
+    }
   });
 
   it("todas las bandas tienen el mismo ancho y no se pisan", () => {
