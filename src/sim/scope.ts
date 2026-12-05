@@ -69,9 +69,22 @@ export interface ScopeRecord {
 export const nextUp = (list: number[], x: number): number => list.find((v) => v >= x * 0.999) ?? list[list.length - 1];
 
 /** Estadística rápida de cada canal para AUTOSET (ventana de 0,2 s en dos mitades). */
+type Half = { max: number; min: number; sum: number; dur: number; t0: number; crosses: number; first: number; last: number };
+const emptyHalf = (): Half => ({ max: -Infinity, min: Infinity, sum: 0, dur: 0, t0: 0, crosses: 0, first: NaN, last: NaN });
+function clearHalf(h: Half, t0: number): void {
+  h.max = -Infinity;
+  h.min = Infinity;
+  h.sum = 0;
+  h.dur = 0;
+  h.t0 = t0;
+  h.crosses = 0;
+  h.first = NaN;
+  h.last = NaN;
+}
 class Tracker {
-  private cur = { max: -Infinity, min: Infinity, sum: 0, dur: 0, t0: 0, crosses: 0, first: NaN, last: NaN };
-  private prev = { ...this.cur };
+  // dos mitades que se turnan (sin alocar al pasar de una a otra)
+  private cur = emptyHalf();
+  private prev = emptyHalf();
   private above = false;
   private lastT = NaN;
   feed(t: number, v: number): void {
@@ -97,8 +110,10 @@ class Tracker {
     } else if (this.above && v < mid - hyst) this.above = false;
     this.lastT = t;
     if (t - c.t0 >= 0.1) {
-      this.prev = { ...c };
-      this.cur = { max: -Infinity, min: Infinity, sum: 0, dur: 0, t0: t, crosses: 0, first: NaN, last: NaN };
+      const old = this.prev;
+      this.prev = c;
+      clearHalf(old, t);
+      this.cur = old;
     }
   }
   stats(): { max: number; min: number; mean: number; period: number | null } | null {
@@ -112,8 +127,8 @@ class Tracker {
     return { max, min, mean, period };
   }
   reset(): void {
-    this.cur = { max: -Infinity, min: Infinity, sum: 0, dur: 0, t0: 0, crosses: 0, first: NaN, last: NaN };
-    this.prev = { ...this.cur };
+    clearHalf(this.cur, 0);
+    clearHalf(this.prev, 0);
     this.lastT = NaN;
   }
 }
@@ -157,7 +172,9 @@ export class Oscilloscope {
   private stampN = 0;
   private readonly rng: Rng;
   private readonly trackers = [new Tracker(), new Tracker()];
-  private settingsKey = "";
+  /** Ajustes que cambian lo que se mide (por canal: encendido, V/div, posición, acoplamiento; y la base de tiempo y su posición). */
+  private readonly setNow = new Float64Array(10);
+  private readonly setPrev = new Float64Array(10).fill(NaN);
   /** Puntos cuantizados de un canal para las mediciones (se reusa: no se aloca por cuadro). */
   private readonly q = new Float64Array(POINTS + 1);
 
@@ -225,10 +242,9 @@ export class Oscilloscope {
     this.head++;
     this.count = Math.min(this.cap, this.count + 1);
     this.tBuf[k] = t;
-    const raw = [v1, v2];
     for (let c = 0; c < 2; c++) {
       const ch = this.ch[c];
-      let v = raw[c];
+      let v = c === 0 ? v1 : v2;
       const hp = this.hp[c];
       // pasaaltos de 1.er orden de ≈ 7 Hz (el capacitor de acoplamiento de la entrada)
       const a = dt > 0 ? 0.0227 / (0.0227 + dt) : 1;
@@ -312,11 +328,31 @@ export class Oscilloscope {
     this.computeMeasures();
   }
 
+  /** ¿Cambió algún ajuste desde el cuadro anterior? (sin alocar: se llama en cada cuadro). */
+  private settingsChanged(): boolean {
+    const n = this.setNow;
+    for (let c = 0; c < 2; c++) {
+      const ch = this.ch[c];
+      n[c * 4] = ch.on ? 1 : 0;
+      n[c * 4 + 1] = ch.vdiv;
+      n[c * 4 + 2] = ch.pos;
+      n[c * 4 + 3] = ch.coupling === "DC" ? 0 : ch.coupling === "AC" ? 1 : 2;
+    }
+    n[8] = this.tdiv;
+    n[9] = this.hpos;
+    let changed = false;
+    for (let i = 0; i < n.length; i++) {
+      if (n[i] !== this.setPrev[i]) {
+        this.setPrev[i] = n[i];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   /** Decide qué mostrar (una vez por cuadro). */
   update(): void {
-    const key = JSON.stringify([this.ch, this.tdiv, this.hpos]);
-    const settingsChanged = key !== this.settingsKey;
-    this.settingsKey = key;
+    const settingsChanged = this.settingsChanged();
     if (!this.running) {
       this.status = "STOP";
       if (settingsChanged) this.computeMeasures();
@@ -352,10 +388,16 @@ export class Oscilloscope {
       return;
     }
     const waited = tN - this.lastShownAt;
-    if (this.trig.mode === "AUTO" && waited > Math.max(3 * this.span, 0.06)) {
-      if (tN - this.span >= tOld || this.count > 1) this.build(tN, false);
-      this.status = "AUTO";
-    } else if (waited > Math.max(3 * this.span, 0.06)) {
+    const timeout = Math.max(3 * this.span, 0.06);
+    if (this.trig.mode === "AUTO") {
+      if (waited > timeout) {
+        // sin disparo se dispara solo y vuelve a esperar el mismo plazo (el timeout de AUTO de los reales),
+        // en lugar de rearmar el registro en cada cuadro
+        if (tN - this.span >= tOld || this.count > 1) this.build(tN, false);
+        this.lastShownAt = tN;
+        this.status = "AUTO";
+      } else if (settingsChanged) this.computeMeasures();
+    } else if (waited > timeout) {
       this.status = "WAIT";
       if (settingsChanged) this.computeMeasures();
     } else if (settingsChanged) this.computeMeasures();

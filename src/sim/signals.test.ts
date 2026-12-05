@@ -126,6 +126,57 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(s.measures[0]!.clipped).toBe(true);
   });
 
+  it("AUTO sin disparo se dispara solo cada 3 barridos (o 60 ms), no en cada cuadro", () => {
+    // continua pura (nada que dispare), a 1 ms/div: un barrido de 10 ms, se rearma cada 60 ms
+    const s = new Oscilloscope();
+    s.setTdiv(1e-3);
+    let t = 0;
+    const frame = () => {
+      for (let k = 0; k < 400; k++, t += 50e-6) s.push(t, 1, 0);
+      s.update();
+    };
+    for (let i = 0; i < 10; i++) frame(); // 0,2 s: ya pasó la primera espera
+    expect(s.status).toBe("AUTO");
+    const stamp = s.record.stamp;
+    for (let i = 0; i < 50; i++) frame(); // 1 s en cuadros de 20 ms
+    const builds = s.record.stamp - stamp;
+    expect(builds).toBeGreaterThanOrEqual(12); // ≈ 1 s / 80 ms (la espera se cumple en el cuadro siguiente)
+    expect(builds).toBeLessThanOrEqual(17);
+    expect(s.measures[0]!.mean).toBeCloseTo(1, 1);
+    // a 50 ms/div (barrido de 0,5 s) espera 3 barridos: 1,5 s
+    s.setTdiv(50e-3);
+    for (let i = 0; i < 100; i++) frame(); // 2 s
+    const slow = s.record.stamp;
+    for (let i = 0; i < 150; i++) frame(); // 3 s más
+    expect(s.record.stamp - slow).toBeGreaterThanOrEqual(1);
+    expect(s.record.stamp - slow).toBeLessThanOrEqual(2);
+  });
+
+  it("detenido (STOP), cambiar la escala o la posición vuelve a medir la misma traza", () => {
+    const s = new Oscilloscope();
+    s.setTdiv(0.5e-3);
+    s.ch[0].vdiv = 1;
+    s.trig.level = 0;
+    feed(s, 1000, 2, 1, 0.03);
+    s.toggleRun();
+    s.update();
+    expect(s.status).toBe("STOP");
+    expect(s.measures[0]!.clipped).toBe(false);
+    const stamp = s.record.stamp;
+    s.ch[0].vdiv = 0.2; // 4 Vpp no entran en 10 div de 0,2 V
+    s.update();
+    expect(s.measures[0]!.clipped).toBe(true);
+    s.ch[0].vdiv = 1;
+    s.ch[0].pos = 3.5; // corrida hacia arriba: el pico se sale
+    s.update();
+    expect(s.measures[0]!.clipped).toBe(true);
+    s.ch[0].pos = 0;
+    s.update();
+    expect(s.measures[0]!.clipped).toBe(false);
+    expect(Math.abs(s.measures[0]!.vpp - 4)).toBeLessThan(0.13); // ±3 niveles de 40 mV
+    expect(s.record.stamp).toBe(stamp); // la traza es la misma: solo se volvió a medir
+  });
+
   it("NORMAL sin disparo espera; SINGLE adquiere una vez y para", () => {
     const s = new Oscilloscope();
     s.trig.mode = "NORMAL";
