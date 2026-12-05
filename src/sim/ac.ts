@@ -1,4 +1,4 @@
-import { GMIN, VT_25, solveDense, type NodeId, type Netlist } from "./mna";
+import { GMIN, Nonlinear, solveDense, type NodeId, type Netlist } from "./mna";
 
 /**
  * Análisis AC de pequeña señal sobre el mismo netlist: cada elemento se reemplaza por su admitancia
@@ -8,6 +8,9 @@ import { GMIN, VT_25, solveDense, type NodeId, type Netlist } from "./mna";
  * - Fuente de corriente: 0 (abierta).
  * - Diodo: su conductancia de pequeña señal en el punto de trabajo, gd = Is/(nVt)·e^(Vj/nVt), en serie
  *   con Rs. Sin punto de trabajo se toma Vj = 0 (apagado).
+ * - Transistor: el modelo híbrido-π en el punto de trabajo, que sale del jacobiano de Gummel-Poon: la
+ *   transconductancia gm = ∂Ic/∂Vbe, rπ = 1/(∂Ib/∂Vbe) y ro = 1/(∂Ic/∂Vce) (Early), con rb, rc y re.
+ *   Sin las capacidades de juntura: a las frecuencias de la mesa (hasta 20 kHz) no pesan.
  * El sistema complejo (G + jB)·x = b se resuelve como el real equivalente de 2N × 2N:
  *   [G −B] [xr]   [br]
  *   [B  G] [xi] = [bi]
@@ -63,7 +66,7 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
     }
     return k;
   };
-  const jNode = (id: string, a: NodeId, rs: number): NodeId => (rs > 0 ? `${id}#j` : a);
+  const nl = new Nonlinear();
   let nv = 0;
   for (const el of net.elements) {
     if (el.kind === "R" || el.kind === "C") {
@@ -77,9 +80,7 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
       idx(el.from);
       idx(el.to);
     } else {
-      idx(el.a);
-      idx(el.k);
-      idx(jNode(el.id, el.a, el.rs));
+      nl.add(el, idx);
     }
   }
   if (!net.elements.some((e) => e.kind === "V" && e.id === source)) throw new Error(`Fuente ${source} inexistente`);
@@ -108,16 +109,7 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
   for (const el of net.elements) {
     if (el.kind === "R") stampY(idx(el.a), idx(el.b), 1 / el.ohms, 0);
     else if (el.kind === "C") stampY(idx(el.a), idx(el.b), 0, w * el.farads);
-    else if (el.kind === "D") {
-      const a = idx(el.a);
-      const k = idx(el.k);
-      const p = idx(jNode(el.id, el.a, el.rs));
-      if (el.rs > 0) stampY(a, p, 1 / el.rs, 0);
-      const nvt = el.n * (el.vt ?? VT_25);
-      const vj = opts.junctions?.get(el.id) ?? 0;
-      const gd = (el.is / nvt) * Math.exp(Math.min(80, vj / nvt)) + gmin;
-      stampY(p, k, gd, 0);
-    } else if (el.kind === "V") {
+    else if (el.kind === "V") {
       const p = idx(el.pos);
       const q = idx(el.neg);
       addY(p, row, 1, 0);
@@ -128,6 +120,31 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
       row++;
     }
     // las fuentes de corriente quedan abiertas
+  }
+  // diodos y transistores: cada rama es una transconductancia controlada por las junturas de su dispositivo
+  for (const s of nl.series) stampY(s.a, s.b, 1 / s.ohms, 0);
+  const NJ = nl.junctions.length;
+  if (NJ > 0) {
+    const v0 = new Float64Array(NJ);
+    nl.junctions.forEach((j, i) => {
+      v0[i] = opts.junctions?.get(j.key) ?? 0;
+      stampY(j.p, j.q, gmin, 0);
+    });
+    const f = new Float64Array(nl.branches.length);
+    const G = new Float64Array(nl.branches.length * NJ);
+    nl.eval(v0, f, G);
+    nl.branches.forEach((br, b) => {
+      const d = nl.devices[br.dev];
+      for (let e = d.j0; e < d.j0 + d.nj; e++) {
+        const g = G[b * NJ + e];
+        if (g === 0) continue;
+        const { p, q } = nl.junctions[e];
+        addY(br.from, p, g, 0);
+        addY(br.from, q, -g, 0);
+        addY(br.to, p, -g, 0);
+        addY(br.to, q, g, 0);
+      }
+    });
   }
   const x = solveDense(A, b, M);
   if (!x) throw new Error("Matriz singular en el análisis AC");

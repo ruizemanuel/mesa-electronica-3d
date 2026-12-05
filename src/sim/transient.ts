@@ -1,4 +1,4 @@
-import { GMIN, VT_25, junction, pnjlim, type Netlist, type NodeId } from "./mna";
+import { GMIN, Nonlinear, pnjlim, type Netlist, type NlDevice, type NodeId } from "./mna";
 
 /**
  * Análisis transitorio de paso fijo sobre el mismo MNA (Newton-Raphson para los diodos incluido).
@@ -16,10 +16,12 @@ import { GMIN, VT_25, junction, pnjlim, type Netlist, type NodeId } from "./mna"
  * Como la matriz no depende de los valores de las fuentes ni de la historia, se factoriza una sola vez
  * y se guarda la respuesta del circuito a cada "entrada" por separado (superposición): X_j = A⁻¹·e_j.
  * Las entradas son las fuentes de tensión y de corriente, la Ieq de cada capacitor y la corriente de
- * cada juntura. En cada paso la solución es x = Σ u_j·X_j. Los diodos son las únicas entradas no
- * lineales: su corriente se busca con Newton-Raphson (con pnjlim) en un sistema de k×k, donde k es la
- * cantidad de diodos y la matriz es la impedancia que "ven" las junturas. Así cada paso cuesta
- * O(N·entradas) en lugar de una eliminación gaussiana O(N³), y entran miles de pasos por cuadro.
+ * cada rama no lineal (diodos y transistores, ver `Nonlinear` en mna.ts). En cada paso la solución es
+ * x = Σ u_j·X_j. Las ramas no lineales son las únicas entradas que dependen de la solución: sus
+ * corrientes salen de las tensiones de juntura, que se buscan con Newton-Raphson (con pnjlim) en un
+ * sistema de k×k, donde k es la cantidad de junturas y la matriz es la impedancia que "ven" entre ellas
+ * (con el jacobiano de cada dispositivo, que en el transistor cruza sus dos junturas). Así cada paso
+ * cuesta O(N·entradas) en lugar de una eliminación gaussiana O(N³), y entran miles de pasos por cuadro.
  */
 export type Method = "trap" | "be";
 
@@ -34,19 +36,6 @@ interface CapInfo {
   b: number;
   c: number;
   geq: number;
-  input: number;
-}
-interface DiodeInfo {
-  id: string;
-  /** Nodo de la juntura (interno si hay Rs) y cátodo. */
-  p: number;
-  q: number;
-  /** Ánodo y cátodo externos (para la potencia con Rs incluida). */
-  a: number;
-  k: number;
-  is: number;
-  nvt: number;
-  vcrit: number;
   input: number;
 }
 
@@ -110,15 +99,15 @@ export class Transient {
   private readonly inputOf = new Map<string, number>();
   private readonly resistors = new Map<string, { a: number; b: number; ohms: number }>();
   private readonly capIdx = new Map<string, number>();
-  private readonly diodeIdx = new Map<string, number>();
   private readonly caps: CapInfo[] = [];
-  private readonly diodes: DiodeInfo[] = [];
+  /** Diodos y transistores: junturas (las incógnitas de Newton) y ramas (entradas desde `d0`). */
+  private readonly nl = new Nonlinear();
   /** Respuestas X_j, una fila de N por entrada. */
   private readonly X: Float64Array;
   /** Valor de cada entrada en el paso actual. */
   private readonly u: Float64Array;
   private readonly m: number;
-  /** Primera entrada que es un capacitor y primera que es un diodo. */
+  /** Primera entrada que es un capacitor y primera que es una rama no lineal. */
   private readonly c0: number;
   private readonly d0: number;
   /** Respuesta de la tensión de cada capacitor y de cada juntura a cada entrada (filas de m). */
@@ -131,10 +120,12 @@ export class Transient {
   private readonly capIn: Float64Array;
   private readonly vj: Float64Array;
   private readonly vjn: Float64Array;
-  private readonly id: Float64Array;
-  // auxiliares de Newton (k×k)
+  /** Corriente de cada rama no lineal en el último paso calculado. */
+  private readonly ib: Float64Array;
+  // auxiliares de Newton (k×k, con k junturas)
   private readonly nrJ: Float64Array;
   private readonly nrR: Float64Array;
+  /** Corrientes de rama y jacobiano (ramas × junturas). */
   private readonly nrF: Float64Array;
   private readonly nrG: Float64Array;
   private readonly nrPiv: Int32Array;
@@ -153,7 +144,6 @@ export class Transient {
       }
       return k;
     };
-    const jNode = (id: string, a: NodeId, rs: number): NodeId => (rs > 0 ? `${id}#j` : a);
     const vsrc: { id: string; p: number; q: number; volts: number }[] = [];
     const isrc: { id: string; f: number; t: number; amps: number }[] = [];
     for (const el of net.elements) {
@@ -167,13 +157,9 @@ export class Transient {
         this.capIdx.set(el.id, this.caps.length);
         this.caps.push({ id: el.id, a: idx(el.a), b: idx(el.b), c: el.farads, geq: (2 * el.farads) / h, input: 0 });
       } else {
-        const nvt = el.n * (el.vt ?? VT_25);
-        const a = idx(el.a);
-        const k = idx(el.k);
-        const p = idx(jNode(el.id, el.a, el.rs));
-        this.diodeIdx.set(el.id, this.diodes.length);
-        this.diodes.push({ id: el.id, p, q: k, a, k, is: el.is, nvt, vcrit: nvt * Math.log(nvt / (Math.SQRT2 * el.is)), input: 0 });
-        if (el.rs > 0) this.resistors.set(`${el.id}#rs`, { a, b: p, ohms: el.rs });
+        const s0 = this.nl.series.length;
+        this.nl.add(el, idx);
+        for (const s of this.nl.series.slice(s0)) this.resistors.set(s.id, { a: s.a, b: s.b, ohms: s.ohms });
       }
     }
     const n = this.nodeIndex.size;
@@ -191,7 +177,7 @@ export class Transient {
     };
     for (let k = 0; k < n; k++) add(k, k, gmin);
     for (const r of this.resistors.values()) stampG(r.a, r.b, 1 / r.ohms);
-    for (const d of this.diodes) stampG(d.p, d.q, gmin); // gmin en paralelo con cada juntura, como SPICE
+    for (const j of this.nl.junctions) stampG(j.p, j.q, gmin); // gmin en paralelo con cada juntura, como SPICE
     for (const c of this.caps) stampG(c.a, c.b, c.geq);
     vsrc.forEach((v, j) => {
       const row = n + j;
@@ -202,8 +188,9 @@ export class Transient {
       add(row, v.q, -1);
     });
 
-    // entradas: fuentes de tensión, de corriente, historia de cada capacitor y corriente de cada juntura
-    const m = vsrc.length + isrc.length + this.caps.length + this.diodes.length;
+    // entradas: fuentes de tensión, de corriente, historia de cada capacitor y corriente de cada rama no lineal
+    const nl = this.nl;
+    const m = vsrc.length + isrc.length + this.caps.length + nl.branches.length;
     this.m = m;
     this.c0 = vsrc.length + isrc.length;
     this.d0 = this.c0 + this.caps.length;
@@ -227,10 +214,9 @@ export class Transient {
       if (c.b >= 0) E[j * N + c.b] -= 1;
       j++;
     }
-    for (const d of this.diodes) {
-      d.input = j;
-      if (d.p >= 0) E[j * N + d.p] -= 1; // la juntura saca la corriente de p y la entrega en q
-      if (d.q >= 0) E[j * N + d.q] += 1;
+    for (const b of nl.branches) {
+      if (b.from >= 0) E[j * N + b.from] -= 1; // la rama saca la corriente de `from` y la entrega en `to`
+      if (b.to >= 0) E[j * N + b.to] += 1;
       j++;
     }
 
@@ -247,9 +233,10 @@ export class Transient {
     this.caps.forEach((c, i) => {
       for (let k = 0; k < m; k++) this.Gc[i * m + k] = vdiff(k, c.a, c.b);
     });
-    const kd = this.diodes.length;
+    const kd = nl.junctions.length;
+    const nb = nl.branches.length;
     this.Gd = new Float64Array(kd * m);
-    this.diodes.forEach((d, i) => {
+    nl.junctions.forEach((d, i) => {
       for (let k = 0; k < m; k++) this.Gd[i * m + k] = vdiff(k, d.p, d.q);
     });
 
@@ -261,11 +248,11 @@ export class Transient {
     this.capIn = new Float64Array(nc);
     this.vj = new Float64Array(kd);
     this.vjn = new Float64Array(kd);
-    this.id = new Float64Array(kd);
+    this.ib = new Float64Array(nb);
     this.nrJ = new Float64Array(kd * kd);
     this.nrR = new Float64Array(kd);
-    this.nrF = new Float64Array(kd);
-    this.nrG = new Float64Array(kd);
+    this.nrF = new Float64Array(nb);
+    this.nrG = new Float64Array(nb * kd);
     this.nrPiv = new Int32Array(kd);
     this.nrD = new Float64Array(kd);
     this.nrX = new Float64Array(kd);
@@ -290,9 +277,9 @@ export class Transient {
       this.capV[i] = s?.v ?? 0;
       this.capI[i] = s?.i ?? 0;
     });
-    this.diodes.forEach((d, i) => (this.vj[i] = junctions?.get(d.id) ?? 0));
+    this.nl.junctions.forEach((d, i) => (this.vj[i] = junctions?.get(d.key) ?? 0));
   }
-  /** Copia el estado confirmado desde otro sistema con los mismos capacitores y diodos. */
+  /** Copia el estado confirmado desde otro sistema con los mismos capacitores, diodos y transistores. */
   copyStateFrom(o: Transient): void {
     this.capV.set(o.capV);
     this.capI.set(o.capI);
@@ -300,7 +287,7 @@ export class Transient {
   }
   saveState(caps: Map<string, CapState>, junctions: Map<string, number>): void {
     this.caps.forEach((c, i) => caps.set(c.id, { v: this.capV[i], i: this.capI[i] }));
-    this.diodes.forEach((d, i) => junctions.set(d.id, this.vj[i]));
+    this.nl.junctions.forEach((d, i) => junctions.set(d.key, this.vj[i]));
   }
 
   // ------------------------------------------------------------------ pasos
@@ -354,12 +341,16 @@ export class Transient {
 
   /**
    * Newton-Raphson en las junturas: vj = base + M·f(vj), donde base es la tensión que pondría el resto
-   * de las entradas y M la matriz de impedancias entre junturas. Arranca desde la solución anterior.
+   * de las entradas, f las corrientes de rama y M la respuesta de cada juntura a cada rama. El jacobiano
+   * es J = I − M·G, con G = ∂f/∂vj (que solo tiene los bloques de cada dispositivo). Arranca desde la
+   * solución anterior.
    */
   private solveDiodes(): boolean {
-    const kd = this.diodes.length;
+    const nl = this.nl;
+    const kd = nl.junctions.length;
     if (kd === 0) return true;
-    const { m, d0, Gd, u } = this;
+    const nb = nl.branches.length;
+    const { m, d0, Gd, u, nrF: F, nrG: G, nrJ: J } = this;
     const base = this.nrD;
     for (let i = 0; i < kd; i++) {
       let s = 0;
@@ -370,34 +361,36 @@ export class Transient {
     const v = this.vjn;
     let converged = false;
     for (let it = 0; it < 200; it++) {
-      for (let i = 0; i < kd; i++) {
-        const d = this.diodes[i];
-        const jn = junction(v[i], d.is, d.nvt);
-        this.nrF[i] = jn.i;
-        this.nrG[i] = jn.g;
-      }
-      // r = v − base − M·f ;  J = I − M·diag(g)
+      nl.eval(v, F, G);
+      // r = v − base − M·f ;  J = I − M·G
+      J.fill(0);
       for (let i = 0; i < kd; i++) {
         let s = v[i] - base[i];
-        for (let e = 0; e < kd; e++) {
-          const Mie = Gd[i * m + d0 + e];
-          s -= Mie * this.nrF[e];
-          this.nrJ[i * kd + e] = (i === e ? 1 : 0) - Mie * this.nrG[e];
-        }
+        const row = i * m + d0;
+        for (let b = 0; b < nb; b++) s -= Gd[row + b] * F[b];
         this.nrR[i] = -s;
+        J[i * kd + i] = 1;
+      }
+      for (let b = 0; b < nb; b++) {
+        const d = nl.devices[nl.branches[b].dev];
+        for (let e = d.j0; e < d.j0 + d.nj; e++) {
+          const g = G[b * kd + e];
+          if (g === 0) continue;
+          for (let i = 0; i < kd; i++) J[i * kd + e] -= Gd[i * m + d0 + b] * g;
+        }
       }
       let dx: Float64Array;
       if (kd === 1) {
-        this.nrR[0] /= this.nrJ[0];
+        this.nrR[0] /= J[0];
         dx = this.nrR;
       } else {
-        if (!luFactor(this.nrJ, kd, this.nrPiv)) break;
-        luSolve(this.nrJ, kd, this.nrPiv, this.nrR, this.nrX);
+        if (!luFactor(J, kd, this.nrPiv)) break;
+        luSolve(J, kd, this.nrPiv, this.nrR, this.nrX);
         dx = this.nrX;
       }
       let done = true;
       for (let i = 0; i < kd; i++) {
-        const d = this.diodes[i];
+        const d = nl.junctions[i];
         const vnew = v[i] + dx[i];
         const lim = pnjlim(vnew, v[i], d.nvt, d.vcrit);
         if (lim !== vnew || Math.abs(dx[i]) > 1e-9 + 1e-7 * Math.abs(vnew)) done = false;
@@ -408,11 +401,10 @@ export class Transient {
         break;
       }
     }
-    for (let i = 0; i < kd; i++) {
-      const d = this.diodes[i];
-      const c = junction(v[i], d.is, d.nvt).i;
-      this.id[i] = c;
-      u[d.input] = c;
+    nl.eval(v, F, G);
+    for (let b = 0; b < nb; b++) {
+      this.ib[b] = F[b];
+      u[d0 + b] = F[b];
     }
     return converged;
   }
@@ -454,23 +446,42 @@ export class Transient {
   resistorNodes(id: string): { a: number; b: number; ohms: number } | null {
     return this.resistors.get(id) ?? null;
   }
+  private dev(id: string, kind: "D" | "Q"): NlDevice | null {
+    const d = this.nl.device(id);
+    return d && d.el.kind === kind ? d : null;
+  }
+  private readonly xk = (k: number): number => (k >= 0 ? this.x[k] : 0);
   hasDiode(id: string): boolean {
-    return this.diodeIdx.has(id);
+    return this.dev(id, "D") !== null;
   }
   iD(id: string): number {
-    const k = this.diodeIdx.get(id);
-    return k === undefined ? 0 : this.id[k];
+    const d = this.dev(id, "D");
+    return d ? this.ib[d.b0] : 0;
   }
   vD(id: string): number {
-    const k = this.diodeIdx.get(id);
-    return k === undefined ? 0 : this.vjn[k];
+    const d = this.dev(id, "D");
+    return d ? this.vjn[d.j0] : 0;
   }
   /** Potencia en el diodo (juntura + Rs). */
   pD(id: string): number {
-    const k = this.diodeIdx.get(id);
-    if (k === undefined) return 0;
-    const d = this.diodes[k];
-    return this.id[k] * ((d.a >= 0 ? this.x[d.a] : 0) - (d.k >= 0 ? this.x[d.k] : 0));
+    const d = this.dev(id, "D");
+    return d ? this.nl.power(d, this.ib, this.xk) : 0;
+  }
+  hasBjt(id: string): boolean {
+    return this.dev(id, "Q") !== null;
+  }
+  /** Corrientes que entran por el colector y por la base, y potencia del transistor (con rb, rc y re). */
+  icQ(id: string): number {
+    const d = this.dev(id, "Q");
+    return d ? this.nl.terminalCurrents(d, this.ib).ic : 0;
+  }
+  ibQ(id: string): number {
+    const d = this.dev(id, "Q");
+    return d ? this.nl.terminalCurrents(d, this.ib).ib : 0;
+  }
+  pQ(id: string): number {
+    const d = this.dev(id, "Q");
+    return d ? this.nl.power(d, this.ib, this.xk) : 0;
   }
   hasCap(id: string): boolean {
     return this.capIdx.has(id);
@@ -488,7 +499,7 @@ export class Transient {
     return this.caps.map((c) => c.id);
   }
   get diodeIds(): string[] {
-    return this.diodes.map((d) => d.id);
+    return this.nl.devices.filter((d) => d.el.kind === "D").map((d) => d.el.id);
   }
 
   /**
