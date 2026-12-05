@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { chromium } from "playwright";
 
-const APP = process.argv[2] ?? "http://localhost:5173/?capture";
+const APP = process.argv[2] ?? "http://127.0.0.1:5173/?capture";
 const OUT = "public/og.jpg";
 const TMP = ".cache/og.png";
 const W = 1200;

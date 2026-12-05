@@ -10,7 +10,7 @@ El entorno (mesa, lámpara, herramientas, taza, silla) usa assets **OpenUSD de [
 
 ```bash
 pnpm install
-pnpm dev          # http://localhost:5173
+pnpm dev          # http://127.0.0.1:5173
 pnpm test         # tests de la física (MNA, transitorio, AC, diodos, capacitores, instrumentos, térmica, fusibles) y de la corrección de ejercicios
 pnpm build
 ```

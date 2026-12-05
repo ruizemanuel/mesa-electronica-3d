@@ -24,7 +24,7 @@ const opt = (n, d) => {
   return i >= 0 ? args[i + 1] : d;
 };
 const PREVIEW = flag("preview");
-const URL = opt("app", "http://localhost:5173/?capture");
+const URL = opt("app", "http://127.0.0.1:5173/?capture");
 const LINK = opt("url", "");
 const GUION = opt("guion", "showcase");
 const OUT = opt("out", `media/${GUION}.mp4`);
