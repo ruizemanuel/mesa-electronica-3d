@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { acSolve, mag } from "./ac";
 import { Netlist, solve, VT_25, type BjtParams } from "./mna";
+import { outputCurve } from "./bjt";
+import { Bench } from "./bench";
+import { netOfHole } from "./circuits";
 import { Transient } from "./transient";
 
 /**
@@ -217,5 +220,41 @@ describe("BJT en pequeña señal (AC)", () => {
     close(mag(gain), (gm * RC) / (1 + go * RC), 1e-4);
     // gm ≈ Ic / Vt en activa directa (n = 1)
     expect(gm / (op.icQ("Q1") / VT)).toBeCloseTo(1, 1);
+  });
+});
+
+describe("Curva de salida (Ic contra Vce con Ib fija)", () => {
+  it("coincide con el modelo resuelto a mano: Vbe por bisección para la Ib pedida, en saturación y en activa", () => {
+    const p = { ...Q2N2222A, rb: 0, rc: 0 };
+    const ib = 20e-6;
+    const vces = [0.05, 0.1, 0.2, 0.5, 2, 5, 10];
+    const got = outputCurve(p, ib, vces);
+    vces.forEach((vce, k) => {
+      let lo = 0;
+      let hi = 1;
+      for (let n = 0; n < 200; n++) {
+        const mid = (lo + hi) / 2;
+        if (gummelPoon(p, mid, mid - vce).ib > ib) hi = mid;
+        else lo = mid;
+      }
+      const vbe = (lo + hi) / 2;
+      close(got[k], gummelPoon(p, vbe, vbe - vce).ic, 1e-6, 1e-12);
+    });
+    // la forma de libro: casi cero en el origen, sube en saturación y en activa crece apenas (Early)
+    expect(got[0]).toBeLessThan(0.5 * got[6]);
+    expect(got[6] / got[4]).toBeGreaterThan(1.05);
+    expect(got[6] / got[4]).toBeLessThan(1.15);
+  });
+
+  it("pasa por el punto de trabajo del circuito de curvas de salida (otro netlist, el mismo transistor)", () => {
+    const b = new Bench();
+    b.loadCircuit("salida");
+    b.scope.running = false;
+    b.psu.output = true;
+    const { sol } = b.solveAt(-1, { withDmm: false });
+    const q = b.bjts.get("Q1")!;
+    const vce = sol.vab(netOfHole("14h"), netOfHole("16h"));
+    const [ic] = outputCurve(q.params(), sol.ibQ("Q1"), [vce]);
+    close(ic, sol.icQ("Q1"), 1e-4);
   });
 });

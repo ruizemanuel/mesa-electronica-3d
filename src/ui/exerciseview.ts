@@ -82,6 +82,9 @@ export class ExerciseView {
       [...b.parts.values()].map((p) => p.r25).join(),
       [...b.diodes.values()].map((d) => d.type + d.vfOffset).join(),
       [...b.caps.values()].map((c) => c.farads).join(),
+      // otro transistor (otro β) o el cursor de un pote en otro lugar cambian el circuito
+      [...b.bjts.values()].map((q) => q.type + q.betaScale + q.vbeOffset).join(),
+      [...b.pots.values()].map((p) => p.r25 + ":" + p.pos).join(),
       b.psu.vset,
     ].join("|");
     const c = this.refs.get(i);
@@ -129,7 +132,7 @@ export class ExerciseView {
       const unit =
         ps.length > 1
           ? `<select data-unit="${i}" aria-label="Unidad de la respuesta ${i + 1}">${ps.map((p) => `<option value="${p.mult}" ${p.mult === def ? "selected" : ""}>${p.label}</option>`).join("")}</select>`
-          : `<span class="ex-unit">${ps[0].label}</span>`;
+          : `<span class="ex-unit">${ps[0].label || (t.unit === "×" ? "veces" : "")}</span>`;
       const n = st.attempts.length;
       li.innerHTML = `${q}
         <div class="ex-ans">

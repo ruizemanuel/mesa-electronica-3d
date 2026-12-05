@@ -63,7 +63,7 @@ const GRID = "#2a2e35";
 
 const fmt = (x: number, dec: number) => x.toFixed(dec).replace(".", ",").replace(/^-0(,0+)?$/, "0$1");
 
-function marker(shape: string, x: number, y: number, color: string): string {
+export function marker(shape: string, x: number, y: number, color: string): string {
   const ring = `stroke="${SURFACE}" stroke-width="2"`;
   if (shape === "square") return `<rect x="${x - 4.5}" y="${y - 4.5}" width="9" height="9" rx="1.5" fill="${color}" ${ring}/>`;
   if (shape === "triangle") return `<path d="M${x} ${y - 5.5} L${x + 5.2} ${y + 4} L${x - 5.2} ${y + 4} Z" fill="${color}" ${ring} stroke-linejoin="round"/>`;

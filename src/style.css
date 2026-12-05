@@ -333,6 +333,39 @@ button.output.on {
   background: radial-gradient(circle at 40% 35%, #fff8 0 18%, var(--c) 45%);
   border-color: color-mix(in srgb, var(--c) 60%, #000);
 }
+/* TO-92 visto de frente (negro, con la cara plana) y potenciómetro de 9 mm (cuerpo azul con su eje) */
+.qsym {
+  width: 11px;
+  height: 14px;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(90deg, #3a3b40 0 60%, #232326 60%);
+  border: 1px solid #7a808a;
+  flex: none;
+}
+.psym {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: radial-gradient(circle, #d8dbe0 0 28%, #8d939c 30% 40%, #2c5aa0 42%);
+  border: 1px solid #1d3d6e;
+  flex: none;
+}
+.potctl {
+  display: grid;
+  grid-template-columns: auto 1fr 4.2em;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.potctl input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.potctl .mono {
+  text-align: right;
+}
 .dctl {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -713,6 +746,10 @@ table.theory td span {
 .seg.mode button {
   font-family: inherit;
   font-weight: 600;
+}
+.seg.mode button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .seg.mode button.on {
   background: #2a2410;

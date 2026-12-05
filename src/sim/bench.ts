@@ -46,6 +46,23 @@ export interface DiodeReading {
   i: number;
   p: number;
 }
+/** Transistor: Vbe y Vce, corrientes que entran por colector y base, y potencia. */
+export interface BjtReading {
+  id: string;
+  vbe: number;
+  vce: number;
+  ic: number;
+  ib: number;
+  p: number;
+}
+/** Potenciómetro: tensión y corriente en cada mitad de la pista (de a hacia el cursor y del cursor hacia b). */
+export interface PotReading {
+  id: string;
+  vaw: number;
+  vwb: number;
+  iaw: number;
+  iwb: number;
+}
 
 export type BenchEvent =
   | { kind: "fuse"; which: "mA" | "A" }
@@ -335,6 +352,10 @@ export class Bench {
   setPot(id: string, pos: number): void {
     const p = this.pots.get(id);
     if (p) p.pos = Math.min(1, Math.max(0, pos));
+  }
+  /** Coloca un potenciómetro nuevo (otra muestra), opcionalmente de otro valor; el cursor queda donde estaba. */
+  setPotNominal(id: string, nominal?: number): void {
+    this.pots.get(id)?.renew(nominal);
   }
   /** Descarga el capacitor (un corto con la punta de un destornillador, como en el taller). */
   dischargeCapacitor(id: string): void {
@@ -803,19 +824,36 @@ export class Bench {
     });
   }
 
+  private bjtReadingsFrom(sol: Solution): BjtReading[] {
+    return partsOf(this.circuit, "bjt").map((q) => {
+      const v = (a: string, z: string) => sol.vab(netOfHole(a), netOfHole(z));
+      const on = sol.hasBjt(q.id); // quemado: abierto
+      return { id: q.id, vbe: v(q.legs.b, q.legs.e), vce: v(q.legs.c, q.legs.e), ic: on ? sol.icQ(q.id) : 0, ib: on ? sol.ibQ(q.id) : 0, p: on ? sol.pQ(q.id) : 0 };
+    });
+  }
+  private potReadingsFrom(sol: Solution): PotReading[] {
+    return partsOf(this.circuit, "pot").map((p) => ({
+      id: p.id,
+      vaw: sol.vab(netOfHole(p.legs.a), netOfHole(p.legs.w)),
+      vwb: sol.vab(netOfHole(p.legs.w), netOfHole(p.legs.b)),
+      iaw: sol.iR(`${p.id}:aw`),
+      iwb: sol.iR(`${p.id}:wb`),
+    }));
+  }
+
   /** Valores teóricos: componentes nominales (y sanos), fuente ideal a Vset, sin instrumento. */
-  theory(): { parts: ResistorReading[]; diodes: DiodeReading[]; itotal: number; ptotal: number } {
+  theory(): { parts: ResistorReading[]; diodes: DiodeReading[]; bjts: BjtReading[]; pots: PotReading[]; itotal: number; ptotal: number } {
     const sol = solve(this.build(-1, "CV", { withDmm: false, ideal: true }), GROUND);
     const itotal = -sol.iV("psu:V");
-    return { parts: this.readingsFrom(sol), diodes: this.diodeReadingsFrom(sol), itotal, ptotal: itotal * this.psu.vset };
+    return { parts: this.readingsFrom(sol), diodes: this.diodeReadingsFrom(sol), bjts: this.bjtReadingsFrom(sol), pots: this.potReadingsFrom(sol), itotal, ptotal: itotal * this.psu.vset };
   }
 
   /** Valores "verdaderos" del circuito real, sin el multímetro conectado. */
-  truth(): { parts: ResistorReading[]; diodes: DiodeReading[]; itotal: number; vout: number; mode: PsuMode } {
+  truth(): { parts: ResistorReading[]; diodes: DiodeReading[]; bjts: BjtReading[]; pots: PotReading[]; itotal: number; vout: number; mode: PsuMode } {
     const { sol, mode } = this.solveAt(-1, { withDmm: false });
     const vout = sol.vab("psu+", "psu-");
     const itotal = mode === "CV" ? -sol.iV("psu:V") : mode === "CC" ? this.psu.iset : 0;
-    return { parts: this.readingsFrom(sol), diodes: this.diodeReadingsFrom(sol), itotal, vout, mode };
+    return { parts: this.readingsFrom(sol), diodes: this.diodeReadingsFrom(sol), bjts: this.bjtReadingsFrom(sol), pots: this.potReadingsFrom(sol), itotal, vout, mode };
   }
 
   /**

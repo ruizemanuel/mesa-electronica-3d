@@ -1,4 +1,5 @@
 import type { Bench, ProbeId } from "../sim/bench";
+import { BJT_MODELS, BJT_TYPES, outputCurve, type BjtType } from "../sim/bjt";
 import { CAP_VALUES, formatCap, kindOf } from "../sim/capacitor";
 import { CIRCUITS, partsOf, type CapacitorDef, type CircuitGroup, type DiodeDef } from "../sim/circuits";
 import { DIODE_TYPES, type DiodeType } from "../sim/diode";
@@ -6,7 +7,8 @@ import { DIAL_FUNCTIONS, DIAL_LABEL, type Dial, type Jack } from "../sim/dmm";
 import { WAVES, WAVE_LABEL, formatFreq, type Wave } from "../sim/fgen";
 import { colorBands, eSeriesValues, formatSI, techOf, type PowerRating, type ResistorSpec } from "../sim/resistor";
 import { TDIVS, VDIVS, type Oscilloscope } from "../sim/scope";
-import { setupText, type ExerciseSession } from "../sim/exercise";
+import { EXERCISE_CIRCUITS, setupText, type ExerciseSession } from "../sim/exercise";
+import { POT_VALUES, potAW } from "../sim/pot";
 import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
 import { ExerciseView } from "./exerciseview";
 import { graticuleRect } from "./scopescreen";
@@ -17,6 +19,7 @@ import { VIEWS } from "../scene/world";
 import { IS_TOUCH } from "../input";
 import { DIODE_LABEL, IV_MAX_SERIES, ivChartSvg, ivLegend, ivSeries, type IvPoint } from "./ivcurve";
 import { BodeCard } from "./bodecard";
+import { OC_MAX_SERIES, ocChartSvg, ocJoins, ocLegend, ocSeries, type OcPoint } from "./outcurves";
 
 export interface PanelActions {
   loadCircuit(id: string): void;
@@ -44,6 +47,12 @@ export interface PanelActions {
   flipCap(id: string): void;
   dischargeCap(id: string): void;
   replaceCap(id: string): void;
+  /** Otro transistor en el mismo lugar: de otro tipo, u otra muestra del mismo. */
+  setBjt(id: string, type: BjtType): void;
+  replaceBjt(id: string): void;
+  /** Posición del cursor del potenciómetro (0 a 1) y su valor nominal. */
+  setPot(id: string, pos: number): void;
+  setPotNominal(id: string, nominal?: number): void;
   /** Práctica guiada (valores a la vista) o ejercicio (valores tapados y corrección). */
   setMode(mode: "practice" | "exercise"): void;
   /** Otro ejercicio del mismo circuito. */
@@ -73,7 +82,11 @@ const QTY: Record<Dial, string> = {
   A: "Corriente DC",
 };
 const JACK_LABEL: Record<Jack, string> = { VOhm: "VΩ", mA: "mA", A: "10A" };
-const GROUPS: CircuitGroup[] = ["Resistores", "Diodos y LED", "Capacitores y señales"];
+const GROUPS: CircuitGroup[] = ["Resistores", "Diodos y LED", "Capacitores y señales", "Transistores"];
+const pinout = (t: BjtType) => BJT_MODELS[t].pinout.map((x) => x.toUpperCase()).join("-");
+/** Lo que queda por debajo de esto en un componente sin corriente es el residuo numérico del solver: 0. */
+const tiny = (x: number, eps: number) => (Math.abs(x) < eps ? 0 : Math.abs(x));
+const pct = (pos: number) => `${(Math.round(pos * 1000) / 10).toFixed(1).replace(".", ",")} %`;
 const fmtDiv = (v: number, unit: string) => formatSI(v, unit, 3).replace(" ", "\u00a0");
 const POWERS: PowerRating[] = [0.25, 0.5, 1, 2];
 const POWER_LABEL: Record<number, string> = { 0.25: "¼ W", 0.5: "½ W", 1: "1 W", 2: "2 W" };
@@ -115,6 +128,13 @@ export class Panel {
   private ivMsg = "";
   /** Cantidad de anotaciones la última vez que se armaron los selectores de la curva. */
   private ivSeenNotes = 0;
+  /** Puntos de las curvas de salida del transistor. */
+  private oc: OcPoint[] = [];
+  private ocSeq = 1;
+  private ocMsg = "";
+  private ocSeenNotes = 0;
+  /** Última anotación que había al agregar un punto (las de después son de un punto nuevo). */
+  private ocLastNote = 0;
   /** Canvas de la pantalla del osciloscopio (el mismo que usa el modelo 3D como textura). */
   scopeCanvas: HTMLCanvasElement | null = null;
   private dragCursor: 0 | 1 | null = null;
@@ -173,7 +193,7 @@ export class Panel {
             .map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${x.name}</option>`)
             .join("")}</optgroup>`,
         ).join("")}</select>
-        <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}">Ejercicio</button></div>
+        <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}" ${EXERCISE_CIRCUITS.includes(c.id) ? "" : 'disabled title="Este circuito es solo de práctica guiada"'}>Ejercicio</button></div>
         <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
           .map(([k, v]) => `<button data-view="${k}">${v.name}</button>`)
@@ -223,6 +243,8 @@ ${this.scopeHtml()}
         <div id="resistors"></div>
         <div id="diodes"></div>
         <div id="caps"></div>
+        <div id="bjts"></div>
+        <div id="pots"></div>
         <h3>Puentes <small>(quitá uno para abrir el circuito y medir corriente en serie)</small></h3>
         <div class="jumpers" id="jumpers">${c.jumpers.map((j) => `<button data-jumper="${j.id}" style="--wire:${j.color}">${j.id}</button>`).join("")}</div>
       </section>
@@ -260,6 +282,29 @@ ${this.scopeHtml()}
             : ""
         }
         ${c.analysis === "lowpass" ? this.bode.html() : ""}
+        ${
+          c.analysis === "curves"
+            ? `<div class="calc iv oc">
+          <h3>Curvas de salida</h3>
+          <div class="iv-pick">
+            <label>Vce <select id="ocV"></select></label>
+            <label>Ic <select id="ocI"></select></label>
+            <label>Ib <select id="ocB"></select></label>
+          </div>
+          <div class="row two">
+            <label>R_C <input id="ocRc" type="number" min="0" step="0.01"> Ω</label>
+            <label>R_B <input id="ocRb" type="number" min="0" step="1"> Ω</label>
+          </div>
+          <p class="small">Si una corriente sale de una tensión (V ÷ R), medí la resistencia y corregí el valor.</p>
+          <button id="ocAdd" class="primary">Agregar punto a las curvas</button>
+          <div class="small" id="ocMsg"></div>
+          <div class="iv-legend" id="ocLegend"></div>
+          <div class="iv-chart" id="ocChart"></div>
+          <table class="notes"><thead><tr><th>Ib</th><th>Vce</th><th>Ic</th><th>De</th><th></th></tr></thead><tbody id="ocPts"></tbody></table>
+          <p class="small">Cada curva junta los puntos con la misma Ib (±10 %). La línea punteada (con «Ver valores teóricos») es el modelo nominal del transistor con esa Ib, a 25 °C.</p>
+        </div>`
+            : ""
+        }
       </section>
 
       ${
@@ -291,7 +336,7 @@ ${this.scopeHtml()}
       </section>`;
 
     const $ = (id: string) => this.root.querySelector<HTMLElement>(`#${id}`)!;
-    for (const id of ["hint", "dmmReadout", "psuReadout", "probeWhere", "fuses", "resistors", "diodes", "caps", "notes", "calcV", "calcI", "calcP", "theory", "output", "vset", "iset", "dial", "mute", "scopeScreen", "scopeWhere", "scopeStatus"]) this.els[id] = $(id);
+    for (const id of ["hint", "dmmReadout", "psuReadout", "probeWhere", "fuses", "resistors", "diodes", "caps", "bjts", "pots", "notes", "calcV", "calcI", "calcP", "theory", "output", "vset", "iset", "dial", "mute", "scopeScreen", "scopeWhere", "scopeStatus"]) this.els[id] = $(id);
 
     $("circuit").addEventListener("change", (e) => this.act.loadCircuit((e.target as HTMLSelectElement).value));
     this.root.querySelectorAll<HTMLButtonElement>("[data-view]").forEach((btn) => btn.addEventListener("click", () => this.act.view(btn.dataset.view!)));
@@ -324,6 +369,7 @@ ${this.scopeHtml()}
         this.showTheory = st.checked;
         this.updateTheory();
         this.renderIv();
+        this.renderOc();
         this.bode.setTheory(st.checked);
       });
       sr.addEventListener("change", () => {
@@ -344,14 +390,30 @@ ${this.scopeHtml()}
       if (r1 && !ex) (this.els.ivR as HTMLInputElement).value = String(r1);
       ivAdd.addEventListener("click", () => this.addIvPoint());
     }
+    const ocAdd = this.root.querySelector("#ocAdd");
+    const ocIds = ["ocV", "ocI", "ocB", "ocRc", "ocRb", "ocMsg", "ocLegend", "ocChart", "ocPts"];
+    for (const id of ocIds) delete this.els[id];
+    if (ocAdd) {
+      for (const id of ocIds) this.els[id] = $(id);
+      // en un ejercicio los valores están tapados: hay que medirlos
+      const nom = (id: string) => partsOf(c, "resistor").find((r) => r.id === id)?.spec.nominal;
+      if (!ex) {
+        (this.els.ocRc as HTMLInputElement).value = String(nom("RC") ?? "");
+        (this.els.ocRb as HTMLInputElement).value = String(nom("RB") ?? "");
+      }
+      ocAdd.addEventListener("click", () => this.addOcPoint());
+    }
 
     this.bindGen();
     this.bindScope();
     this.renderResistors();
     this.renderDiodes();
     this.renderCaps();
+    this.renderBjts();
+    this.renderPots();
     this.renderNotes();
     this.renderIv();
+    this.renderOc();
     this.bode.mount(this.root.querySelector<HTMLElement>("#bode"), this.showTheory);
     if (this.session) {
       const view = new ExerciseView(b, this.session, c.name, this.exerciseUrl, { newExercise: () => this.act.newExercise(), share: (t) => this.act.share(t) });
@@ -574,6 +636,64 @@ ${this.scopeHtml()}
     this.els.scopeStatus.textContent = `${step}${slow}`;
   }
 
+  // ---------------------------------------------------------------- transistores y potenciómetros
+
+  private renderBjts(): void {
+    const wrap = this.els.bjts;
+    wrap.innerHTML = "";
+    for (const q of partsOf(this.bench.circuit, "bjt")) {
+      const part = this.bench.bjts.get(q.id)!;
+      const row = h("div", { class: "part bjt", "data-qid": q.id });
+      const where = `<span class="small">C ${q.legs.c} · B ${q.legs.b} · E ${q.legs.e}</span>`;
+      if (this.hidden) {
+        row.innerHTML = `
+        <div class="rhead"><b>${q.id}</b><span class="qsym" title="NPN TO-92"></span><span class="small">${part.model.name} · NPN</span><span class="rstate" data-state></span></div>
+        <div class="rinfo">${where}<button class="ghost small" data-replace hidden>Reemplazar</button></div>
+        <div class="rinfo"><span data-temp></span></div>`;
+      } else {
+        row.innerHTML = `
+        <div class="rhead"><b>${q.id}</b><span class="qsym" title="NPN TO-92"></span>${where}<span class="rstate" data-state></span></div>
+        <div class="dctl"><select data-k="type" aria-label="Tipo de ${q.id}">${BJT_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${t} · NPN · patas ${pinout(t)}</option>`).join("")}</select></div>
+        <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace>Reemplazar</button></div>`;
+        row.querySelector("select")!.addEventListener("change", (e) => {
+          this.act.setBjt(q.id, (e.target as HTMLSelectElement).value as BjtType);
+          this.renderBjts();
+        });
+      }
+      row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceBjt(q.id));
+      if (q.id === this.selectedPart) row.classList.add("selected");
+      wrap.appendChild(row);
+    }
+  }
+
+  private renderPots(): void {
+    const wrap = this.els.pots;
+    wrap.innerHTML = "";
+    for (const p of partsOf(this.bench.circuit, "pot")) {
+      const part = this.bench.pots.get(p.id)!;
+      const row = h("div", { class: "part pot", "data-pid": p.id });
+      const value = this.hidden
+        ? `<span class="tape">valor tapado</span>`
+        : `<select data-k="nominal" aria-label="Valor de ${p.id}">${POT_VALUES.map((v) => `<option value="${v}" ${v === part.nominal ? "selected" : ""}>${formatSI(v, "Ω")} lineal</option>`).join("")}</select>`;
+      row.innerHTML = `
+        <div class="rhead"><b>${p.id}</b><span class="psym" title="Potenciómetro"></span><span class="small">extremos ${p.legs.a} y ${p.legs.b} · cursor ${p.legs.w}</span></div>
+        <div class="dctl">${value}${this.hidden ? "" : `<button class="ghost small" data-replace>Reemplazar</button>`}</div>
+        <label class="potctl"><span>Cursor</span><input type="range" min="0" max="100" step="0.1" value="${(Math.round(part.pos * 1000) / 10).toFixed(1)}" data-pos aria-label="Cursor de ${p.id}: 0 % junto a ${p.legs.a}, 100 % junto a ${p.legs.b}"><span class="mono" data-pct>${pct(part.pos)}</span></label>`;
+      row.querySelector("select")?.addEventListener("change", (e) => {
+        this.act.setPotNominal(p.id, Number((e.target as HTMLSelectElement).value));
+        this.renderPots();
+      });
+      row.querySelector("[data-replace]")?.addEventListener("click", () => this.act.setPotNominal(p.id));
+      const inp = row.querySelector<HTMLInputElement>("[data-pos]")!;
+      inp.addEventListener("input", () => {
+        this.act.setPot(p.id, inp.valueAsNumber / 100);
+        row.querySelector<HTMLElement>("[data-pct]")!.textContent = pct(inp.valueAsNumber / 100);
+      });
+      if (p.id === this.selectedPart) row.classList.add("selected");
+      wrap.appendChild(row);
+    }
+  }
+
   // ---------------------------------------------------------------- capacitores
 
   private renderCaps(): void {
@@ -694,13 +814,17 @@ ${this.scopeHtml()}
     }
   }
 
-  /** Resalta un componente (resistor o diodo) en el panel. */
+  /** Resalta un componente en el panel. */
   selectPart(id: string): void {
     this.selectedPart = id;
     this.renderResistors();
     this.renderDiodes();
     this.renderCaps();
-    this.root.querySelector(`.resistor[data-id="${id}"], .diode[data-did="${id}"], .cap[data-cid="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    this.renderBjts();
+    this.renderPots();
+    this.root
+      .querySelector(`.resistor[data-id="${id}"], .diode[data-did="${id}"], .cap[data-cid="${id}"], .bjt[data-qid="${id}"], .pot[data-pid="${id}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   /** Lleva el panel a la sección del osciloscopio o del generador. */
@@ -761,6 +885,90 @@ ${this.scopeHtml()}
     else if (si.options.length) si.selectedIndex = si.options.length - 1;
     this.updateCalc();
     this.renderIvSelects();
+    this.renderOcSelects();
+  }
+
+  /**
+   * Opciones de las curvas de salida: Vce (lecturas de tensión), Ic e Ib (de corriente, o V ÷ R). Con
+   * anotaciones nuevas se proponen las últimas en el orden de la guía (…, V_RC o Ic, Vce); la de la base
+   * se mantiene, porque para una misma curva no se vuelve a medir.
+   */
+  private renderOcSelects(): void {
+    const sv = this.els.ocV as HTMLSelectElement | undefined;
+    const si = this.els.ocI as HTMLSelectElement | undefined;
+    const sb = this.els.ocB as HTMLSelectElement | undefined;
+    if (!sv || !si || !sb) return;
+    const volts = this.notes.filter((n) => n.baseUnit === "V" && n.value !== null);
+    const amps = this.notes.filter((n) => n.baseUnit === "A" && n.value !== null);
+    const grew = this.notes.length > this.ocSeenNotes;
+    this.ocSeenNotes = this.notes.length;
+    const [pv, pi, pb] = [grew ? "" : sv.value, grew ? "" : si.value, sb.value];
+    const cur = (r: string) =>
+      amps.map((n) => `<option value="i:${n.n}">#${n.n} · ${n.text}</option>`).join("") + volts.map((n) => `<option value="v:${n.n}">#${n.n} · ${n.text} ÷ ${r}</option>`).join("");
+    sv.innerHTML = volts.map((n) => `<option value="${n.n}">#${n.n} · ${n.text}</option>`).join("");
+    si.innerHTML = cur("R_C");
+    sb.innerHTML = cur("R_B");
+    const has = (sel: HTMLSelectElement, v: string) => v !== "" && [...sel.options].some((o) => o.value === v);
+    const vce = volts[volts.length - 1];
+    const lastA = amps[amps.length - 1];
+    const prevV = volts[volts.length - 2];
+    if (has(sv, pv)) sv.value = pv;
+    else if (vce) sv.value = String(vce.n);
+    if (has(si, pi)) si.value = pi;
+    else if (lastA && (!prevV || lastA.n > prevV.n)) si.value = `i:${lastA.n}`;
+    else if (prevV) si.value = `v:${prevV.n}`;
+    // tres tensiones nuevas desde el último punto: V_RB, V_RC y Vce de una curva nueva
+    const fresh = volts.filter((n) => n.n > this.ocLastNote);
+    if (grew && fresh.length >= 3) sb.value = `v:${fresh[fresh.length - 3].n}`;
+    else if (has(sb, pb)) sb.value = pb;
+    else if (volts.length >= 3) sb.value = `v:${volts[volts.length - 3].n}`;
+  }
+
+  private addOcPoint(): void {
+    const val = (id: string) => (this.els[id] as HTMLSelectElement).value;
+    const rc = Number((this.els.ocRc as HTMLInputElement).value);
+    const rb = Number((this.els.ocRb as HTMLInputElement).value);
+    const vNote = this.notes.find((n) => n.n === Number(val("ocV")));
+    const current = (sel: string, r: number) => {
+      const [kind, num] = sel.split(":");
+      const n = this.notes.find((x) => x.n === Number(num));
+      return n && n.value !== null ? { n: n.n, byV: kind === "v", amps: kind === "v" ? Math.abs(n.value) / r : Math.abs(n.value) } : null;
+    };
+    const ic = current(val("ocI"), rc);
+    const ib = current(val("ocB"), rb);
+    if (!vNote || vNote.value === null || !ic || !ib) {
+      this.ocMsg = "Anotá Vce y las corrientes de colector y de base (o las tensiones sobre R_C y R_B) en el cuaderno.";
+    } else if ((ic.byV && !(rc > 0)) || (ib.byV && !(rb > 0))) {
+      this.ocMsg = "Para calcular I = V / R escribí el valor de la resistencia.";
+    } else if (new Set([vNote.n, ic.n, ib.n]).size < 3) {
+      this.ocMsg = "Elegí tres lecturas distintas: Vce, la del colector y la de la base.";
+    } else if (!ocJoins(this.oc, ib.amps) && ocSeries(this.oc).length >= OC_MAX_SERIES) {
+      this.ocMsg = `Las curvas comparan hasta ${OC_MAX_SERIES} corrientes de base: borrá los puntos de alguna.`;
+    } else {
+      this.oc.push({ id: this.ocSeq++, ib: ib.amps, vce: Math.abs(vNote.value), ic: ic.amps, from: `#${vNote.n}, #${ic.n} y #${ib.n}` });
+      this.ocLastNote = this.noteSeq - 1;
+      this.ocMsg = "";
+    }
+    this.renderOc();
+  }
+
+  private renderOc(): void {
+    if (!this.els.ocChart) return;
+    this.els.ocMsg.textContent = this.ocMsg;
+    this.els.ocLegend.innerHTML = ocLegend(this.oc);
+    const q = [...this.bench.bjts.values()][0];
+    const theory = this.showTheory && q ? (ib: number, vces: readonly number[]) => outputCurve(q.model.spice, ib, vces) : null;
+    this.els.ocChart.innerHTML = ocChartSvg(this.oc, theory);
+    const body = this.els.ocPts;
+    body.innerHTML = this.oc
+      .map((p) => `<tr><td class="mono">${formatSI(p.ib, "A", 3)}</td><td class="mono">${formatSI(p.vce, "V", 4)}</td><td class="mono">${formatSI(p.ic, "A", 3)}</td><td class="small">${p.from}</td><td><button class="x" data-ocdel="${p.id}" title="Borrar">×</button></td></tr>`)
+      .join("");
+    body.querySelectorAll<HTMLButtonElement>("[data-ocdel]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this.oc = this.oc.filter((p) => p.id !== Number(btn.dataset.ocdel));
+        this.renderOc();
+      }),
+    );
   }
 
   /** Opciones de la curva I-V: V del diodo (lecturas de tensión) e I (de corriente, o V_R ÷ R). */
@@ -854,9 +1062,9 @@ ${this.scopeHtml()}
       return;
     }
     const b = this.bench;
-    if (b.circuit.analysis) {
-      const rows = b
-        .analysis()
+    const an = b.circuit.analysis ? b.analysis() : [];
+    if (an.length) {
+      const rows = an
         .map((r) => `<tr><td>${r.label}</td><td>${this.showTheory ? r.theory : ""}</td><td>${this.showTruth ? `<span class="truth">${r.real}</span>` : ""}</td></tr>`)
         .join("");
       el.innerHTML = `<table class="theory analysis"><thead><tr><th></th><th>${this.showTheory ? "teórico (nominal)" : ""}</th><th>${this.showTruth ? '<span class="truth">con los valores reales</span>' : ""}</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -872,9 +1080,9 @@ ${this.scopeHtml()}
         const cell = (a: string, z: string) => `${this.showTheory ? `<span>${a}</span>` : ""}${this.showTruth ? `<span class="truth">${z}</span>` : ""}`;
         return `<tr><td><b>${r.id}</b></td>
           <td>${cell(formatSI(part.spec.nominal, "Ω"), formatSI(part.ohms, "Ω", 5))}</td>
-          <td>${cell(formatSI(t.v, "V", 4), formatSI(s.v, "V", 5))}</td>
-          <td>${cell(formatSI(t.i, "A", 4), formatSI(s.i, "A", 5))}</td>
-          <td>${cell(formatSI(t.p, "W", 3), formatSI(s.p, "W", 4))}</td></tr>`;
+          <td>${cell(formatSI(tiny(t.v, 1e-6), "V", 4), formatSI(tiny(s.v, 1e-6), "V", 5))}</td>
+          <td>${cell(formatSI(tiny(t.i, 1e-9), "A", 4), formatSI(tiny(s.i, 1e-9), "A", 5))}</td>
+          <td>${cell(formatSI(tiny(t.p, 1e-12), "W", 3), formatSI(tiny(s.p, 1e-12), "W", 4))}</td></tr>`;
       })
       .join("");
     const diodeRows = partsOf(b.circuit, "diode")
@@ -890,8 +1098,41 @@ ${this.scopeHtml()}
           <td>${cell(formatSI(t.p, "W", 3), formatSI(s.p, "W", 3))}</td></tr>`;
       })
       .join("");
+    const cell = (a: string, z: string) => `${this.showTheory ? `<span>${a}</span>` : ""}${this.showTruth ? `<span class="truth">${z}</span>` : ""}`;
+    // región de trabajo de libro: corte sin corriente, saturación con Vce por debajo de ≈ 0,3 V
+    const region = (r: { vce: number; ic: number }) => (Math.abs(r.ic) < 1e-6 ? "en corte" : r.vce < 0.3 ? "saturado" : "activo");
+    const bjtRows = partsOf(b.circuit, "bjt")
+      .map((q) => {
+        const t = th.bjts.find((x) => x.id === q.id)!;
+        const s = tr.bjts.find((x) => x.id === q.id)!;
+        const part = b.bjts.get(q.id)!;
+        return `<tr><td><b>${q.id}</b> <small>C-E</small></td>
+          <td>${cell(`${part.model.name} · ${region(t)}`, part.state === "quemado" ? "abierto" : region(s))}</td>
+          <td>${cell(formatSI(t.vce, "V", 3), formatSI(s.vce, "V", 4))}</td>
+          <td>${cell(formatSI(t.ic, "A", 3), formatSI(s.ic, "A", 4))}</td>
+          <td>${cell(formatSI(t.p, "W", 3), formatSI(s.p, "W", 3))}</td></tr>
+          <tr><td><b>${q.id}</b> <small>B-E</small></td><td></td>
+          <td>${cell(formatSI(t.vbe, "V", 3), formatSI(s.vbe, "V", 4))}</td>
+          <td>${cell(formatSI(t.ib, "A", 3), formatSI(s.ib, "A", 4))}</td><td></td></tr>`;
+      })
+      .join("");
+    const potRows = partsOf(b.circuit, "pot")
+      .map((q) => {
+        const t = th.pots.find((x) => x.id === q.id)!;
+        const s = tr.pots.find((x) => x.id === q.id)!;
+        const part = b.pots.get(q.id)!;
+        const awN = potAW(part.nominal, part.pos);
+        const awR = potAW(part.r25, part.pos);
+        const half = (label: string, rn: number, rr: number, vt: number, vs: number, it: number, is: number) => `<tr><td><b>${q.id}</b> <small>${label}</small></td>
+          <td>${cell(formatSI(rn, "Ω", 3), formatSI(rr, "Ω", 4))}</td>
+          <td>${cell(formatSI(tiny(vt, 1e-6), "V", 4), formatSI(tiny(vs, 1e-6), "V", 5))}</td>
+          <td>${cell(formatSI(tiny(it, 1e-9), "A", 4), formatSI(tiny(is, 1e-9), "A", 5))}</td>
+          <td>${cell(formatSI(tiny(vt, 1e-6) * tiny(it, 1e-9), "W", 3), formatSI(tiny(vs, 1e-6) * tiny(is, 1e-9), "W", 4))}</td></tr>`;
+        return half("a–cursor", awN, awR, t.vaw, s.vaw, t.iaw, s.iaw) + half("cursor–b", part.nominal - awN, part.r25 - awR, t.vwb, s.vwb, t.iwb, s.iwb);
+      })
+      .join("");
     const legend = `${this.showTheory ? "<span>teórico</span>" : ""}${this.showTruth ? '<span class="truth">real</span>' : ""}`;
-    el.innerHTML = `<table class="theory"><thead><tr><th></th><th>R</th><th>V</th><th>I</th><th>P</th></tr></thead><tbody>${rows}${diodeRows}</tbody></table>
+    el.innerHTML = `<table class="theory"><thead><tr><th></th><th>R</th><th>V</th><th>I</th><th>P</th></tr></thead><tbody>${rows}${diodeRows}${bjtRows}${potRows}</tbody></table>
       <p class="small">${legend} · I total: ${this.showTheory ? formatSI(th.itotal, "A", 4) : ""} ${this.showTruth ? `<span class="truth">${formatSI(tr.itotal, "A", 5)} (${tr.mode})</span>` : ""}</p>
       ${this.showTheory && b.psu.iset < th.itotal ? `<p class="warn">Con ${formatSI(b.psu.iset, "A")} de límite la fuente va a entrar en CC (limitación de corriente).</p>` : ""}`;
   }
@@ -980,6 +1221,32 @@ ${this.scopeHtml()}
       row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? "" : `${part.tempC.toFixed(0)} °C · ${part.polarized ? `máx. ${part.model.vMax} V` : "50 V"}${extra}`;
       const repC = row.querySelector<HTMLElement>("[data-replace]");
       if (repC && hidden) repC.hidden = part.state !== "inflado";
+    });
+    this.root.querySelectorAll<HTMLElement>(".bjt").forEach((row) => {
+      const part = b.bjts.get(row.dataset.qid!);
+      if (!part) return;
+      const m = part.model;
+      const st = row.querySelector<HTMLElement>("[data-state]")!;
+      const hot = part.tempC > m.tjMax;
+      st.textContent = part.state === "quemado" ? "QUEMADO" : hot ? "¡MUY CALIENTE!" : part.tempC > 70 ? "caliente" : hidden ? "ok" : Math.abs(part.ic) < 1e-6 ? "en corte" : "conduce";
+      st.className = `rstate ${part.state === "quemado" || hot ? "bad" : part.tempC > 70 ? "warm" : "ok"}`;
+      const rating = `máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
+      const extra = this.showTruth ? ` · Ic ${formatSI(part.ic, "A", 3)} · Ib ${formatSI(part.ib, "A", 3)} · ${formatSI(part.power, "W", 3)}` : "";
+      // en un ejercicio no se muestra la temperatura: con ella se despeja la potencia
+      row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? rating : `${part.tempC.toFixed(0)} °C · ${rating}${extra}`;
+      const rep = row.querySelector<HTMLElement>("[data-replace]");
+      if (rep && hidden) rep.hidden = part.state !== "quemado";
+    });
+    this.root.querySelectorAll<HTMLElement>(".pot").forEach((row) => {
+      const part = b.pots.get(row.dataset.pid!);
+      if (!part) return;
+      // el cursor también se mueve desde la mesa (rueda o arrastre sobre la perilla)
+      const inp = row.querySelector<HTMLInputElement>("[data-pos]")!;
+      const v = Math.round(part.pos * 1000) / 10;
+      if (document.activeElement !== inp && Math.abs(inp.valueAsNumber - v) > 0.05) inp.value = v.toFixed(1);
+      const out = row.querySelector<HTMLElement>("[data-pct]")!;
+      const txt = pct(part.pos);
+      if (out.textContent !== txt) out.textContent = txt;
     });
     if (this.els.genOutput) {
       const g = b.gen;

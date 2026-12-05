@@ -1,4 +1,4 @@
-import { VT_25, type BjtParams } from "./mna";
+import { Netlist, solve, VT_25, type BjtParams } from "./mna";
 import { AMBIENT_C } from "./resistor";
 import type { Rng } from "./rng";
 
@@ -176,4 +176,21 @@ export class BjtPart {
       this.ib = 0;
     }
   }
+}
+
+/**
+ * Curva de salida en emisor común: la corriente de colector para cada Vce con la corriente de base
+ * fija (una fuente de corriente en la base y una de tensión entre colector y emisor). Cada punto arranca
+ * desde las junturas del anterior.
+ */
+export function outputCurve(p: BjtParams, ib: number, vces: readonly number[]): number[] {
+  const out: number[] = [];
+  let guess: ReadonlyMap<string, number> | undefined;
+  for (const vce of vces) {
+    const net = new Netlist().i("ib", "0", "b", ib).v("vce", "c", "0", vce).q("Q", "c", "b", "0", p);
+    const sol = solve(net, "0", undefined, guess ? { guess } : {});
+    guess = sol.junctionVoltages();
+    out.push(sol.icQ("Q"));
+  }
+  return out;
 }

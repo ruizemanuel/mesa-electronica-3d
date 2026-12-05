@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
 import { CIRCUITS, netOfHole, type CircuitDef } from "./circuits";
 import { VT_25, type Solution } from "./mna";
-import { potAW } from "./pot";
+import { POT_TOLERANCE, POT_VALUES, potAW } from "./pot";
 
 const def = (id: string): CircuitDef => {
   const d = CIRCUITS.find((c) => c.id === id);
@@ -187,5 +187,49 @@ describe("Circuitos guía nuevos", () => {
     expect(out()).toBeCloseTo((5 * low) / (p.rAW + low), 2);
     expect(out()).toBeGreaterThan(1.8);
     expect(out()).toBeLessThan(2.25);
+  });
+
+  it("teoría y solución real: el transistor (Vbe, Vce, Ic, Ib, P) y las dos mitades del potenciómetro", () => {
+    // llave con valores nominales: KVL en la malla del colector con lo que dan las propias filas
+    const b = load("llave");
+    b.psu.output = true;
+    const th = b.theory();
+    const q = th.bjts.find((x) => x.id === "Q1")!;
+    const led = th.diodes.find((x) => x.id === "LED1")!;
+    expect(q.vce).toBeLessThan(0.15);
+    expect(q.ic).toBeCloseTo((5 - led.v - q.vce) / 330, 5);
+    expect(q.ib).toBeCloseTo((5 - q.vbe) / 10e3, 6);
+    expect(q.p).toBeCloseTo(q.vce * q.ic + q.vbe * q.ib, 4);
+    // la solución real coincide con la del banco en el mismo estado
+    const sol = op(b);
+    const t = b.truth().bjts.find((x) => x.id === "Q1")!;
+    expect(t.ic).toBeCloseTo(sol.icQ("Q1"), 9);
+    expect(t.vbe).toBeCloseTo(vab(sol, "14f", "15f"), 9);
+    // pote al medio y sin carga: 2,5 V en cada mitad con los nominales, y la misma corriente
+    const pb = load("pote");
+    pb.psu.output = true;
+    const pt = pb.theory().pots.find((x) => x.id === "P1")!;
+    expect(pt.vaw).toBeCloseTo(2.5, 6);
+    expect(pt.vwb).toBeCloseTo(2.5, 6);
+    expect(pt.iaw).toBeCloseTo(2.5 / 5000, 9);
+    expect(pt.iwb).toBeCloseTo(pt.iaw, 9);
+    // con la carga, por la mitad de abajo circula menos (parte se va por RL)
+    pb.jumperPresent.set("JL", true);
+    const pl = pb.truth().pots.find((x) => x.id === "P1")!;
+    const rl = pb.truth().parts.find((x) => x.id === "RL")!;
+    expect(pl.iaw).toBeCloseTo(pl.iwb + rl.i, 9);
+  });
+
+  it("cambiar el valor del pote pone otra muestra de ese valor y deja el cursor donde estaba", () => {
+    expect(POT_VALUES).toEqual([1e3, 2e3, 5e3, 10e3, 20e3, 50e3, 100e3, 250e3, 500e3, 1e6]);
+    const b = load("pote");
+    b.setPot("P1", 0.3);
+    b.setPotNominal("P1", 100e3);
+    const p = b.pots.get("P1")!;
+    expect(p.nominal).toBe(100e3);
+    expect(p.pos).toBe(0.3);
+    expect(Math.abs(p.r25 / 100e3 - 1)).toBeLessThanOrEqual(POT_TOLERANCE);
+    const out = vab(op(b), "15j", "RB-:16");
+    expect(out).toBeCloseTo((5 * p.rWB) / p.r25, 3);
   });
 });

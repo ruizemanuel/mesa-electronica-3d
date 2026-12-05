@@ -18,7 +18,7 @@ import { WAVE_LABEL, formatFreq } from "./sim/fgen";
 import type { Oscilloscope } from "./sim/scope";
 import { DIODE_LABEL } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
-import { ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
+import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
 import { Panel } from "./ui/panel";
 import { installCapture } from "./capture";
 import { IS_TOUCH, TAP } from "./input";
@@ -250,12 +250,19 @@ const panel = new Panel(
   {
   loadCircuit(id) {
     if (session) {
-      startExercise(id, randomSeed());
-      return;
+      if (EXERCISE_CIRCUITS.includes(id)) {
+        startExercise(id, randomSeed());
+        return;
+      }
+      // sin ejercicio para ese circuito: vuelve a la práctica guiada
+      session = null;
+      panel.setExercise(null);
+      toast("Ese circuito es solo de práctica guiada: volviste a los valores a la vista.", "info");
     }
     bench.loadCircuit(id);
     rebuildBoard();
     panel.render();
+    syncUrl();
   },
   setMode(mode) {
     if (mode === "exercise") startExercise(bench.circuit.id, randomSeed());
@@ -364,6 +371,26 @@ const panel = new Panel(
     bench.setCapacitor(id);
     bench.refreshDmm();
     toast(`${id} reemplazado por uno nuevo (descargado, otra muestra del lote).`, "ok");
+  },
+  setBjt(id, type) {
+    bench.setBjt(id, type);
+    bench.refreshDmm();
+    const order = bench.bjts.get(id)!.model.pinout.map((x) => x.toUpperCase()).join("-");
+    toast(`${id} cambiado por un ${type}: mirando la cara plana, sus patas son ${order}. Las de la placa no se mueven (C, B y E siguen en las mismas tiras), así que puede quedar con la cara plana para el otro lado.`, "info");
+  },
+  replaceBjt(id) {
+    bench.setBjt(id);
+    bench.refreshDmm();
+    toast(`${id} reemplazado por otro ${bench.bjts.get(id)!.type} (otra muestra del lote: otro β).`, "ok");
+  },
+  setPot(id, pos) {
+    bench.setPot(id, pos);
+    bench.refreshDmm();
+  },
+  setPotNominal(id, nominal) {
+    bench.setPotNominal(id, nominal);
+    bench.refreshDmm();
+    if (nominal === undefined) toast(`${id} reemplazado por otro del mismo valor (otra muestra: ±20 %).`, "ok");
   },
   pickProbe(c) {
     audio.unlock();
@@ -733,6 +760,8 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     else if (id.startsWith("jumper:")) toggleJumper(id.slice(7));
     else if (id.startsWith("resistor:")) panel.selectPart(id.slice(9));
     else if (id.startsWith("diode:")) panel.selectPart(id.slice(6));
+    else if (id.startsWith("bjt:")) panel.selectPart(id.slice(4));
+    else if (id.startsWith("pot:")) panel.selectPart(id.slice(4));
     void ev;
   },
   wantsWheel(p) {

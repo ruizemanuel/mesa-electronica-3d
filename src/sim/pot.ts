@@ -6,6 +6,8 @@ import type { Rng } from "./rng";
  * carbón, y en los topes queda la resistencia residual de la hoja de datos (no un corto).
  */
 export const POT_TOLERANCE = 0.2;
+/** Valores de la serie de potenciómetros de 9 mm (Bourns PTV09, Alps RK09). */
+export const POT_VALUES = [1e3, 2e3, 5e3, 10e3, 20e3, 50e3, 100e3, 250e3, 500e3, 1e6];
 /** Resistencia residual en los topes: 0,5 % del valor, con un mínimo de 5 Ω. */
 const residual = (r: number) => Math.max(5, 0.005 * r);
 
