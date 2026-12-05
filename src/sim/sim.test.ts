@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
-import { CIRCUITS, isValidHole } from "./circuits";
+import { CIRCUITS, LEGS, isValidHole, legHoles, partsOf, type CircuitDef } from "./circuits";
 import { Netlist, solve } from "./mna";
 import { colorBands, eSeriesValues, formatSI, ResistorPart } from "./resistor";
 import { Rng } from "./rng";
@@ -79,9 +79,40 @@ describe("Resistores", () => {
 describe("Circuitos", () => {
   it("todos los agujeros de los presets existen en el protoboard", () => {
     for (const c of CIRCUITS) {
-      for (const r of c.resistors) expect([r.a, r.b].every(isValidHole), `${c.id}/${r.id}`).toBe(true);
+      for (const p of c.parts) expect(legHoles(p).every(isValidHole), `${c.id}/${p.id}`).toBe(true);
       for (const j of c.jumpers) expect([j.a, j.b].every(isValidHole), `${c.id}/${j.id}`).toBe(true);
     }
+  });
+
+  it("cada pieza tiene una pata por cada pin de su tipo, en agujeros distintos, y los ids no se repiten", () => {
+    for (const c of CIRCUITS) {
+      for (const p of c.parts) {
+        expect(Object.keys(p.legs).sort(), `${c.id}/${p.id}`).toEqual([...LEGS[p.kind]].sort());
+        expect(legHoles(p)).toHaveLength(LEGS[p.kind].length);
+        expect(new Set(legHoles(p)).size, `${c.id}/${p.id}`).toBe(legHoles(p).length);
+      }
+      const ids = c.parts.map((p) => p.id);
+      expect(new Set(ids).size, c.id).toBe(ids.length);
+    }
+  });
+
+  it("partsOf filtra por tipo conservando el orden de la lista", () => {
+    const c = CIRCUITS.find((x) => x.id === "rectificador")!;
+    expect(partsOf(c, "resistor").map((p) => p.id)).toEqual(["R1"]);
+    expect(partsOf(c, "diode").map((p) => [p.id, p.legs.a, p.legs.k])).toEqual([["D1", expect.any(String), expect.any(String)]]);
+    expect(partsOf(c, "capacitor").map((p) => p.id)).toEqual(["C1"]);
+  });
+
+  it("las muestras se sortean por tipo de pieza: el orden de la lista no las cambia", () => {
+    const base = CIRCUITS.find((x) => x.id === "rectificador")!;
+    const shuffled: CircuitDef = { ...base, id: "rectificador-mezclado", parts: [...base.parts].reverse() };
+    const a = new Bench(77);
+    a.loadCircuit(base);
+    const b = new Bench(77);
+    b.loadCircuit(shuffled);
+    expect(b.parts.get("R1")!.r25).toBe(a.parts.get("R1")!.r25);
+    expect(b.diodes.get("D1")!.vfOffset).toBe(a.diodes.get("D1")!.vfOffset);
+    expect(b.caps.get("C1")!.farads).toBe(a.caps.get("C1")!.farads);
   });
 
   it("la teoría del divisor serie coincide con el cálculo a mano", () => {

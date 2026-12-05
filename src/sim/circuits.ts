@@ -37,18 +37,57 @@ export function isValidHole(hole: string): boolean {
   return !!r && railHasCol(Number(r[2]));
 }
 
+/**
+ * Piezas con N patas en agujeros del protoboard. Cada tipo declara sus pines en orden; la pieza dice en
+ * qué agujero va cada pata (con el componente puesto al derecho).
+ */
+export const LEGS = {
+  resistor: ["a", "b"],
+  /** Ánodo y cátodo. */
+  diode: ["a", "k"],
+  /** Pata + (o una de las dos, si no es polarizado) y pata −. */
+  capacitor: ["a", "b"],
+} as const;
+export type PartKind = keyof typeof LEGS;
+export type Legs<K extends PartKind> = Record<(typeof LEGS)[K][number], string>;
+
 export interface ResistorDef {
+  kind: "resistor";
   id: string;
-  a: string;
-  b: string;
+  legs: Legs<"resistor">;
   spec: ResistorSpec;
 }
 export interface DiodeDef {
+  kind: "diode";
   id: string;
-  /** Agujero de la pata del ánodo y del cátodo (con el componente puesto al derecho). */
-  a: string;
-  k: string;
+  legs: Legs<"diode">;
   type: DiodeType;
+}
+export interface CapacitorDef {
+  kind: "capacitor";
+  id: string;
+  legs: Legs<"capacitor">;
+  nominal: number;
+}
+export type PartDef = ResistorDef | DiodeDef | CapacitorDef;
+export type PartOf<K extends PartKind> = Extract<PartDef, { kind: K }>;
+
+/**
+ * Orden en que se sortean las muestras al armar un circuito: por tipo y, dentro de cada tipo, en el orden
+ * de la lista. Es el de antes de las piezas de N patas (resistores, diodos, capacitores): cambiarlo, o
+ * meter un tipo nuevo en el medio, cambia los valores reales de los links de ejercicio ya compartidos.
+ * Los tipos nuevos van al final.
+ */
+export const SAMPLE_ORDER: readonly PartKind[] = ["resistor", "diode", "capacitor"];
+
+/** Las piezas de un tipo, en el orden de la lista. */
+export function partsOf<K extends PartKind>(def: Pick<CircuitDef, "parts">, kind: K): PartOf<K>[] {
+  return def.parts.filter((p): p is PartOf<K> => p.kind === kind);
+}
+/** Agujeros de todas las patas de la pieza, en el orden de los pines de su tipo. */
+export function legHoles(p: PartDef): string[] {
+  const legs = p.legs as Record<string, string>;
+  return LEGS[p.kind].map((pin) => legs[pin]);
 }
 export interface JumperDef {
   id: string;
@@ -59,13 +98,6 @@ export interface JumperDef {
   arc?: number;
   /** Puesto al cargar el circuito (por defecto sí). */
   present?: boolean;
-}
-export interface CapacitorDef {
-  id: string;
-  /** Agujero de la pata + (o de una de las patas, si no es polarizado) y de la pata −. */
-  a: string;
-  b: string;
-  nominal: number;
 }
 /** Dónde quedan las pinzas del cable del generador y cómo arranca configurado. */
 export interface GenDef {
@@ -96,9 +128,8 @@ export interface CircuitDef {
   description: string;
   vset: number;
   iset: number;
-  resistors: ResistorDef[];
-  diodes?: DiodeDef[];
-  capacitors?: CapacitorDef[];
+  /** Componentes en el protoboard (resistores, diodos, capacitores…), cada uno con sus patas en agujeros. */
+  parts: PartDef[];
   gen?: GenDef;
   scope?: ScopeDef;
   /** Cálculos teóricos que muestra el panel para los circuitos con capacitores. */
@@ -106,6 +137,10 @@ export interface CircuitDef {
   jumpers: JumperDef[];
   tasks: string[];
 }
+
+const res = (id: string, a: string, b: string, spec: ResistorSpec): ResistorDef => ({ kind: "resistor", id, legs: { a, b }, spec });
+const dio = (id: string, a: string, k: string, type: DiodeType): DiodeDef => ({ kind: "diode", id, legs: { a, k }, type });
+const cap = (id: string, a: string, b: string, nominal: number): CapacitorDef => ({ kind: "capacitor", id, legs: { a, b }, nominal });
 
 const q = (nominal: number, tolerance: 0.05 | 0.01 = 0.05, power: ResistorSpec["power"] = 0.25): ResistorSpec => ({
   nominal,
@@ -131,7 +166,7 @@ export const CIRCUITS: CircuitDef[] = [
     description: "Una resistencia conectada a la fuente. Medí V, I y calculá P = V·I.",
     vset: 5,
     iset: 0.1,
-    resistors: [{ id: "R1", a: "14d", b: "14g", spec: q(1000) }],
+    parts: [res("R1", "14d", "14g", q(1000))],
     jumpers: [
       { id: "J1", a: "RT+:14", b: "14a", color: WIRE.red },
       { id: "J2", a: "14j", b: "RB-:14", color: WIRE.black },
@@ -150,10 +185,10 @@ export const CIRCUITS: CircuitDef[] = [
     description: "Tres resistencias en serie. La corriente es la misma en todo el lazo y las tensiones se reparten.",
     vset: 10,
     iset: 0.1,
-    resistors: [
-      { id: "R1", a: "8c", b: "12c", spec: q(1000) },
-      { id: "R2", a: "12b", b: "16b", spec: q(2200) },
-      { id: "R3", a: "18e", b: "18h", spec: q(4700) },
+    parts: [
+      res("R1", "8c", "12c", q(1000)),
+      res("R2", "12b", "16b", q(2200)),
+      res("R3", "18e", "18h", q(4700)),
     ],
     jumpers: [
       { id: "J1", a: "RT+:8", b: "8a", color: WIRE.red },
@@ -173,10 +208,10 @@ export const CIRCUITS: CircuitDef[] = [
     description: "Tres resistencias en paralelo. La tensión es la misma y las corrientes se suman.",
     vset: 5,
     iset: 0.2,
-    resistors: [
-      { id: "R1", a: "10d", b: "10g", spec: q(1000) },
-      { id: "R2", a: "16d", b: "16g", spec: q(2200) },
-      { id: "R3", a: "22d", b: "22g", spec: q(4700) },
+    parts: [
+      res("R1", "10d", "10g", q(1000)),
+      res("R2", "16d", "16g", q(2200)),
+      res("R3", "22d", "22g", q(4700)),
     ],
     jumpers: [
       { id: "J1", a: "RT+:5", b: "5a", color: WIRE.red },
@@ -200,10 +235,10 @@ export const CIRCUITS: CircuitDef[] = [
     description: "R1 en serie con el paralelo de R2 y R3.",
     vset: 9,
     iset: 0.1,
-    resistors: [
-      { id: "R1", a: "5c", b: "9c", spec: q(1000) },
-      { id: "R2", a: "12d", b: "12g", spec: q(2200) },
-      { id: "R3", a: "18d", b: "18g", spec: q(3300) },
+    parts: [
+      res("R1", "5c", "9c", q(1000)),
+      res("R2", "12d", "12g", q(2200)),
+      res("R3", "18d", "18g", q(3300)),
     ],
     jumpers: [
       { id: "J1", a: "RT+:5", b: "5a", color: WIRE.red },
@@ -225,9 +260,9 @@ export const CIRCUITS: CircuitDef[] = [
     description: "Divisor con resistencias de 4,7 MΩ: la impedancia de entrada del multímetro (10 MΩ) altera la medición.",
     vset: 10,
     iset: 0.01,
-    resistors: [
-      { id: "R1", a: "8c", b: "12c", spec: q(4.7e6, 0.01) },
-      { id: "R2", a: "12e", b: "12h", spec: q(4.7e6, 0.01) },
+    parts: [
+      res("R1", "8c", "12c", q(4.7e6, 0.01)),
+      res("R2", "12e", "12h", q(4.7e6, 0.01)),
     ],
     jumpers: [
       { id: "J1", a: "RT+:8", b: "8a", color: WIRE.red },
@@ -246,8 +281,10 @@ export const CIRCUITS: CircuitDef[] = [
     description: "Un LED rojo con su resistencia en serie. La resistencia fija la corriente: I = (V − Vf) / R.",
     vset: 5,
     iset: 0.5,
-    resistors: [{ id: "R1", a: "8c", b: "12c", spec: q(330) }],
-    diodes: [{ id: "LED1", a: "12h", k: "11h", type: "led-rojo" }],
+    parts: [
+      res("R1", "8c", "12c", q(330)),
+      dio("LED1", "12h", "11h", "led-rojo"),
+    ],
     jumpers: [
       { id: "J1", a: "RT+:8", b: "8a", color: WIRE.red },
       { id: "J2", a: "12e", b: "12f", color: WIRE.green, arc: 1 },
@@ -270,8 +307,10 @@ export const CIRCUITS: CircuitDef[] = [
     description: "Un 1N4007 en serie con 1 kΩ. En directa conduce con ≈ 0,6 V de caída; en inversa bloquea.",
     vset: 5,
     iset: 0.1,
-    resistors: [{ id: "R1", a: "8c", b: "12c", spec: q(1000) }],
-    diodes: [{ id: "D1", a: "12d", k: "12g", type: "1N4007" }],
+    parts: [
+      res("R1", "8c", "12c", q(1000)),
+      dio("D1", "12d", "12g", "1N4007"),
+    ],
     jumpers: [
       { id: "J1", a: "RT+:8", b: "8a", color: WIRE.red },
       { id: "J2", a: "12j", b: "RB-:12", color: WIRE.black },
@@ -291,8 +330,10 @@ export const CIRCUITS: CircuitDef[] = [
     description: "LED con 100 Ω (±1 %) en serie para medir la corriente. Variá la tensión de la fuente y armá la curva punto por punto.",
     vset: 1,
     iset: 0.05,
-    resistors: [{ id: "R1", a: "8c", b: "12c", spec: q(100, 0.01, 0.5) }],
-    diodes: [{ id: "LED1", a: "12h", k: "11h", type: "led-rojo" }],
+    parts: [
+      res("R1", "8c", "12c", q(100, 0.01, 0.5)),
+      dio("LED1", "12h", "11h", "led-rojo"),
+    ],
     jumpers: [
       { id: "J1", a: "RT+:8", b: "8a", color: WIRE.red },
       { id: "J2", a: "12e", b: "12f", color: WIRE.green, arc: 1 },
@@ -314,9 +355,11 @@ export const CIRCUITS: CircuitDef[] = [
       "El generador hace de transformador (senoidal de 50 Hz, ±10 V). El 1N4007 deja pasar solo los semiciclos positivos y el electrolítico de 47 µF los «rellena»: queda una continua con ripple.",
     vset: 5,
     iset: 0.1,
-    resistors: [{ id: "R1", a: "12f", b: "18f", spec: q(4700) }],
-    diodes: [{ id: "D1", a: "12d", k: "12g", type: "1N4007" }],
-    capacitors: [{ id: "C1", a: "12i", b: "13i", nominal: 47e-6 }],
+    parts: [
+      res("R1", "12f", "18f", q(4700)),
+      dio("D1", "12d", "12g", "1N4007"),
+      cap("C1", "12i", "13i", 47e-6),
+    ],
     gen: { pos: "12a", neg: "RB-:28", wave: "sine", freq: 50, vpp: 20, offset: 0 },
     scope: {
       ch1: "12b",
@@ -353,8 +396,10 @@ export const CIRCUITS: CircuitDef[] = [
       "Una cuadrada de 0 a 5 V carga y descarga un capacitor de 100 nF a través de 10 kΩ. La constante de tiempo τ = R·C = 1 ms es lo que tarda en llegar al 63,2 % del salto.",
     vset: 5,
     iset: 0.1,
-    resistors: [{ id: "R1", a: "8d", b: "14d", spec: q(10000) }],
-    capacitors: [{ id: "C1", a: "14e", b: "14f", nominal: 100e-9 }],
+    parts: [
+      res("R1", "8d", "14d", q(10000)),
+      cap("C1", "14e", "14f", 100e-9),
+    ],
     gen: { pos: "8b", neg: "RB-:28", wave: "square", freq: 100, vpp: 5, offset: 2.5 },
     scope: {
       ch1: "8a",
@@ -386,8 +431,10 @@ export const CIRCUITS: CircuitDef[] = [
       "R = 1 kΩ y C = 100 nF: deja pasar las frecuencias bajas y atenúa las altas. En la frecuencia de corte fc = 1/(2πRC) ≈ 1,59 kHz la salida cae al 70,7 % y atrasa 45°.",
     vset: 5,
     iset: 0.1,
-    resistors: [{ id: "R1", a: "8d", b: "14d", spec: q(1000) }],
-    capacitors: [{ id: "C1", a: "14e", b: "14f", nominal: 100e-9 }],
+    parts: [
+      res("R1", "8d", "14d", q(1000)),
+      cap("C1", "14e", "14f", 100e-9),
+    ],
     gen: { pos: "8b", neg: "RB-:28", wave: "sine", freq: 200, vpp: 4, offset: 0 },
     scope: {
       ch1: "8a",

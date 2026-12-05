@@ -1,5 +1,5 @@
 import { CapacitorPart, REVERSE_LEAK } from "./capacitor";
-import { CIRCUITS, netOfHole, type CapacitorDef, type CircuitDef, type DiodeDef } from "./circuits";
+import { CIRCUITS, SAMPLE_ORDER, netOfHole, partsOf, type CapacitorDef, type CircuitDef, type DiodeDef, type PartDef } from "./circuits";
 import { DiodePart, diodeParams, type DiodeType } from "./diode";
 import { Multimeter, NODE, type DmmWindow } from "./dmm";
 import { FunctionGenerator } from "./fgen";
@@ -152,11 +152,10 @@ export class Bench {
     if (!def) throw new Error(`Circuito ${id} desconocido`);
     this.circuit = def;
     this.parts.clear();
-    for (const r of def.resistors) this.parts.set(r.id, new ResistorPart(r.id, { ...r.spec }, this.rngParts));
     this.diodes.clear();
-    for (const d of def.diodes ?? []) this.diodes.set(d.id, new DiodePart(d.id, d.type, this.rngParts));
     this.caps.clear();
-    for (const c of def.capacitors ?? []) this.caps.set(c.id, new CapacitorPart(c.id, c.nominal, this.rngParts));
+    // las muestras se sortean por tipo, no en el orden de la lista (ver SAMPLE_ORDER)
+    for (const kind of SAMPLE_ORDER) for (const p of partsOf(def, kind)) this.samplePart(p);
     this.capState.clear();
     this.guess.clear();
     this.jumperPresent.clear();
@@ -195,6 +194,21 @@ export class Bench {
     this.tCarry = 0;
     this.lastSig = "";
     this.dmmWin = this.emptyWindow();
+  }
+
+  /** Saca del sorteo la muestra de una pieza (sus valores reales) y la pone en el banco. */
+  private samplePart(p: PartDef): void {
+    switch (p.kind) {
+      case "resistor":
+        this.parts.set(p.id, new ResistorPart(p.id, { ...p.spec }, this.rngParts));
+        break;
+      case "diode":
+        this.diodes.set(p.id, new DiodePart(p.id, p.type, this.rngParts));
+        break;
+      case "capacitor":
+        this.caps.set(p.id, new CapacitorPart(p.id, p.nominal, this.rngParts));
+        break;
+    }
   }
 
   /** Reinicia el sorteo de las muestras de componentes (el mismo ejercicio da los mismos valores reales). */
@@ -276,12 +290,14 @@ export class Bench {
   /** Agujeros donde quedaron el ánodo y el cátodo (según la orientación actual). */
   diodeHoles(def: DiodeDef): { a: string; k: string } {
     const part = this.diodes.get(def.id);
-    return part?.reversed ? { a: def.k, k: def.a } : { a: def.a, k: def.k };
+    const { a, k } = def.legs;
+    return part?.reversed ? { a: k, k: a } : { a, k };
   }
   /** Agujeros de la pata + y de la pata − del capacitor (según la orientación actual). */
   capHoles(def: CapacitorDef): { p: string; n: string } {
     const part = this.caps.get(def.id);
-    return part?.reversed ? { p: def.b, n: def.a } : { p: def.a, n: def.b };
+    const { a, b } = def.legs;
+    return part?.reversed ? { p: b, n: a } : { p: a, n: b };
   }
 
   /** ¿Los puentes están como en el circuito original? (ninguno quitado ni agregado) */
@@ -328,17 +344,22 @@ export class Bench {
       const b = netOfHole(j.b);
       if (a !== b) net.r(`jumper:${j.id}`, a, b, small(JUMPER));
     }
-    for (const r of this.circuit.resistors) {
+    // por tipo y sin partsOf (que arma un arreglo): build() corre en cada cuadro
+    const parts = this.circuit.parts;
+    for (const r of parts) {
+      if (r.kind !== "resistor") continue;
       const part = this.parts.get(r.id)!;
-      net.r(r.id, netOfHole(r.a), netOfHole(r.b), ideal ? part.spec.nominal : part.ohms);
+      net.r(r.id, netOfHole(r.legs.a), netOfHole(r.legs.b), ideal ? part.spec.nominal : part.ohms);
     }
-    for (const d of this.circuit.diodes ?? []) {
+    for (const d of parts) {
+      if (d.kind !== "diode") continue;
       const part = this.diodes.get(d.id)!;
       if (!ideal && part.state === "quemado") continue; // abierto
       const h = this.diodeHoles(d);
       net.d(d.id, netOfHole(h.a), netOfHole(h.k), ideal ? diodeParams(part.model) : part.params());
     }
-    for (const c of this.circuit.capacitors ?? []) {
+    for (const c of parts) {
+      if (c.kind !== "capacitor") continue;
       const part = this.caps.get(c.id)!;
       if (!ideal && part.state === "inflado") continue; // la válvula se abrió: queda abierto
       const h = this.capHoles(c);
@@ -413,7 +434,7 @@ export class Bench {
     this.psu.update(vout, iout, mode, dt);
     this.noteMode(mode);
 
-    for (const r of this.circuit.resistors) {
+    for (const r of this.parts.values()) {
       this.power.set(r.id, sol.pR(r.id));
       this.stepResistor(r.id, sol.pR(r.id), dt);
     }
@@ -523,7 +544,7 @@ export class Bench {
       vout: 0,
       iout: 0,
     };
-    const resIds = this.circuit.resistors.map((r) => r.id);
+    const resIds = [...this.parts.keys()];
     const diodeIds = [...this.diodes.keys()];
     const capIds = [...this.caps.keys()];
     const rE = new Float64Array(resIds.length);
@@ -678,14 +699,14 @@ export class Bench {
   }
 
   private readingsFrom(sol: Solution): ResistorReading[] {
-    return this.circuit.resistors.map((r) => {
-      const v = sol.vab(netOfHole(r.a), netOfHole(r.b));
+    return partsOf(this.circuit, "resistor").map((r) => {
+      const v = sol.vab(netOfHole(r.legs.a), netOfHole(r.legs.b));
       const i = sol.iR(r.id);
       return { id: r.id, v: Math.abs(v), i: Math.abs(i), p: sol.pR(r.id) };
     });
   }
   private diodeReadingsFrom(sol: Solution): DiodeReading[] {
-    return (this.circuit.diodes ?? []).map((d) => {
+    return partsOf(this.circuit, "diode").map((d) => {
       const h = this.diodeHoles(d);
       return { id: d.id, v: sol.vab(netOfHole(h.a), netOfHole(h.k)), i: sol.iD(d.id), p: sol.pD(d.id) };
     });

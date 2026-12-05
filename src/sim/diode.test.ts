@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
-import { CIRCUITS, isValidHole, netOfHole } from "./circuits";
+import { CIRCUITS, isValidHole, netOfHole, partsOf } from "./circuits";
 import { DIODE_MODELS, DIODE_TYPES, DiodePart, diodeParams, ifAt, vfAt } from "./diode";
 import { DIAL_POSITIONS, positionOf } from "./dmm";
 import { Netlist, VT_25, solve, type DiodeParams } from "./mna";
@@ -180,10 +180,10 @@ describe("Modelos de diodos y LED", () => {
 describe("Circuitos con diodos", () => {
   it("las patas de los diodos van en agujeros válidos y los LED en columnas vecinas de la misma tira", () => {
     for (const c of CIRCUITS) {
-      for (const d of c.diodes ?? []) {
-        expect([d.a, d.k].every(isValidHole), `${c.id}/${d.id}`).toBe(true);
+      for (const { id, type, legs: d } of partsOf(c, "diode")) {
+        expect([d.a, d.k].every(isValidHole), `${c.id}/${id}`).toBe(true);
         expect(netOfHole(d.a)).not.toBe(netOfHole(d.k));
-        if (DIODE_MODELS[d.type].led) {
+        if (DIODE_MODELS[type].led) {
           expect(d.a.slice(-1)).toBe(d.k.slice(-1)); // misma fila
           expect(Math.abs(parseInt(d.a) - parseInt(d.k))).toBe(1); // 2,54 mm entre patas
         }

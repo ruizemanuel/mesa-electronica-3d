@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
 import { CAP_VALUES, capModel, ceramicCode, formatCap, kindOf } from "./capacitor";
-import { CIRCUITS, isValidHole } from "./circuits";
+import { CIRCUITS, isValidHole, partsOf } from "./circuits";
 import { FunctionGenerator, formatFreq } from "./fgen";
 import { Oscilloscope, POINTS } from "./scope";
 
@@ -167,8 +167,8 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
 
 describe("Circuitos con capacitores en el banco", () => {
   it("las definiciones nuevas usan agujeros válidos y empiezan con el generador apagado", () => {
-    for (const c of CIRCUITS.filter((x) => x.capacitors || x.gen)) {
-      for (const k of c.capacitors ?? []) expect(isValidHole(k.a) && isValidHole(k.b)).toBe(true);
+    for (const c of CIRCUITS.filter((x) => partsOf(x, "capacitor").length || x.gen)) {
+      for (const k of partsOf(c, "capacitor")) expect(isValidHole(k.legs.a) && isValidHole(k.legs.b)).toBe(true);
       expect(isValidHole(c.gen!.pos) && isValidHole(c.gen!.neg)).toBe(true);
       for (const h of [c.scope?.ch1, c.scope?.ch2, c.scope?.gnd]) if (h) expect(isValidHole(h)).toBe(true);
       const b = new Bench();

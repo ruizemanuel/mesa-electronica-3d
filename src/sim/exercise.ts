@@ -1,6 +1,6 @@
 import { acSolve, argDeg, cdiv, mag, type Phasor } from "./ac";
 import { Bench, EARTH, GROUND, LEAD_PROBE, type ProbeTarget, type PsuPost } from "./bench";
-import { CIRCUITS, netOfHole, type CircuitDef } from "./circuits";
+import { CIRCUITS, legHoles, netOfHole, partsOf, type CircuitDef } from "./circuits";
 import { DIODE_MODELS, type DiodeType } from "./diode";
 import { NODE, RANGES, accuracyOf, autoRanges, type Range } from "./dmm";
 import { GEN_F_MAX, formatFreq, type Wave } from "./fgen";
@@ -247,15 +247,15 @@ const niceFreq = (f: number) => {
 };
 const CERAMICS = [10e-9, 22e-9, 47e-9, 100e-9, 220e-9, 470e-9];
 
+/** Agujeros de las dos patas de un componente de dos terminales (en el orden de sus pines). */
 function holesOf(def: CircuitDef, id: string): [string, string] {
-  const r = def.resistors.find((x) => x.id === id);
-  if (r) return [r.a, r.b];
-  const d = def.diodes?.find((x) => x.id === id);
-  if (d) return [d.a, d.k];
-  const c = def.capacitors?.find((x) => x.id === id);
-  if (c) return [c.a, c.b];
-  throw new Error(`Componente ${id} desconocido`);
+  const p = def.parts.find((x) => x.id === id);
+  if (!p) throw new Error(`Componente ${id} desconocido`);
+  const h = legHoles(p);
+  if (h.length !== 2) throw new Error(`${id} tiene ${h.length} patas: hay que decir entre cuáles medir`);
+  return [h[0], h[1]];
 }
+const isResistor = (def: CircuitDef, id: string) => def.parts.some((p) => p.id === id && p.kind === "resistor");
 const RAILS_V: Extract<DmmMeas, { m: "V" }> = { m: "V", red: "RT+:3", black: "RB-:3" };
 const vMeas = (def: CircuitDef, id: string): DmmMeas => {
   const [red, black] = holesOf(def, id);
@@ -284,7 +284,7 @@ function pTask(def: CircuitDef, id: string, via: string, label = id): Task {
   return {
     prompt: `¿Cuánta potencia disipa ${label}?`,
     unit: "W",
-    spec: { kind: "calc", op: "mul", a: vMeas(def, id), b: { m: "I", via }, element: def.resistors.some((r) => r.id === id) ? id : undefined, what: "P" },
+    spec: { kind: "calc", op: "mul", a: vMeas(def, id), b: { m: "I", via }, element: isResistor(def, id) ? id : undefined, what: "P" },
     how: `Medí la tensión sobre ${label} y la corriente que lo atraviesa (quitando ${via}) y multiplicá: P = V·I. Con un resistor también vale V²/R o I²·R, con R medida.`,
   };
 }
@@ -565,7 +565,7 @@ export function applyExercise(b: Bench, ex: Exercise): void {
   b.reseedParts(hashSeed(`partes:${ex.circuit}`, ex.seed >>> 0));
   b.loadCircuit(def);
   const s = ex.setup;
-  for (const r of def.resistors) b.setResistor(r.id, { ...r.spec, nominal: s.resistors[r.id] ?? r.spec.nominal });
+  for (const r of partsOf(def, "resistor")) b.setResistor(r.id, { ...r.spec, nominal: s.resistors[r.id] ?? r.spec.nominal });
   for (const [id, t] of Object.entries(s.diodes)) b.setDiode(id, t);
   for (const [id, f] of Object.entries(s.caps)) b.setCapacitor(id, f);
   b.psu.vset = s.vset;
@@ -628,9 +628,8 @@ function settle(tw: Bench): void {
   for (let k = 0; k < 30; k++) {
     const { sol } = tw.solveAt(tw.dmm.ohmRangeForStep());
     let change = 0;
-    for (const r of tw.circuit.resistors) {
-      const p = tw.parts.get(r.id)!;
-      const t = AMBIENT_C + sol.pR(r.id) * p.rth;
+    for (const p of tw.parts.values()) {
+      const t = AMBIENT_C + sol.pR(p.id) * p.rth;
       change = Math.max(change, Math.abs(t - p.tempC));
       p.tempC = t;
     }
@@ -725,12 +724,12 @@ function plainSolution(tw: Bench, vset: number) {
   cool(tw);
   const { sol } = tw.solveAt(-1, { withDmm: false });
   const def = tw.circuit;
-  const elems = [...def.resistors.map((r) => r.id), ...(def.diodes ?? []).map((d) => d.id)];
+  const elems = [...partsOf(def, "resistor"), ...partsOf(def, "diode")].map((p) => p.id);
   return {
     sol,
     elems: elems.map((id) => {
       const [a, b] = holesOf(def, id);
-      const isR = def.resistors.some((r) => r.id === id);
+      const isR = isResistor(def, id);
       return { id, holes: [a, b] as [string, string], v: Math.abs(sol.vab(netOfHole(a), netOfHole(b))), i: Math.abs(isR ? sol.iR(id) : sol.iD(id)) };
     }),
     supplyV: Math.abs(sol.vab("RT+", "RB-")),
@@ -845,7 +844,7 @@ function calcReference(tw: Bench, spec: Extract<TaskSpec, { kind: "calc" }>, vse
   } else if (spec.what === "Pin") {
     for (const e of p.elems) add(e.v * e.i, `Esa es la potencia de ${elementLabel(e.id)} sola: la fuente entrega la suma de todas.`);
   } else {
-    const sum = tw.circuit.resistors.reduce((s, r) => s + tw.parts.get(r.id)!.r25, 0);
+    const sum = [...tw.parts.values()].reduce((s, p) => s + p.r25, 0);
     add(sum, "Sumaste las resistencias como si estuvieran en serie.");
     for (const e of p.elems) if (e.i > 0) add(p.supplyV / e.i, `Usaste la corriente de una sola rama (la de ${elementLabel(e.id)}): la equivalente se calcula con la corriente total.`);
   }

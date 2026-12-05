@@ -1,6 +1,6 @@
 import type { Bench, ProbeId } from "../sim/bench";
 import { CAP_VALUES, formatCap, kindOf } from "../sim/capacitor";
-import { CIRCUITS, type CircuitGroup } from "../sim/circuits";
+import { CIRCUITS, partsOf, type CapacitorDef, type CircuitGroup, type DiodeDef } from "../sim/circuits";
 import { DIODE_TYPES, type DiodeType } from "../sim/diode";
 import { DIAL_FUNCTIONS, DIAL_LABEL, type Dial, type Jack } from "../sim/dmm";
 import { WAVES, WAVE_LABEL, formatFreq, type Wave } from "../sim/fgen";
@@ -240,7 +240,7 @@ ${this.scopeHtml()}
           <div class="result" id="calcP">Anotá una tensión y una corriente.</div>
         </div>
         ${
-          c.diodes?.length
+          partsOf(c, "diode").length
             ? `<div class="calc iv">
           <h3>Curva I-V</h3>
           <div class="iv-pick">
@@ -340,7 +340,7 @@ ${this.scopeHtml()}
     if (ivAdd) {
       for (const id of ivIds) this.els[id] = $(id);
       // en un ejercicio el valor de R está tapado: hay que medirlo
-      const r1 = c.resistors[0]?.spec.nominal;
+      const r1 = partsOf(c, "resistor")[0]?.spec.nominal;
       if (r1 && !ex) (this.els.ivR as HTMLInputElement).value = String(r1);
       ivAdd.addEventListener("click", () => this.addIvPoint());
     }
@@ -579,7 +579,7 @@ ${this.scopeHtml()}
   private renderCaps(): void {
     const wrap = this.els.caps;
     wrap.innerHTML = "";
-    for (const c of this.bench.circuit.capacitors ?? []) {
+    for (const c of partsOf(this.bench.circuit, "capacitor")) {
       const part = this.bench.caps.get(c.id)!;
       const row = h("div", { class: "part cap", "data-cid": c.id });
       if (this.hidden) {
@@ -616,7 +616,7 @@ ${this.scopeHtml()}
   private renderDiodes(): void {
     const wrap = this.els.diodes;
     wrap.innerHTML = "";
-    for (const d of this.bench.circuit.diodes ?? []) {
+    for (const d of partsOf(this.bench.circuit, "diode")) {
       const part = this.bench.diodes.get(d.id)!;
       const m = part.model;
       const row = h("div", { class: "part diode", "data-did": d.id });
@@ -653,7 +653,7 @@ ${this.scopeHtml()}
     const values = eSeriesValues(10, 1e7);
     const wrap = this.els.resistors;
     wrap.innerHTML = "";
-    for (const r of this.bench.circuit.resistors) {
+    for (const r of partsOf(this.bench.circuit, "resistor")) {
       const part = this.bench.parts.get(r.id)!;
       const s = part.spec;
       const row = h("div", { class: "resistor", "data-id": r.id });
@@ -864,7 +864,7 @@ ${this.scopeHtml()}
     }
     const th = b.theory();
     const tr = b.truth();
-    const rows = b.circuit.resistors
+    const rows = partsOf(b.circuit, "resistor")
       .map((r) => {
         const t = th.parts.find((p) => p.id === r.id)!;
         const s = tr.parts.find((p) => p.id === r.id)!;
@@ -877,7 +877,7 @@ ${this.scopeHtml()}
           <td>${cell(formatSI(t.p, "W", 3), formatSI(s.p, "W", 4))}</td></tr>`;
       })
       .join("");
-    const diodeRows = (b.circuit.diodes ?? [])
+    const diodeRows = partsOf(b.circuit, "diode")
       .map((d) => {
         const t = th.diodes.find((p) => p.id === d.id)!;
         const s = tr.diodes.find((p) => p.id === d.id)!;
@@ -954,7 +954,7 @@ ${this.scopeHtml()}
     this.root.querySelectorAll<HTMLElement>(".diode").forEach((row) => {
       const part = b.diodes.get(row.dataset.did!);
       if (!part) return;
-      const def = b.circuit.diodes!.find((d) => d.id === part.id)!;
+      const def = b.circuit.parts.find((d): d is DiodeDef => d.kind === "diode" && d.id === part.id)!;
       const holes = b.diodeHoles(def);
       const m = part.model;
       row.querySelector<HTMLElement>("[data-where]")!.textContent = `${m.led ? "ánodo (pata larga)" : "ánodo"} ${holes.a} · cátodo ${holes.k}`;
@@ -970,9 +970,9 @@ ${this.scopeHtml()}
     this.root.querySelectorAll<HTMLElement>(".cap").forEach((row) => {
       const part = b.caps.get(row.dataset.cid!);
       if (!part) return;
-      const def = b.circuit.capacitors!.find((c) => c.id === part.id)!;
+      const def = b.circuit.parts.find((c): c is CapacitorDef => c.kind === "capacitor" && c.id === part.id)!;
       const holes = b.capHoles(def);
-      row.querySelector<HTMLElement>("[data-where]")!.textContent = part.polarized ? `+ en ${holes.p} · − en ${holes.n}` : `entre ${def.a} y ${def.b}`;
+      row.querySelector<HTMLElement>("[data-where]")!.textContent = part.polarized ? `+ en ${holes.p} · − en ${holes.n}` : `entre ${def.legs.a} y ${def.legs.b}`;
       const st = row.querySelector<HTMLElement>("[data-state]")!;
       st.textContent = part.state === "inflado" ? "INFLADO" : part.tempC > 85 ? "¡MUY CALIENTE!" : part.tempC > 45 ? "caliente" : part.reversed ? "al revés" : "ok";
       st.className = `rstate ${part.state === "inflado" || part.tempC > 85 ? "bad" : part.tempC > 45 || part.reversed ? "warm" : "ok"}`;

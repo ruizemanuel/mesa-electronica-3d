@@ -369,9 +369,11 @@ export class Breadboard3D {
     this.diodeObjs.clear();
     this.capObjs.clear();
     this.jumperObjs.clear();
-    for (const r of circuit.resistors) this.addResistor(r, parts.get(r.id)!);
-    for (const d of circuit.diodes ?? []) this.addDiode(d, diodes.get(d.id)!);
-    for (const c of circuit.capacitors ?? []) this.addCap(c, caps.get(c.id)!);
+    for (const p of circuit.parts) {
+      if (p.kind === "resistor") this.addResistor(p, parts.get(p.id)!);
+      else if (p.kind === "diode") this.addDiode(p, diodes.get(p.id)!);
+      else this.addCap(p, caps.get(p.id)!);
+    }
     for (const j of circuit.jumpers) this.addJumper(j);
     this.ledLight.intensity = 0;
   }
@@ -391,8 +393,8 @@ export class Breadboard3D {
   private makeResistorMeshes(group: THREE.Group, def: ResistorDef, spec: ResistorSpec, burned: boolean): void {
     const dims = bodyDims(spec);
     const tape = this.hidden && !burned;
-    const labels = tape ? tapeLabels(this.holeLocal(def.b).sub(this.holeLocal(def.a)).normalize()) : [];
-    this.makeAxial(group, def.a, def.b, dims, resistorBodyGeometry, (len) =>
+    const labels = tape ? tapeLabels(this.holeLocal(def.legs.b).sub(this.holeLocal(def.legs.a)).normalize()) : [];
+    this.makeAxial(group, def.legs.a, def.legs.b, dims, resistorBodyGeometry, (len) =>
       new THREE.MeshStandardMaterial({ map: tape ? tapeTexture(spec, def.id, len, dims.dia / 2, labels) : bandTexture(spec, burned), roughness: tape ? 0.8 : 0.55 }),
     );
   }
@@ -444,7 +446,7 @@ export class Breadboard3D {
 
   private addDiode(def: DiodeDef, part: DiodePart): void {
     const group = new THREE.Group();
-    const o = { group, key: "", def, holes: [def.a, def.k] as [string, string], led: null as Led3D | null };
+    const o = { group, key: "", def, holes: [def.legs.a, def.legs.k] as [string, string], led: null as Led3D | null };
     this.diodeObjs.set(def.id, o);
     this.makeDiodeMeshes(o, part);
     this.parts.add(group);
@@ -457,7 +459,7 @@ export class Breadboard3D {
   private makeDiodeMeshes(o: { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }, part: DiodePart): void {
     o.group.clear();
     const burned = part.state === "quemado";
-    const [ha, hk] = part.reversed ? [o.def.k, o.def.a] : [o.def.a, o.def.k];
+    const [ha, hk] = part.reversed ? [o.def.legs.k, o.def.legs.a] : [o.def.legs.a, o.def.legs.k];
     o.holes = [ha, hk];
     if (part.model.led) {
       o.led = buildLed(part.model, this.holeLocal(ha), this.holeLocal(hk), burned);
@@ -501,8 +503,8 @@ export class Breadboard3D {
   diodeCenterWorld(id: string): THREE.Vector3 | null {
     const o = this.diodeObjs.get(id);
     if (!o) return null;
-    const a = this.holeLocal(o.def.a);
-    const b = this.holeLocal(o.def.k);
+    const a = this.holeLocal(o.def.legs.a);
+    const b = this.holeLocal(o.def.legs.k);
     return this.group.localToWorld(a.add(b).multiplyScalar(0.5).setY((BB_H + (o.led ? 9 : 2.5)) * MM));
   }
   /** Agujeros [ánodo, cátodo] según la orientación actual. */
@@ -511,7 +513,7 @@ export class Breadboard3D {
   }
 
   private addCap(def: CapacitorDef, part: CapacitorPart): void {
-    const o = { group: new THREE.Group(), key: "", def, holes: [def.a, def.b] as [string, string] };
+    const o = { group: new THREE.Group(), key: "", def, holes: [def.legs.a, def.legs.b] as [string, string] };
     this.capObjs.set(def.id, o);
     this.makeCapMeshes(o, part);
     this.parts.add(o.group);
@@ -523,7 +525,7 @@ export class Breadboard3D {
 
   private makeCapMeshes(o: { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }, part: CapacitorPart): void {
     o.group.clear();
-    const [hp, hn] = part.reversed ? [o.def.b, o.def.a] : [o.def.a, o.def.b];
+    const [hp, hn] = part.reversed ? [o.def.legs.b, o.def.legs.a] : [o.def.legs.a, o.def.legs.b];
     o.holes = [hp, hn];
     const c = part.polarized
       ? buildElectrolytic(part.model, this.holeLocal(hp), this.holeLocal(hn), part.state === "inflado", this.hidden)
@@ -546,8 +548,8 @@ export class Breadboard3D {
   capCenterWorld(id: string): THREE.Vector3 | null {
     const o = this.capObjs.get(id);
     if (!o) return null;
-    const a = this.holeLocal(o.def.a);
-    const b = this.holeLocal(o.def.b);
+    const a = this.holeLocal(o.def.legs.a);
+    const b = this.holeLocal(o.def.legs.b);
     return this.group.localToWorld(a.add(b).multiplyScalar(0.5).setY((BB_H + 8) * MM));
   }
 
@@ -566,13 +568,13 @@ export class Breadboard3D {
   resistorCenterWorld(id: string): THREE.Vector3 | null {
     const o = this.resistorObjs.get(id);
     if (!o) return null;
-    const a = this.holeLocal(o.def.a);
-    const b = this.holeLocal(o.def.b);
+    const a = this.holeLocal(o.def.legs.a);
+    const b = this.holeLocal(o.def.legs.b);
     return this.group.localToWorld(a.add(b).multiplyScalar(0.5).setY((BB_H + 4) * MM));
   }
   resistorHoles(id: string): [string, string] | null {
     const o = this.resistorObjs.get(id);
-    return o ? [o.def.a, o.def.b] : null;
+    return o ? [o.def.legs.a, o.def.legs.b] : null;
   }
 
   private addJumper(def: JumperDef): void {

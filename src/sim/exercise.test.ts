@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Bench, EARTH } from "./bench";
-import { CIRCUITS, netOfHole } from "./circuits";
+import { CIRCUITS, netOfHole, partsOf } from "./circuits";
 import { RANGES, accuracyOf } from "./dmm";
 import {
   EXERCISE_CIRCUITS,
@@ -56,7 +56,7 @@ function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
     b.probes.black = target(j.b);
   } else {
     // fuente apagada y el resistor aislado (sin puentes)
-    const r = def.resistors.find((x) => x.id === meas.element)!;
+    const r = partsOf(def, "resistor").find((x) => x.id === meas.element)!.legs;
     b.psu.output = false;
     for (const j of def.jumpers) b.jumperPresent.set(j.id, false);
     b.dmm.setDial("OHM");
