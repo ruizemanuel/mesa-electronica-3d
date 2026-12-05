@@ -34,6 +34,18 @@ export const DIODE_LABEL: Record<DiodeType, string> = {
   "BZX79-C5V1": "Zener 5,1 V",
 };
 
+/** Nombre de un diodo; en modo ejercicio (`hidden`), el zener sin su tensión (que es lo que se mide). */
+export function diodeLabel(t: DiodeType, hidden: boolean): string {
+  return hidden && t === "BZX79-C5V1" ? "Zener (tensión tapada)" : DIODE_LABEL[t];
+}
+
+/** Opción del selector de tipo, con lo que distingue a cada uno: rectificador, LED de 5 mm o zener de vidrio. */
+export function diodeOptionLabel(t: DiodeType): string {
+  if (t === "1N4007") return "1N4007 (rectificador)";
+  if (t === "BZX79-C5V1") return `${DIODE_LABEL[t]} (vidrio)`;
+  return `${DIODE_LABEL[t]} 5 mm`;
+}
+
 /** Marcas de escala "lindas" (1, 2, 2,5, 5 × 10ⁿ) que cubren [min, max]. */
 export function niceTicks(min: number, max: number, target = 5): number[] {
   const span = Math.max(1e-12, max - min);

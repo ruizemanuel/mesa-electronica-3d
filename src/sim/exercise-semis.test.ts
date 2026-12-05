@@ -193,6 +193,22 @@ describe("Ejercicios de transistores y zener: referencias contra soluciones a ma
   });
 });
 
+describe("Ejercicios de transistores y zener: la ayuda de los 5 mA", () => {
+  it("lleva la fuente para el lado correcto: con la tensión del armado pasan más de 5 mA, hay que bajarla", () => {
+    for (const seed of [1, 7, 115]) {
+      const { ex, b } = setup("zener", seed);
+      b.psu.vset = ex.setup.vset;
+      b.psu.output = true;
+      b.scope.running = false;
+      const iz = Math.abs(b.solveAt(-1, { withDmm: false }).sol.iD("DZ1:bv"));
+      expect(iz, `zener/${seed}`).toBeGreaterThan(5e-3);
+      const t = ex.tasks.find((x) => x.spec.kind === "atCurrent")!;
+      expect(t.how).toMatch(/bajá/i);
+      expect(t.how).not.toMatch(/subí/i);
+    }
+  });
+});
+
 describe("Ejercicios de transistores y zener: lo que miden los instrumentos de la app se acepta", () => {
   it("multímetro: llave (Vce, Ic, Ib, Ic/Ib), salida (V_RB, RB, Ic, β) y el reposo del emisor, recién conectado y en régimen", () => {
     for (const c of ["llave", "salida", "emisor"]) {
@@ -206,6 +222,22 @@ describe("Ejercicios de transistores y zener: lo que miden los instrumentos de l
             const v = judge(t, ref, x);
             expect(v.ok, `${c}/${seed} «${t.prompt}» a los ${secs} s: ${x} (ref ${ref.value}: ${v.message})`).toBe(true);
           }
+        }
+      }
+    }
+  }, 120000);
+
+  it("zener: Vz y R1 con la fuente fija, recién conectado y en régimen (la ruptura también calienta el zener)", () => {
+    // zener-115: 10 V con R1 = 270 Ω, el zener llega a ≈ 59 °C y su Vz baja ≈ 17 mV
+    for (const seed of [115, 2, 23]) {
+      const { ex, b } = setup("zener", seed);
+      for (const t of ex.tasks) {
+        if (t.spec.kind !== "dmm") continue;
+        const ref = referenceFor(ex, t, b);
+        for (const secs of [1, 40]) {
+          const x = answer(b, ex, t, secs);
+          const v = judge(t, ref, x);
+          expect(v.ok, `zener/${seed} «${t.prompt}» a los ${secs} s: ${x} (ref ${ref.lo}…${ref.hi}: ${v.message})`).toBe(true);
         }
       }
     }

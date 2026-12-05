@@ -520,7 +520,7 @@ export const CIRCUITS: CircuitDef[] = [
     group: "Transistores",
     name: "Amplificador emisor común",
     description:
-      "Un BC547B polarizado con un divisor amplifica la senoidal del generador. La ganancia la fijan RC y RE (≈ RC/RE ≈ 4,5, invertida); con una señal grande, la salida se recorta.",
+      "Un BC547B polarizado con un divisor amplifica la senoidal del generador. La ganancia la fijan RC y RE (≈ RC/(RE + re) ≈ 4,5, invertida); con una señal grande, la salida se recorta.",
     vset: 12,
     iset: 0.1,
     parts: [

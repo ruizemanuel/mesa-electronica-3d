@@ -388,7 +388,7 @@ export class Oscilloscope {
       return;
     }
     const waited = tN - this.lastShownAt;
-    const timeout = Math.max(3 * this.span, 0.06);
+    const timeout = this.span + 0.06; // un barrido más un margen: la traza sin disparo no se demora
     if (this.trig.mode === "AUTO") {
       if (waited > timeout) {
         // sin disparo se dispara solo y vuelve a esperar el mismo plazo (el timeout de AUTO de los reales),

@@ -473,11 +473,11 @@ export class Transient {
   /** Corrientes que entran por el colector y por la base, y potencia del transistor (con rb, rc y re). */
   icQ(id: string): number {
     const d = this.dev(id, "Q");
-    return d ? this.nl.terminalCurrents(d, this.ib).ic : 0;
+    return d ? this.nl.collectorCurrent(d, this.ib) : 0;
   }
   ibQ(id: string): number {
     const d = this.dev(id, "Q");
-    return d ? this.nl.terminalCurrents(d, this.ib).ib : 0;
+    return d ? this.nl.baseCurrent(d, this.ib) : 0;
   }
   pQ(id: string): number {
     const d = this.dev(id, "Q");

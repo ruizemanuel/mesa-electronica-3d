@@ -458,14 +458,14 @@ async function guionTransistores() {
   await hold(0.5);
 
   mark("generador");
-  await caption("Senoidal de 0,5 Vpp y 1 kHz en la base", "La fuente de 12 V lo polariza en la región activa");
+  await caption("Senoidal de 0,5 Vpp y 1 kHz a la entrada", "Pasa a la base por un capacitor; la fuente de 12 V lo polariza en la región activa");
   await camTo(gen, 1.3, { mouseTo: "fgen:btn:OUTPUT" });
   await clickOn("fgen:btn:OUTPUT", 0.4, 0.5);
   if (!(await ev(() => window.__capture.bench.gen.output))) throw new Error("El clic no encendió el generador");
 
   mark("ganancia");
   await camTo(scope, 1.4, { mouseTo: corner });
-  await caption("Sale ≈ 4,5 veces más grande, e invertida", "CH1 (amarillo): la base · CH2 (celeste): el colector");
+  await caption("Sale ≈ 4,5 veces más grande, e invertida", "CH1 (amarillo): la entrada · CH2 (celeste): el colector");
   await hold(2.6);
 
   mark("recorte");

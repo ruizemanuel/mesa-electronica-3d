@@ -307,17 +307,21 @@ export class Nonlinear {
     }
   }
 
-  /** Corriente de colector y de base que entran al transistor (negativas en un PNP en activa). */
-  terminalCurrents(d: NlDevice, f: ArrayLike<number>): { ic: number; ib: number } {
-    const s = (d.el as BjtEl).pnp ? -1 : 1;
-    return { ic: s * (f[d.b0] - f[d.b0 + 2]), ib: s * (f[d.b0 + 1] + f[d.b0 + 2]) };
+  /**
+   * Corriente de colector y de base que entran al transistor (negativas en un PNP en activa). Dos
+   * funciones escalares y no un objeto: se leen en cada paso del transitorio.
+   */
+  collectorCurrent(d: NlDevice, f: ArrayLike<number>): number {
+    return ((d.el as BjtEl).pnp ? -1 : 1) * (f[d.b0] - f[d.b0 + 2]);
+  }
+  baseCurrent(d: NlDevice, f: ArrayLike<number>): number {
+    return ((d.el as BjtEl).pnp ? -1 : 1) * (f[d.b0 + 1] + f[d.b0 + 2]);
   }
   /** Potencia del dispositivo en bornes (incluye sus resistencias serie). `vn` lee la tensión de un nodo. */
   power(d: NlDevice, f: ArrayLike<number>, vn: (k: number) => number): number {
     if (d.el.kind === "D") return f[d.b0] * (vn(d.nodes[0]) - vn(d.nodes[1]));
-    const { ic, ib } = this.terminalCurrents(d, f);
     const ve = vn(d.nodes[2]);
-    return ic * (vn(d.nodes[0]) - ve) + ib * (vn(d.nodes[1]) - ve);
+    return this.collectorCurrent(d, f) * (vn(d.nodes[0]) - ve) + this.baseCurrent(d, f) * (vn(d.nodes[1]) - ve);
   }
 }
 
@@ -396,12 +400,12 @@ export class Solution {
   /** Corriente que entra por el colector del transistor. */
   icQ(id: string): number {
     const d = this.dev(id, "Q");
-    return d ? this.nl.terminalCurrents(d, this.ib).ic : 0;
+    return d ? this.nl.collectorCurrent(d, this.ib) : 0;
   }
   /** Corriente que entra por la base del transistor. */
   ibQ(id: string): number {
     const d = this.dev(id, "Q");
-    return d ? this.nl.terminalCurrents(d, this.ib).ib : 0;
+    return d ? this.nl.baseCurrent(d, this.ib) : 0;
   }
   /** Potencia disipada en el transistor (junturas + resistencias internas). */
   pQ(id: string): number {

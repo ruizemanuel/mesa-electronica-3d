@@ -74,16 +74,16 @@ export type BenchEvent =
   | { kind: "cc"; on: boolean };
 
 /** Lecturas de diodos comunes a la continua y al transitorio. */
-interface DiodeReader {
+export interface DiodeReader {
   iD(id: string): number;
   pD(id: string): number;
 }
 /** Corriente de ánodo a cátodo de un diodo; en un zener, menos la de ruptura (que va al revés). */
-function diodeI(s: DiodeReader, d: DiodePart): number {
+export function diodeI(s: DiodeReader, d: DiodePart): number {
   return d.model.zener ? s.iD(d.id) - s.iD(d.bvId) : s.iD(d.id);
 }
 /** Potencia del diodo, con la de la ruptura si es zener. */
-function diodeP(s: DiodeReader, d: DiodePart): number {
+export function diodeP(s: DiodeReader, d: DiodePart): number {
   return d.model.zener ? s.pD(d.id) + s.pD(d.bvId) : s.pD(d.id);
 }
 

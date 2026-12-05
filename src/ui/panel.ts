@@ -17,7 +17,7 @@ import { version } from "../../package.json";
 const REPO = "https://github.com/ruizemanuel/mesa-electronica-3d";
 import { VIEWS } from "../scene/world";
 import { IS_TOUCH } from "../input";
-import { DIODE_LABEL, IV_MAX_SERIES, ivChartSvg, ivLegend, ivSeries, type IvPoint } from "./ivcurve";
+import { DIODE_LABEL, IV_MAX_SERIES, diodeLabel, diodeOptionLabel, ivChartSvg, ivLegend, ivSeries, type IvPoint } from "./ivcurve";
 import { BodeCard } from "./bodecard";
 import { OC_MAX_SERIES, ocChartSvg, ocJoins, ocLegend, ocSeries, type OcPoint } from "./outcurves";
 
@@ -742,7 +742,7 @@ ${this.scopeHtml()}
       const row = h("div", { class: "part diode", "data-did": d.id });
       if (this.hidden) {
         row.innerHTML = `
-        <div class="rhead"><b>${d.id}</b><span class="dsym${m.led ? " led" : ""}" style="--c:${m.light ?? "#1b1b1d"}" title="${m.name}"></span><span class="small">${DIODE_LABEL[part.type]}</span><span class="rstate" data-state></span></div>
+        <div class="rhead"><b>${d.id}</b><span class="dsym${m.led ? " led" : ""}" style="--c:${m.light ?? "#1b1b1d"}" title="${diodeLabel(part.type, true)}"></span><span class="small">${diodeLabel(part.type, true)}</span><span class="rstate" data-state></span></div>
         <div class="rinfo"><span class="small" data-where></span><span><button class="ghost small" data-flip>Dar vuelta</button> <button class="ghost small" data-replace hidden>Reemplazar</button></span></div>
         <div class="rinfo"><span data-temp></span></div>`;
         row.querySelector("[data-flip]")!.addEventListener("click", () => this.act.flipDiode(d.id));
@@ -754,7 +754,7 @@ ${this.scopeHtml()}
       row.innerHTML = `
         <div class="rhead"><b>${d.id}</b><span class="dsym${m.led ? " led" : ""}" style="--c:${m.light ?? "#1b1b1d"}" title="${m.name}"></span><span class="small" data-where></span><span class="rstate" data-state></span></div>
         <div class="dctl">
-          <select data-k="type">${DIODE_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${DIODE_LABEL[t]}${t === "1N4007" ? " (rectificador)" : " 5 mm"}</option>`).join("")}</select>
+          <select data-k="type">${DIODE_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${diodeOptionLabel(t)}</option>`).join("")}</select>
           <button class="ghost small" data-flip>Dar vuelta</button>
         </div>
         <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace>Reemplazar</button></div>`;

@@ -16,7 +16,7 @@ import { netOfHole } from "./sim/circuits";
 import { DIAL_LABEL, type Jack } from "./sim/dmm";
 import { WAVE_LABEL, formatFreq } from "./sim/fgen";
 import type { Oscilloscope } from "./sim/scope";
-import { DIODE_LABEL } from "./ui/ivcurve";
+import { diodeLabel } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
 import { Panel } from "./ui/panel";
@@ -649,7 +649,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const legs = m.led ? `Ánodo (pata larga) en ${ha} · cátodo (lado plano) en ${hk}` : `Ánodo en ${ha} · cátodo (banda) en ${hk}`;
       const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
       const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
-      const label = m.zener && session ? "Zener (tensión tapada)" : DIODE_LABEL[part.type];
+      const label = diodeLabel(part.type, !!session);
       const rating = m.led ? " 5 mm" : m.zener ? " · 500 mW" : " · 1 A / 1000 V";
       return `<b>${part.id}</b> ${label}${rating}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}`;
     }

@@ -1,5 +1,5 @@
 import { acSolve, argDeg, cdiv, mag, type Phasor } from "./ac";
-import { Bench, EARTH, GROUND, LEAD_PROBE, type ProbeTarget, type PsuPost } from "./bench";
+import { Bench, EARTH, GROUND, LEAD_PROBE, diodeI, diodeP, type ProbeTarget, type PsuPost } from "./bench";
 import { CIRCUITS, legHoles, netOfHole, partsOf, type CircuitDef } from "./circuits";
 import { DIODE_MODELS, type DiodeType } from "./diode";
 import { NODE, RANGES, accuracyOf, autoRanges, type Range } from "./dmm";
@@ -675,7 +675,7 @@ const TEMPLATES: Record<string, Template> = {
           prompt: "Ajustá la fuente para que por el zener circulen 5,00 mA y medí Vz con esa corriente.",
           unit: "V",
           spec: { kind: "atCurrent", via: "J2", target: 5e-3, meas: vz },
-          how: "Quitá J2 y poné el amperímetro en su lugar (borna mA): queda en serie con el zener. Subí la fuente hasta que marque 5,00 mA, volvé a poner J2 y medí la tensión sobre el zener (agujeros 12i y 16i, o sus tiras) en V⎓.",
+          how: "Quitá J2 y poné el amperímetro en su lugar (borna mA): queda en serie con el zener. Con la tensión del armado pasan más de 5 mA: bajá la fuente hasta que marque 5,00 mA, volvé a poner J2 y medí la tensión sobre el zener (agujeros 12i y 16i, o sus tiras) en V⎓.",
         },
         {
           prompt: "¿En qué tensión quedó la fuente para esos 5 mA?",
@@ -786,7 +786,7 @@ function cool(tw: Bench): void {
   for (const d of tw.diodes.values()) d.tempC = AMBIENT_C;
   for (const q of tw.bjts.values()) q.tempC = AMBIENT_C;
 }
-/** Régimen térmico: la temperatura de cada resistor y diodo con la potencia que disipa así conectado. */
+/** Régimen térmico: la temperatura de cada resistor y diodo (en un zener, con la potencia de la ruptura) y transistor con la potencia que disipa así conectado. */
 function settle(tw: Bench): void {
   for (let k = 0; k < 30; k++) {
     const { sol } = tw.solveAt(tw.dmm.ohmRangeForStep());
@@ -797,7 +797,7 @@ function settle(tw: Bench): void {
       p.tempC = t;
     }
     for (const d of tw.diodes.values()) {
-      const t = AMBIENT_C + Math.max(0, sol.pD(d.id)) * d.model.rth;
+      const t = AMBIENT_C + Math.max(0, diodeP(sol, d)) * d.model.rth;
       change = Math.max(change, Math.abs(t - d.tempC));
       d.tempC = t;
     }
@@ -899,7 +899,7 @@ function plainSolution(tw: Bench, vset: number) {
     elems: elems.map((id) => {
       const [a, b] = holesOf(def, id);
       const isR = isResistor(def, id);
-      return { id, holes: [a, b] as [string, string], v: Math.abs(sol.vab(netOfHole(a), netOfHole(b))), i: Math.abs(isR ? sol.iR(id) : sol.iD(id)) };
+      return { id, holes: [a, b] as [string, string], v: Math.abs(sol.vab(netOfHole(a), netOfHole(b))), i: Math.abs(isR ? sol.iR(id) : diodeI(sol, tw.diodes.get(id)!)) };
     }),
     /** Tensiones y corrientes de los transistores: Vbe y Vce (con su explicación), Ic e Ib. */
     bjts: partsOf(def, "bjt")

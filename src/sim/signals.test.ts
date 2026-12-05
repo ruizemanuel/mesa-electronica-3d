@@ -126,8 +126,8 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(s.measures[0]!.clipped).toBe(true);
   });
 
-  it("AUTO sin disparo se dispara solo cada 3 barridos (o 60 ms), no en cada cuadro", () => {
-    // continua pura (nada que dispare), a 1 ms/div: un barrido de 10 ms, se rearma cada 60 ms
+  it("AUTO sin disparo se dispara solo un barrido y 60 ms después de la última traza, no en cada cuadro", () => {
+    // continua pura (nada que dispare), a 1 ms/div: un barrido de 10 ms, se rearma cada 70 ms
     const s = new Oscilloscope();
     s.setTdiv(1e-3);
     let t = 0;
@@ -143,13 +143,14 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(builds).toBeGreaterThanOrEqual(12); // ≈ 1 s / 80 ms (la espera se cumple en el cuadro siguiente)
     expect(builds).toBeLessThanOrEqual(17);
     expect(s.measures[0]!.mean).toBeCloseTo(1, 1);
-    // a 50 ms/div (barrido de 0,5 s) espera 3 barridos: 1,5 s
+    // a 50 ms/div (barrido de 0,5 s) espera 0,56 s: un cambio de continua se ve enseguida, sin rehacer
+    // el registro en cada cuadro
     s.setTdiv(50e-3);
     for (let i = 0; i < 100; i++) frame(); // 2 s
     const slow = s.record.stamp;
-    for (let i = 0; i < 150; i++) frame(); // 3 s más
-    expect(s.record.stamp - slow).toBeGreaterThanOrEqual(1);
-    expect(s.record.stamp - slow).toBeLessThanOrEqual(2);
+    for (let i = 0; i < 150; i++) frame(); // 3 s más: una traza cada 0,58 s
+    expect(s.record.stamp - slow).toBeGreaterThanOrEqual(4);
+    expect(s.record.stamp - slow).toBeLessThanOrEqual(6);
   });
 
   it("detenido (STOP), cambiar la escala o la posición vuelve a medir la misma traza", () => {
