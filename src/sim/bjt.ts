@@ -35,6 +35,8 @@ export interface BjtModel {
  *   VAF = 74 V, IKF = 0,28 A). TO-92 de 625 mW, RθJA = 200 °C/W, Ic máx. 600 mA, Vceo 40 V.
  * - BC547B: el modelo SPICE de Philips del BC546B (el mismo chip; los BC546/547/548 se separan por la
  *   tensión de ruptura). 500 mW, RθJA = 250 °C/W, Ic máx. 100 mA, Vceo 45 V, hFE del grupo B: 200 a 450.
+ *   Ese modelo trae XTB = 0 (β fijo con la temperatura), pero la curva de hFE de la hoja de datos sube
+ *   ≈ 1,5 veces de 25 a 125 °C: va XTB = 1,5, como en el 2N2222A.
  * La dispersión de β entre muestras es la que dejan los rangos de hFE de las hojas de datos.
  */
 export const BJT_MODELS: Record<BjtType, BjtModel> = {
@@ -83,7 +85,7 @@ export const BJT_MODELS: Record<BjtType, BjtModel> = {
     tjMax: 150,
     tBurn: 260,
     tc: -2e-3,
-    xtb: 0,
+    xtb: 1.5,
     betaSigma: 0.2,
     vbeSigma: 0.008,
   },
@@ -138,7 +140,9 @@ export class BjtPart {
 
   /**
    * Parámetros eléctricos actuales. Correr la Vbe δ voltios a Ic constante es escalar Is por
-   * e^(−δ/(nf·Vt)) (y la fuga Ise por e^(−δ/(ne·Vt)), para que todo el codo se corra junto).
+   * e^(−δ/(nf·Vt)) (y la fuga Ise por e^(−δ/(ne·Vt)), para que todo el codo se corra junto). Con la
+   * temperatura, BF se multiplica por (T/T0)^XTB y la fuga Ise se divide por lo mismo, como en SPICE:
+   * a Ic constante, toda la corriente de base baja y β sube (T/T0)^XTB.
    */
   params(): BjtParams {
     const m = this.model;
@@ -149,7 +153,7 @@ export class BjtPart {
     return {
       ...s,
       is: s.is * Math.exp(-d / ((s.nf ?? 1) * VT_25)),
-      ise: s.ise ? s.ise * Math.exp(-d / ((s.ne ?? 1.5) * VT_25)) : 0,
+      ise: s.ise ? (s.ise * Math.exp(-d / ((s.ne ?? 1.5) * VT_25))) / T ** m.xtb : 0,
       bf: s.bf * this.betaScale * T ** m.xtb,
     };
   }

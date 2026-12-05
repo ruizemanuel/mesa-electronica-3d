@@ -149,11 +149,20 @@ describe("Ejercicios de transistores y zener: referencias contra soluciones a ma
       const t = ex.tasks.find((x) => x.spec.kind === "beta")!;
       const ref = referenceFor(ex, t, b);
       b.psu.output = true;
-      const { sol } = b.solveAt(-1, { withDmm: false });
-      const beta = sol.icQ("Q1") / sol.ibQ("Q1");
-      expect(beta).toBeGreaterThan(150);
-      // el voltímetro sobre RB y el amperímetro en el colector cambian el punto de trabajo muy poco
-      expect(Math.abs(ref.value / beta - 1), `${seed}: ${ref.value} vs ${beta}`).toBeLessThan(0.04);
+      b.scope.running = false;
+      const betaNow = () => {
+        const { sol } = b.solveAt(-1, { withDmm: false });
+        return sol.icQ("Q1") / sol.ibQ("Q1");
+      };
+      const cold = betaNow();
+      expect(cold).toBeGreaterThan(150);
+      // la banda va de recién conectado a régimen térmico (β sube al calentarse); el voltímetro sobre RB
+      // y el amperímetro en el colector cambian el punto de trabajo muy poco
+      expect(Math.abs(ref.lo / cold - 1), `${seed}: ${ref.lo} vs ${cold} (frío)`).toBeLessThan(0.04);
+      for (let k = 0; k < 6000; k++) b.step(0.02); // 2 minutos: 8 constantes de tiempo térmicas
+      const hot = betaNow();
+      expect(hot).toBeGreaterThan(cold);
+      expect(Math.abs(ref.hi / hot - 1), `${seed}: ${ref.hi} vs ${hot} (régimen)`).toBeLessThan(0.04);
     }
   });
 

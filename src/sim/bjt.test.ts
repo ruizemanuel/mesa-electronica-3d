@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { acSolve, mag } from "./ac";
 import { Netlist, solve, VT_25, type BjtParams } from "./mna";
-import { outputCurve } from "./bjt";
+import { BjtPart, outputCurve, type BjtType } from "./bjt";
+import { Rng } from "./rng";
 import { Bench } from "./bench";
 import { netOfHole } from "./circuits";
 import { Transient } from "./transient";
@@ -221,6 +222,36 @@ describe("BJT en pequeña señal (AC)", () => {
     // gm ≈ Ic / Vt en activa directa (n = 1)
     expect(gm / (op.icQ("Q1") / VT)).toBeCloseTo(1, 1);
   });
+});
+
+describe("BJT con la temperatura", () => {
+  // SPICE: BF(T) = BF·(T/T0)^XTB e ISE(T) = ISE·(T/T0)^−XTB·(IS(T)/IS)^(1/NE), así que a Ic constante
+  // toda la corriente de base se divide por (T/T0)^XTB. Con XTB = 1,5, de 25 a 125 °C: (398,15 / 298,15)^1,5
+  // = 1,543, lo que muestran las curvas de hFE de las hojas de datos. La Ib se elige para que la Ic sea la
+  // misma (2 mA) en frío y en caliente.
+  for (const type of ["BC547B", "2N2222A"] as BjtType[]) {
+    it(`${type}: a Ic constante, hFE a 125 °C ≈ 1,5 veces la de 25 °C`, () => {
+      const q = new BjtPart("Q", type, new Rng(1));
+      q.betaScale = 1;
+      q.vbeOffset = 0;
+      const hfeAt = (tempC: number) => {
+        q.tempC = tempC;
+        const p = q.params();
+        // bisección de Ib (en escala logarítmica) hasta Ic = 2 mA con Vce = 5 V
+        let lo = 1e-7;
+        let hi = 1e-4;
+        for (let i = 0; i < 60; i++) {
+          const ib = Math.sqrt(lo * hi);
+          if (outputCurve(p, ib, [5])[0] > 2e-3) hi = ib;
+          else lo = ib;
+        }
+        return 2e-3 / Math.sqrt(lo * hi);
+      };
+      const ratio = hfeAt(125) / hfeAt(25);
+      expect(ratio).toBeGreaterThan(1.543 * 0.96);
+      expect(ratio).toBeLessThan(1.543 * 1.04);
+    });
+  }
 });
 
 describe("Curva de salida (Ic contra Vce con Ib fija)", () => {
