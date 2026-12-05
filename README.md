@@ -52,6 +52,7 @@ pnpm record:preview          # cuadros sueltos en media/preview/ para revisar en
 pnpm record:led              # -> media/led.mp4: clip de 11 s del LED que se quema sin resistencia
 pnpm record:osc              # -> media/osciloscopio.mp4: clip de 18 s del filtro RC con barrido de frecuencia
 pnpm record:bjt              # -> media/transistores.mp4: clip de 21 s del emisor común (ganancia, recorte y AUTOSET)
+pnpm record:novedades        # -> media/novedades.mp4: clip de 39 s de la v0.5.0 (un ejercicio corregido y el emisor común)
 node tools/record-showcase.mjs --url tu-dominio.app   # texto de la placa final
 ```
 

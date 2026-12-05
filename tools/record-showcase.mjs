@@ -6,6 +6,7 @@
  *   node tools/record-showcase.mjs --guion led   # -> media/led.mp4: clip corto del LED que se quema
  *   node tools/record-showcase.mjs --guion osciloscopio   # -> media/osciloscopio.mp4: filtro RC con barrido de frecuencia
  *   node tools/record-showcase.mjs --guion transistores   # -> media/transistores.mp4: emisor común, ganancia y recorte
+ *   node tools/record-showcase.mjs --guion novedades      # -> media/novedades.mp4: modo ejercicio y transistores (v0.5.0)
  *   node tools/record-showcase.mjs --preview  # cuadros sueltos en media/preview/ para revisar encuadres
  *   node tools/record-showcase.mjs --url github.com/usuario/repo   # texto de la placa final
  *
@@ -171,6 +172,13 @@ async function clickOn(target, move = 0.55, after = 0.25) {
   await moveTo(target, move);
   await hold(0.08);
   await click(after);
+}
+/** Escribe en el campo con foco, una tecla por vez (como alguien escribiendo). */
+async function typeText(text, perChar = 0.07) {
+  for (const ch of text) {
+    await page.keyboard.type(ch);
+    await hold(perChar);
+  }
 }
 async function key(k, after = 0.15) {
   await page.keyboard.press(k);
@@ -492,7 +500,138 @@ async function guionTransistores() {
   await hold(0.5);
 }
 
-const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores };
+/**
+ * Clip de la v0.5.0 (~35 s): el modo Ejercicio (valores tapados, una medición, un error de prefijo que la
+ * corrección explica y la respuesta correcta) y después el emisor común (ganancia, recorte y AUTOSET).
+ */
+async function guionNovedades() {
+  const SEED = 4821; // serie-4821: R2 tapado, 4,26 V
+  await loadCircuit("serie");
+  const lcd = await ev(() => window.__capture.facing("dmm:lcd", 0.17, 0.005, 0.0));
+  // el protoboard de frente y arriba: las cintas de los resistores se leen
+  const [exFar, exNear] = await ev(() => {
+    const a = window.bb.holeWorld("12c");
+    const b = window.bb.holeWorld("16c");
+    const t = { x: (a.x + b.x) / 2, y: a.y, z: (a.z + b.z) / 2 };
+    return [
+      { pos: [t.x - 0.01, t.y + 0.12, t.z + 0.12], target: [t.x, t.y, t.z - 0.01] },
+      { pos: [t.x - 0.006, t.y + 0.075, t.z + 0.07], target: [t.x, t.y, t.z - 0.008] },
+    ];
+  });
+  mouse = [VIEW.width * 0.4, VIEW.height * 0.8];
+  await warmup(exFar);
+
+  mark("ejercicio");
+  await caption("Nuevo: modo Ejercicio", "Valores al azar y tapados, como en un práctico de laboratorio");
+  await moveTo('.seg.mode [data-mode="exercise"]', 0.9);
+  await hold(0.2);
+  // la semilla sale de Math.random: se fija solo durante el clic para que el clip sea siempre el mismo
+  await ev((r) => {
+    window.__rnd = Math.random;
+    Math.random = () => r;
+  }, (SEED - 1000 + 0.5) / 9000);
+  await click(0.05);
+  await ev(() => (Math.random = window.__rnd));
+  if (!(await ev(() => location.search.includes("ejercicio=serie-")))) throw new Error("El clic no arrancó el ejercicio");
+  await ev(() => {
+    const b = window.__capture.bench;
+    b.psu.output = true;
+    b.dmm.setDial("VDC");
+    b.dmm.red = "VOhm";
+  });
+  await camTo(exNear, 2.2, { mouseTo: [VIEW.width * 0.4, VIEW.height * 0.8], curve: easeOut });
+  await hold(0.4);
+
+  mark("medir");
+  await caption("Medí la tensión sobre R2", "Con el multímetro, como en el laboratorio");
+  await key("r", 0.1);
+  await moveTo("hole:12b", 0.6);
+  await hold(0.15);
+  await click(0.2);
+  await key("n", 0.1);
+  await moveTo("hole:16b", 0.5);
+  await hold(0.15);
+  await click(0.3);
+  await camTo(lcd, 1.1, { mouseTo: [VIEW.width * 0.05, VIEW.height * 0.07] });
+  await hold(1.3);
+  const shown = await ev(() => window.__capture.bench.dmm.display.value);
+  if (!(shown > 1 && shown < 10)) throw new Error(`El multímetro no muestra la tensión de R2 (${shown})`);
+  const reading = shown.toFixed(3).replace(".", ",");
+
+  mark("prefijo");
+  await caption("Si te equivocás, te dice qué pasó", "La respuesta va con su unidad");
+  await camTo(exNear, 1.0, { mouseTo: [VIEW.width * 0.62, VIEW.height * 0.5] });
+  await panelScrollTo("#exercise", 0.7);
+  await moveTo('.ex-task[data-i="0"] input', 0.5);
+  await click(0.1);
+  await typeText(`${reading} mV`);
+  await clickOn('.ex-task[data-i="0"] .ex-check', 0.4, 0.2);
+  if (!(await ev(() => !!document.querySelector('.ex-task[data-i="0"] .ex-msg.bad')))) throw new Error("La corrección no marcó el error de prefijo");
+  await hold(2.8); // el mouse queda sobre el panel: sobre el protoboard aparecerían sus carteles
+
+  mark("correcto");
+  await caption("La tolerancia es la del instrumento", "Tres intentos por consigna, con puntaje y link para compartir");
+  await moveTo('.ex-task[data-i="0"] input', 0.4);
+  await click(0.1);
+  await key("Control+a", 0.05);
+  await typeText(reading);
+  await key("Enter", 0.2);
+  if (!(await ev(() => !!document.querySelector('.ex-task[data-i="0"] .ex-result.ok')))) throw new Error("La respuesta correcta no se aceptó");
+  await hold(2.4);
+
+  mark("transistores");
+  // detrás de la placa: vuelve a la práctica y arma el emisor común
+  await caption(null);
+  await card("Y además, transistores", "BC547B y 2N2222A, zener y potenciómetros", "Nuevo");
+  await hold(0.5);
+  await ev(() => document.querySelector('.seg.mode [data-mode="practice"]').click());
+  await loadCircuit("emisor");
+  const gen = await ev(() => window.__capture.facing("fgen:body", 0.36, 0.06, 0.0));
+  const scope = await ev(() => window.__capture.facing("scope:screen", 0.235, 0.02, 0.0));
+  const scopeWide = await ev(() => window.__capture.facing("scope:body", 0.43, 0.05, 0.0));
+  const both = { pos: [0.215, 1.03, 0.6], target: [0.2, 0.735, -0.1] };
+  const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
+  const corner = [VIEW.width * 0.05, VIEW.height * 0.07]; // arriba, sobre el panel perforado: lejos de la leyenda
+  await ev(() => (window.__capture.bench.psu.output = true));
+  await ev(() => window.__capture.panelScroll(0));
+  // la placa se va (τ ≈ 0,45 s) mientras la cámara se acerca al generador
+  const genFar = { pos: gen.pos.map((v, i) => gen.target[i] + (v - gen.target[i]) * 1.35), target: gen.target };
+  await cam(genFar.pos, genFar.target);
+  await hold(1.6);
+  await card(null);
+  await camTo(gen, 2.4, { curve: easeOut }); // 5 τ: la placa ya no se ve cuando aparece la leyenda
+
+  mark("generador");
+  await caption("Amplificador emisor común", "Senoidal de 0,5 Vpp y 1 kHz a la entrada de un BC547B");
+  await clickOn("fgen:btn:OUTPUT", 0.6, 0.4);
+  if (!(await ev(() => window.__capture.bench.gen.output))) throw new Error("El clic no encendió el generador");
+
+  mark("ganancia");
+  await camTo(scope, 1.3, { mouseTo: corner });
+  await caption("Sale ≈ 4,5 veces más grande, e invertida", "CH1 (amarillo): la entrada · CH2 (celeste): el colector");
+  await hold(2.2);
+
+  mark("recorte");
+  await caption("Con más señal, se recorta", "Abajo el transistor se satura y arriba se corta");
+  await camTo(both, 1.2, { mouseTo: "fgen:btn:AMPL" });
+  await clickOn("fgen:btn:AMPL", 0.3, 0.3);
+  await wheel("fgen:knob", 3, { shift: true, every: 14 });
+  await hold(0.3);
+  if ((await ev(() => window.__capture.bench.gen.vpp)) < 3.4) throw new Error("La perilla no llegó a subir la amplitud");
+  await camTo(scopeWide, 1.1, { mouseTo: "scope:btn:AUTO" });
+  await clickOn("scope:btn:AUTO", 0.3, 0.4);
+  if ((await ev(() => window.__capture.bench.scope.ch[1].vdiv)) < 2) throw new Error("El clic no llegó al botón AUTOSET");
+  await camTo(scope, 1.1, { mouseTo: corner });
+  await hold(1.8);
+
+  mark("final");
+  await caption(null);
+  await card("Mesa de electrónica 3D", `Ejercicios con corrección automática · transistores, zener y potenciómetros<br><code>${LINK || "mesa-electronica-3d.vercel.app"}</code>`, "v0.5.0");
+  await camTo(end, 2.4, { curve: (t) => t });
+  await hold(0.6);
+}
+
+const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores, novedades: guionNovedades };
 if (!GUIONES[GUION]) throw new Error(`Guion desconocido: ${GUION} (hay: ${Object.keys(GUIONES).join(", ")})`);
 await GUIONES[GUION]();
 

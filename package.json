@@ -16,6 +16,7 @@
     "record:led": "node tools/record-showcase.mjs --guion led",
     "record:osc": "node tools/record-showcase.mjs --guion osciloscopio",
     "record:bjt": "node tools/record-showcase.mjs --guion transistores",
+    "record:novedades": "node tools/record-showcase.mjs --guion novedades",
     "assets:optimize": "node tools/optimize_models.mjs"
   },
   "dependencies": {
