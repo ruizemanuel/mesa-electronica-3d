@@ -3,7 +3,7 @@ import { Bench, EARTH, GROUND, LEAD_PROBE, type ProbeTarget, type PsuPost } from
 import { CIRCUITS, netOfHole, type CircuitDef } from "./circuits";
 import { DIODE_MODELS, type DiodeType } from "./diode";
 import { NODE, RANGES, accuracyOf, autoRanges, type Range } from "./dmm";
-import { formatFreq, type Wave } from "./fgen";
+import { GEN_F_MAX, formatFreq, type Wave } from "./fgen";
 import { solve } from "./mna";
 import { AMBIENT_C, E12, eSeriesValues, formatSI } from "./resistor";
 import { Rng, hashSeed } from "./rng";
@@ -36,7 +36,7 @@ import { Transient } from "./transient";
 
 // ------------------------------------------------------------------ tipos
 
-export type Unit = "V" | "A" | "Ω" | "W" | "s" | "Hz" | "°" | "dB" | "F";
+export type Unit = "V" | "A" | "Ω" | "W" | "s" | "Hz" | "°" | "dB" | "dB/déc" | "F";
 
 /** Una medición con el multímetro: qué función y dónde se apoyan las puntas. */
 export type DmmMeas =
@@ -61,6 +61,8 @@ export type TaskSpec =
   | { kind: "phase"; input: string; output: string; freq: number }
   /** Atenuación a una frecuencia (dB). */
   | { kind: "atten"; input: string; output: string; freq: number }
+  /** Cuántos dB por década cae la salida entre f1 y f2 (con las atenuaciones medidas en las dos). */
+  | { kind: "slope"; input: string; output: string; f1: number; f2: number }
   /** Ripple pico a pico de una salida, con el osciloscopio. */
   | { kind: "ripple"; probe: string }
   /** Tensión media con el multímetro en V⎓ (señal que varía). */
@@ -140,6 +142,7 @@ const comma = (x: number, d: number) => x.toFixed(d).replace(".", ",");
 export function formatValue(x: number, unit: Unit, digits = 4): string {
   if (unit === "°") return `${comma(x, 1)}°`;
   if (unit === "dB") return `${comma(x, 1)} dB`;
+  if (unit === "dB/déc") return `${comma(x, 1)} dB/década`;
   if (unit === "Hz") return formatFreq(x);
   return formatSI(x, unit, digits);
 }
@@ -176,6 +179,7 @@ export const UNIT_PREFIXES: Record<Unit, { label: string; mult: number }[]> = {
   ],
   "°": [{ label: "°", mult: 1 }],
   dB: [{ label: "dB", mult: 1 }],
+  "dB/déc": [{ label: "dB/década", mult: 1 }],
   F: [
     { label: "nF", mult: 1e-9 },
     { label: "µF", mult: 1e-6 },
@@ -201,6 +205,7 @@ const UNIT_WORDS: Record<Unit, string[]> = {
   Hz: ["Hz", "hz", "HZ"],
   "°": ["°", "º", "grados"],
   dB: ["dB", "db", "DB"],
+  "dB/déc": ["dB/década", "dB/decada", "dB/déc", "dB/dec", "db/dec", "dB/déc.", "dB/dec.", "dB", "db"],
   F: ["F"],
 };
 
@@ -223,7 +228,7 @@ export function parseAnswer(text: string, unit: Unit, mult = 1): { value: number
   const num = Number(`${m[1]}${m[2].replace(",", ".")}${m[3] ? `e${m[3]}` : ""}`);
   if (!isFinite(num)) return { error: "No entiendo el número." };
   // en grados y dB no hay prefijos: una "m" suelta no significa nada
-  if (m[4] && (unit === "°" || unit === "dB")) return { error: `La respuesta va en ${unit}, sin prefijo.` };
+  if (m[4] && (unit === "°" || unit === "dB" || unit === "dB/déc")) return { error: `La respuesta va en ${unit === "dB/déc" ? "dB/década" : unit}, sin prefijo.` };
   const k = m[4] ? PREFIX[m[4]] : mult;
   return { value: num * k };
 }
@@ -491,13 +496,18 @@ const TEMPLATES: Record<string, Template> = {
           iset: 0.1,
           gen: { wave: "sine", freq: 100, vpp: 4, offset: 0 },
           scope: { tdiv: 2e-3, hpos: 0, vdiv: [1, 1], pos: [0, 0], trigLevel: 0 },
-          freqs: [niceFreq(fc * pick(rng, [1.5, 2, 2.5, 3])), niceFreq(fc * pick(rng, [4, 5, 6, 8]))],
+          // tope en el máximo del generador (el sorteo se consume igual: los demás links no cambian)
+          freqs: [niceFreq(fc * pick(rng, [1.5, 2, 2.5, 3])), Math.min(GEN_F_MAX, niceFreq(fc * pick(rng, [4, 5, 6, 8])))],
         } as ExerciseSetup & { freqs: number[] };
       }
     },
     valid: () => true,
     tasks: (_def, s) => {
       const [f1, f2] = (s as ExerciseSetup & { freqs: number[] }).freqs;
+      // pendiente: desde 2·fc (nominal) hasta una década más arriba, o hasta donde llega el generador
+      const fa = niceFreq(2 / (2 * Math.PI * s.resistors.R1 * s.caps.C1));
+      const fb = Math.min(GEN_F_MAX, 10 * fa);
+      const dec = Math.log10(fb / fa);
       return [
         {
           prompt: "Encontrá la frecuencia de corte fc del filtro.",
@@ -516,6 +526,12 @@ const TEMPLATES: Record<string, Template> = {
           unit: "dB",
           spec: { kind: "atten", input: "8a", output: "14a", freq: f2 },
           how: "A esa frecuencia, medí el Vpp de CH1 y de CH2 (bajá VOLTS/DIV de CH2 para leerlo bien): atenuación = 20·log₁₀(Vent / Vsal).",
+        },
+        {
+          prompt: `Medí la atenuación a ${formatSI(fa, "Hz", 3)} y a ${formatSI(fb, "Hz", 3)}: ¿cuántos dB por década cae la salida entre esas dos frecuencias?`,
+          unit: "dB/déc",
+          spec: { kind: "slope", input: "8a", output: "14a", f1: fa, f2: fb },
+          how: `A cada frecuencia medí el Vpp de CH1 y de CH2 y calculá la atenuación, 20·log₁₀(Vent / Vsal). La pendiente es la diferencia entre las dos atenuaciones dividida por las décadas que hay entre las frecuencias: log₁₀(${formatSI(fb, "Hz", 3)} / ${formatSI(fa, "Hz", 3)}) = ${comma(dec, 2)}. En el cuaderno, la tarjeta «Diagrama de Bode» calcula la pendiente entre dos puntos.`,
         },
       ];
     },
@@ -975,6 +991,43 @@ function attenReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind:
   return { value: att, lo: att, hi: att, bands: [band], tol, mistakes };
 }
 
+/**
+ * Pendiente de la caída entre f1 y f2 (dB por década, positiva si la salida cae): sale de dos
+ * atenuaciones, cada una con la tolerancia de la consigna de atenuación (±2 niveles del conversor en el
+ * Vpp de cada canal), y las dos se reparten en las décadas que hay entre las frecuencias.
+ */
+function slopeReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "slope" }>): Reference {
+  asSignal(tw, ex, spec.output);
+  const at = acProbe(tw, spec.input, spec.output);
+  const amp = ex.setup.gen!.vpp / 2;
+  const read = (f: number) => {
+    const p = at(f);
+    const a1 = amp * mag(p.vin);
+    const a2 = amp * mag(p.vout);
+    const tol = (20 / Math.LN10) * ((2 * lsbFor(2 * a1)) / (2 * a1) + (2 * lsbFor(2 * a2)) / (2 * a2));
+    return { att: -20 * Math.log10(mag(p.h)), tol };
+  };
+  const A = read(spec.f1);
+  const B = read(spec.f2);
+  const dec = Math.log10(spec.f2 / spec.f1);
+  const slope = (B.att - A.att) / dec;
+  const tolS = (A.tol + B.tol) / dec;
+  const band = { lo: slope - tolS, hi: slope + tolS };
+  const tol = `atenuación a ${formatFreq(spec.f1)} con ±${comma(A.tol, 2)} dB y a ${formatFreq(spec.f2)} con ±${comma(B.tol, 2)} dB (Vpp de cada canal con ±2 niveles del conversor), repartidos en ${comma(dec, 2)} década${Math.abs(dec - 1) < 1e-9 ? "" : "s"} → ±${comma(tolS, 2)} dB/década`;
+  const rel = tolS / slope;
+  const mistakes: Mistake[] = [];
+  const add = (x: number, why: string) => {
+    const m = mk(x, rel, why);
+    if (m && !inBands(Math.abs(x), [band])) mistakes.push(m);
+  };
+  add(20, "Ese es el valor del libro: la asíntota de −20 dB/década, a la que la curva se acerca muy por encima de fc. Entre estas dos frecuencias todavía no llegó: medí las dos atenuaciones y hacé la cuenta.");
+  add(slope * Math.log10(2), "Eso es por octava (cada vez que la frecuencia se duplica). La consigna pide por década (cada vez que se multiplica por 10).");
+  add(slope / 2, "Usaste 10·log₁₀: ese es el de las potencias. Para tensiones es 20·log₁₀.");
+  add(slope / Math.LN10, "Contaste las décadas con el logaritmo natural: las décadas entre dos frecuencias son log₁₀(f2 / f1).");
+  if (Math.abs(dec - 1) > 0.05) add(B.att - A.att, `Esa es la diferencia entre las dos atenuaciones: falta dividirla por las décadas que hay entre las frecuencias, log₁₀(f2 / f1) = ${comma(dec, 2)}.`);
+  return { value: slope, lo: slope, hi: slope, bands: [band], tol, mistakes };
+}
+
 interface TauModel {
   tau: number;
   /** Tensión en CH2 al empezar la subida y al terminarla (régimen periódico). */
@@ -1192,6 +1245,9 @@ export function referenceFor(ex: Exercise, task: Task, live: Bench): Reference {
     case "atten":
       ref = attenReference(tw, ex, s);
       break;
+    case "slope":
+      ref = slopeReference(tw, ex, s);
+      break;
     case "ripple":
       ref = rippleReference(tw, ex, s);
       break;
@@ -1228,7 +1284,7 @@ export function benchNotes(live: Bench): string[] {
 }
 
 /** ¿El signo de la respuesta importa? En V e I depende de cómo se apoyen las puntas; fase y dB se piden como atraso y atenuación. */
-const signless = (t: Task) => t.spec.kind === "dmm" || t.spec.kind === "calc" || t.spec.kind === "phase" || t.spec.kind === "atten" || t.spec.kind === "avg";
+const signless = (t: Task) => t.spec.kind === "dmm" || t.spec.kind === "calc" || t.spec.kind === "phase" || t.spec.kind === "atten" || t.spec.kind === "slope" || t.spec.kind === "avg";
 
 const inBands = (x: number, bands: Band[]) => bands.some((b) => x >= b.lo && x <= b.hi);
 

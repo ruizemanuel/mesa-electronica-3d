@@ -2,6 +2,8 @@ export type Wave = "sine" | "square" | "triangle";
 export const WAVES: Wave[] = ["sine", "square", "triangle"];
 export const WAVE_LABEL: Record<Wave, string> = { sine: "Senoidal", square: "Cuadrada", triangle: "Triangular" };
 export type GenParam = "freq" | "vpp" | "offset";
+/** Frecuencia máxima del generador (las consignas no pueden pedir más). */
+export const GEN_F_MAX = 20e3;
 
 /**
  * Generador de funciones de 0,1 Hz a 20 kHz con salida de 50 Ω (como los reales). La amplitud y el
@@ -14,7 +16,7 @@ export class FunctionGenerator {
   readonly rout = 50;
   readonly vLimit = 10;
   readonly fMin = 0.1;
-  readonly fMax = 20e3;
+  readonly fMax = GEN_F_MAX;
   wave: Wave = "sine";
   freq = 1000;
   vpp = 2;

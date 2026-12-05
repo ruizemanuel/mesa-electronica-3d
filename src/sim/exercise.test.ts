@@ -16,6 +16,7 @@ import {
   summaryText,
   type DmmMeas,
   type Exercise,
+  type Reference,
   type Task,
 } from "./exercise";
 import { ADC_PER_DIV, VDIVS, nextUp } from "./scope";
@@ -71,6 +72,21 @@ function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
   return Math.abs(v);
 }
 
+/**
+ * Como el alumno con el osciloscopio: el generador a f, base de tiempo para 2,5 períodos, espera a ver la
+ * señal nueva (la estadística del AUTOSET mira los últimos 0,2 s), AUTOSET y lee las mediciones.
+ */
+function scopeRatio(b: Bench, f: number): { r: number; phase: number | null } {
+  const s = b.scope;
+  b.gen.setFreq(f);
+  s.setTdiv(nextUp([1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3], 2.5 / f / 10));
+  run(b, 0.25);
+  s.autoset();
+  run(b, 0.12);
+  const [m1, m2] = s.measures;
+  return { r: m2!.vpp / m1!.vpp, phase: s.phase };
+}
+
 const DC_CIRCUITS = ["ohm", "serie", "paralelo", "mixto", "carga", "led", "diodo", "curva"];
 
 describe("Ejercicios: generación", () => {
@@ -106,6 +122,35 @@ describe("Ejercicios: generación", () => {
         }
       }
     }
+  });
+});
+
+describe("Ejercicios: pasabajos y generador", () => {
+  it("el pasabajos nunca pide una frecuencia que el generador no puede dar", () => {
+    const g = new Bench().gen;
+    for (let seed = 0; seed < 400; seed++) {
+      const ex = generateExercise("pasabajos", seed);
+      for (const t of ex.tasks) {
+        const s = t.spec as { freq?: number; f1?: number; f2?: number };
+        for (const f of [s.freq, s.f1, s.f2]) {
+          if (f === undefined) continue;
+          expect(f, `pasabajos/${seed}: ${t.prompt}`).toBeLessThanOrEqual(g.fMax);
+          expect(f, `pasabajos/${seed}: ${t.prompt}`).toBeGreaterThanOrEqual(g.fMin);
+        }
+      }
+    }
+  });
+
+  it("agregar la pendiente no cambia las consignas de los links del pasabajos ya compartidos", () => {
+    const freqs = (seed: number) => generateExercise("pasabajos", seed).tasks.slice(1, 3).map((t) => (t.spec as { freq: number }).freq);
+    expect(freqs(11)).toEqual([4600, 6200]);
+    expect(freqs(52)).toEqual([1500, 3500]);
+    // los que pedían más de 20 kHz quedan en el máximo del generador
+    expect(freqs(20)).toEqual([6800, 20000]);
+    expect(freqs(69)).toEqual([5100, 20000]);
+    const ex = generateExercise("pasabajos", 11);
+    expect([ex.setup.resistors.R1, ex.setup.caps.C1]).toEqual([470, 220e-9]);
+    expect(ex.tasks.map((t) => t.spec.kind)).toEqual(["fc", "phase", "atten", "slope"]);
   });
 });
 
@@ -189,6 +234,30 @@ describe("Ejercicios: referencias contra soluciones a mano", () => {
     const att = referenceFor(ex, ex.tasks[2], b);
     const f2 = (ex.tasks[2].spec as { freq: number }).freq;
     expect(att.value).toBeCloseTo(10 * Math.log10(1 + (f2 / ref.value) ** 2), 2);
+  });
+
+  it("pasabajos: la pendiente entre f1 y f2 es la del RC real (no la asíntota) y su tolerancia suma las de las dos atenuaciones", () => {
+    for (const seed of [11, 52, 20]) {
+      const { ex, b } = setup("pasabajos", seed);
+      const t = ex.tasks.find((x) => x.spec.kind === "slope");
+      expect(t, `pasabajos/${seed}`).toBeDefined();
+      const s = t!.spec as { f1: number; f2: number; input: string; output: string };
+      const R = b.parts.get("R1")!.r25;
+      const C = b.caps.get("C1")!.farads;
+      const fc = 1 / (2 * Math.PI * R * C);
+      const att = (f: number) => 10 * Math.log10(1 + (f / fc) ** 2);
+      const dec = Math.log10(s.f2 / s.f1);
+      const ref = referenceFor(ex, t!, b);
+      expect(ref.value, `pasabajos/${seed}`).toBeCloseTo((att(s.f2) - att(s.f1)) / dec, 1);
+      const half = (x: Reference) => (x.bands[0].hi - x.bands[0].lo) / 2;
+      const attTask = (freq: number): Task => ({ prompt: "", unit: "dB", how: "", spec: { kind: "atten", input: s.input, output: s.output, freq } });
+      const expected = (half(referenceFor(ex, attTask(s.f1), b)) + half(referenceFor(ex, attTask(s.f2), b))) / dec;
+      expect(half(ref) / expected).toBeCloseTo(1, 3);
+      // el −20 dB/década del libro es la asíntota: entre f1 y f2 la curva todavía no llegó
+      const v20 = judge(t!, ref, 20);
+      if (!v20.ok) expect(v20.message).toMatch(/asíntota/);
+      expect(judge(t!, ref, ref.value * Math.log10(2)).message).toMatch(/octava/);
+    }
   });
 });
 
@@ -295,6 +364,20 @@ describe("Ejercicios: lo que miden los instrumentos de la app se acepta", () => 
       const refAt = referenceFor(ex, tAt, b);
       const db = -20 * Math.log10(ratioAt((tAt.spec as { freq: number }).freq).r);
       expect(judge(tAt, refAt, db).ok, `atenuación ${db} vs ${refAt.value}`).toBe(true);
+    }
+  }, 30000);
+
+  it("osciloscopio: la pendiente con las atenuaciones medidas a f1 y f2", () => {
+    for (const seed of [11, 52, 20]) {
+      const { ex, b } = setup("pasabajos", seed);
+      b.gen.setOutput(true);
+      const t = ex.tasks.find((x) => x.spec.kind === "slope")!;
+      const s = t.spec as { f1: number; f2: number };
+      const ref = referenceFor(ex, t, b);
+      const db = (f: number) => -20 * Math.log10(scopeRatio(b, f).r);
+      const slope = (db(s.f2) - db(s.f1)) / Math.log10(s.f2 / s.f1);
+      const v = judge(t, ref, slope);
+      expect(v.ok, `pasabajos/${seed}: ${slope} vs ${ref.value} (${v.message})`).toBe(true);
     }
   }, 30000);
 

@@ -16,6 +16,7 @@ const REPO = "https://github.com/ruizemanuel/mesa-electronica-3d";
 import { VIEWS } from "../scene/world";
 import { IS_TOUCH } from "../input";
 import { DIODE_LABEL, IV_MAX_SERIES, ivChartSvg, ivLegend, ivSeries, type IvPoint } from "./ivcurve";
+import { BodeCard } from "./bodecard";
 
 export interface PanelActions {
   loadCircuit(id: string): void;
@@ -120,6 +121,8 @@ export class Panel {
   /** Ejercicio en curso (valores tapados) o null en la práctica guiada. */
   private session: ExerciseSession | null = null;
   private exerciseUrl = "";
+  /** Tarjeta del diagrama de Bode (sus puntos sobreviven a los re-render). */
+  private readonly bode: BodeCard;
 
   constructor(
     private readonly bench: Bench,
@@ -127,6 +130,7 @@ export class Panel {
     scopeCanvas: HTMLCanvasElement | null = null,
   ) {
     this.scopeCanvas = scopeCanvas;
+    this.bode = new BodeCard(bench);
     this.root = document.getElementById("panel")!;
     this.render();
   }
@@ -135,6 +139,7 @@ export class Panel {
   setExercise(session: ExerciseSession | null, url = ""): void {
     this.session = session;
     this.exerciseUrl = url;
+    this.bode.reset(); // los puntos de otro circuito armado no sirven
     if (session) {
       this.showTheory = false;
       this.showTruth = false;
@@ -254,6 +259,7 @@ ${this.scopeHtml()}
         </div>`
             : ""
         }
+        ${c.analysis === "lowpass" ? this.bode.html() : ""}
       </section>
 
       ${
@@ -318,6 +324,7 @@ ${this.scopeHtml()}
         this.showTheory = st.checked;
         this.updateTheory();
         this.renderIv();
+        this.bode.setTheory(st.checked);
       });
       sr.addEventListener("change", () => {
         this.showTruth = sr.checked;
@@ -345,6 +352,7 @@ ${this.scopeHtml()}
     this.renderCaps();
     this.renderNotes();
     this.renderIv();
+    this.bode.mount(this.root.querySelector<HTMLElement>("#bode"), this.showTheory);
     if (this.session) {
       const view = new ExerciseView(b, this.session, c.name, this.exerciseUrl, { newExercise: () => this.act.newExercise(), share: (t) => this.act.share(t) });
       view.mount($("exercise"));

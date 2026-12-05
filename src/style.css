@@ -459,6 +459,27 @@ td.mono {
 .iv-pick select {
   width: 100%;
 }
+.calc.bode {
+  margin-top: 16px;
+}
+.bd-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.bd-field input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+.bd-field .u {
+  flex: none;
+  width: 1.3em;
+}
+.bd-btns {
+  margin: 4px 0 6px;
+}
 .iv-chart {
   margin-top: 8px;
   background: #0c0d0f;

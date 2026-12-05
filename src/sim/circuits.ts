@@ -408,6 +408,7 @@ export const CIRCUITS: CircuitDef[] = [
       "Subí la frecuencia hasta ≈ 1,5 kHz (perilla del generador o el panel) y usá AUTOSET. Buscá la frecuencia en la que Vpp de CH2 es el 70,7 % de la de CH1: es la frecuencia de corte.",
       "Mirá el desfasaje que mide el osciloscopio (Fase): en fc es de −45°. También lo podés medir con cursores: Δt entre los cruces por cero × f × 360°.",
       "Seguí subiendo: a 10 × fc la salida es ≈ 1/10 de la entrada (−20 dB por década) y atrasa casi 90°.",
+      "Armá el diagrama de Bode en el cuaderno: a cada frecuencia (de 100 Hz a 20 kHz, dos o tres por década) apretá AUTOSET, «Tomar del osciloscopio» y «Agregar punto». La columna Pendiente dice cuántos dB por década cae cada tramo: se acerca a −20 recién bien arriba de fc. Con «Ver valores teóricos» aparece la curva del filtro con los valores nominales.",
       "Comparando CH2 con CH1, los 50 Ω de salida del generador no cuentan: CH1 mide la entrada real del filtro, después de esa caída. Si en cambio comparás con la amplitud que programa el generador, la fc da menor, porque sus 50 Ω quedan en serie con R1: 1/(2π·1050 Ω·100 nF) ≈ 1,52 kHz.",
       "Probá con una cuadrada de 200 Hz y después de 5 kHz: el filtro redondea los flancos (se come los armónicos altos) y a 5 kHz queda casi un triángulo.",
     ],
