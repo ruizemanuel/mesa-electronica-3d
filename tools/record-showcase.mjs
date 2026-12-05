@@ -5,6 +5,7 @@
  *   node tools/record-showcase.mjs            # -> media/showcase.mp4 (1920x1080, H.264)
  *   node tools/record-showcase.mjs --guion led   # -> media/led.mp4: clip corto del LED que se quema
  *   node tools/record-showcase.mjs --guion osciloscopio   # -> media/osciloscopio.mp4: filtro RC con barrido de frecuencia
+ *   node tools/record-showcase.mjs --guion transistores   # -> media/transistores.mp4: emisor común, ganancia y recorte
  *   node tools/record-showcase.mjs --preview  # cuadros sueltos en media/preview/ para revisar encuadres
  *   node tools/record-showcase.mjs --url github.com/usuario/repo   # texto de la placa final
  *
@@ -424,7 +425,74 @@ async function guionOsciloscopio() {
   await hold(0.5);
 }
 
-const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio };
+/**
+ * Clip corto (~21 s): emisor común con un BC547B. Se enciende el generador, el osciloscopio muestra la
+ * salida amplificada e invertida, se sube la amplitud con la perilla hasta que se recorta (saturación
+ * abajo, corte arriba) y AUTOSET acomoda las escalas.
+ */
+async function guionTransistores() {
+  await loadCircuit("emisor");
+  // el protoboard desde la izquierda y arriba: el TO-92, los resistores y el capacitor de entrada, sin
+  // que las puntas del osciloscopio (a la derecha) los tapen
+  const [bbFar, bbNear] = await ev(() => {
+    const t = window.bb.holeWorld("17g");
+    return [
+      { pos: [t.x - 0.06, t.y + 0.1, t.z + 0.13], target: [t.x + 0.004, t.y, t.z - 0.004] },
+      { pos: [t.x - 0.036, t.y + 0.052, t.z + 0.062], target: [t.x + 0.004, t.y + 0.003, t.z - 0.002] },
+    ];
+  });
+  const gen = await ev(() => window.__capture.facing("fgen:body", 0.36, 0.06, 0.0));
+  const scope = await ev(() => window.__capture.facing("scope:screen", 0.235, 0.02, 0.0));
+  const scopeWide = await ev(() => window.__capture.facing("scope:body", 0.43, 0.05, 0.0));
+  // alta y atrás: entran la pantalla del osciloscopio y la perilla del generador (el panel ocupa la derecha)
+  const both = { pos: [0.215, 1.03, 0.6], target: [0.2, 0.735, -0.1] };
+  const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
+  const corner = [VIEW.width * 0.06, VIEW.height * 0.9];
+  await ev(() => (window.__capture.bench.psu.output = true)); // la fuente de 12 V polariza el transistor
+  mouse = [VIEW.width * 0.3, VIEW.height * 0.82];
+  await warmup(bbFar);
+
+  mark("circuito");
+  await caption("Nuevo: transistores", "Emisor común con un BC547B: la señal entra por la base y sale por el colector");
+  await camTo(bbNear, 2.6, { curve: easeOut });
+  await hold(0.5);
+
+  mark("generador");
+  await caption("Senoidal de 0,5 Vpp y 1 kHz en la base", "La fuente de 12 V lo polariza en la región activa");
+  await camTo(gen, 1.3, { mouseTo: "fgen:btn:OUTPUT" });
+  await clickOn("fgen:btn:OUTPUT", 0.4, 0.5);
+  if (!(await ev(() => window.__capture.bench.gen.output))) throw new Error("El clic no encendió el generador");
+
+  mark("ganancia");
+  await camTo(scope, 1.4, { mouseTo: corner });
+  await caption("Sale ≈ 4,5 veces más grande, e invertida", "CH1 (amarillo): la base · CH2 (celeste): el colector");
+  await hold(2.6);
+
+  mark("recorte");
+  await caption("Con más señal, se recorta", "Abajo el transistor se satura y arriba se corta");
+  await camTo(both, 1.3, { mouseTo: "fgen:btn:AMPL" });
+  await clickOn("fgen:btn:AMPL", 0.3, 0.3);
+  await wheel("fgen:knob", 3, { shift: true, every: 14 }); // de a 1 V: 0,5 → 3,5 Vpp
+  await hold(0.4);
+  const vpp = await ev(() => window.__capture.bench.gen.vpp);
+  if (vpp < 3.4) throw new Error(`La perilla no llegó a subir la amplitud (quedó en ${vpp} Vpp): ¿la tapa algo desde esta toma?`);
+
+  mark("autoset");
+  await caption("AUTOSET", "La salida recortada y asimétrica: el reposo no queda al medio");
+  await camTo(scopeWide, 1.2, { mouseTo: "scope:btn:AUTO" });
+  await clickOn("scope:btn:AUTO", 0.3, 0.5);
+  if ((await ev(() => window.__capture.bench.scope.ch[1].vdiv)) < 2) throw new Error("El clic no llegó al botón AUTOSET");
+  await camTo(scope, 1.2, { mouseTo: corner });
+  await hold(1.8);
+
+  mark("final");
+  await caption(null);
+  await card("Mesa de electrónica 3D", `Transistores, zener y potenciómetro · ejercicios de β, ganancia y Vz<br><code>${LINK || "mesa-electronica-3d.vercel.app"}</code>`, "Nuevo");
+  await camTo(end, 2.4, { curve: (t) => t });
+  await hold(0.5);
+}
+
+const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores };
 if (!GUIONES[GUION]) throw new Error(`Guion desconocido: ${GUION} (hay: ${Object.keys(GUIONES).join(", ")})`);
 await GUIONES[GUION]();
 
