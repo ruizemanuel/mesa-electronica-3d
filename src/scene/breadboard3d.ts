@@ -372,7 +372,7 @@ export class Breadboard3D {
     for (const p of circuit.parts) {
       if (p.kind === "resistor") this.addResistor(p, parts.get(p.id)!);
       else if (p.kind === "diode") this.addDiode(p, diodes.get(p.id)!);
-      else this.addCap(p, caps.get(p.id)!);
+      else if (p.kind === "capacitor") this.addCap(p, caps.get(p.id)!);
     }
     for (const j of circuit.jumpers) this.addJumper(j);
     this.ledLight.intensity = 0;

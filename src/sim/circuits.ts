@@ -1,3 +1,4 @@
+import type { BjtType } from "./bjt";
 import type { DiodeType } from "./diode";
 import type { Wave } from "./fgen";
 import type { ResistorSpec } from "./resistor";
@@ -47,6 +48,10 @@ export const LEGS = {
   diode: ["a", "k"],
   /** Pata + (o una de las dos, si no es polarizado) y pata −. */
   capacitor: ["a", "b"],
+  /** Colector, base y emisor (el orden en el TO-92 depende del modelo: ver BJT_MODELS). */
+  bjt: ["c", "b", "e"],
+  /** Extremos de la pista (a, b) y cursor (w). */
+  pot: ["a", "w", "b"],
 } as const;
 export type PartKind = keyof typeof LEGS;
 export type Legs<K extends PartKind> = Record<(typeof LEGS)[K][number], string>;
@@ -69,7 +74,21 @@ export interface CapacitorDef {
   legs: Legs<"capacitor">;
   nominal: number;
 }
-export type PartDef = ResistorDef | DiodeDef | CapacitorDef;
+export interface BjtDef {
+  kind: "bjt";
+  id: string;
+  legs: Legs<"bjt">;
+  type: BjtType;
+}
+export interface PotDef {
+  kind: "pot";
+  id: string;
+  legs: Legs<"pot">;
+  nominal: number;
+  /** Posición inicial del cursor (0 = junto a la pata a; por defecto, al medio). */
+  pos?: number;
+}
+export type PartDef = ResistorDef | DiodeDef | CapacitorDef | BjtDef | PotDef;
 export type PartOf<K extends PartKind> = Extract<PartDef, { kind: K }>;
 
 /**
@@ -78,7 +97,7 @@ export type PartOf<K extends PartKind> = Extract<PartDef, { kind: K }>;
  * meter un tipo nuevo en el medio, cambia los valores reales de los links de ejercicio ya compartidos.
  * Los tipos nuevos van al final.
  */
-export const SAMPLE_ORDER: readonly PartKind[] = ["resistor", "diode", "capacitor"];
+export const SAMPLE_ORDER: readonly PartKind[] = ["resistor", "diode", "capacitor", "bjt", "pot"];
 
 /** Las piezas de un tipo, en el orden de la lista. */
 export function partsOf<K extends PartKind>(def: Pick<CircuitDef, "parts">, kind: K): PartOf<K>[] {

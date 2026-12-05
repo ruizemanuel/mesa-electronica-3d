@@ -1,9 +1,11 @@
+import { BjtPart, type BjtType } from "./bjt";
 import { CapacitorPart, REVERSE_LEAK } from "./capacitor";
 import { CIRCUITS, SAMPLE_ORDER, netOfHole, partsOf, type CapacitorDef, type CircuitDef, type DiodeDef, type PartDef } from "./circuits";
-import { DiodePart, diodeParams, type DiodeType } from "./diode";
+import { DiodePart, diodeParams, zenerParams, type DiodeType } from "./diode";
 import { Multimeter, NODE, type DmmWindow } from "./dmm";
 import { FunctionGenerator } from "./fgen";
 import { Netlist, solve, type Solution } from "./mna";
+import { PotPart, potAW } from "./pot";
 import { BenchSupply, type PsuMode } from "./psu";
 import { ResistorPart, type ResistorSpec } from "./resistor";
 import { Rng, hashSeed } from "./rng";
@@ -50,8 +52,23 @@ export type BenchEvent =
   | { kind: "burn"; id: string }
   | { kind: "smoke"; id: string }
   | { kind: "diodeBurn"; id: string; peak: number; led: boolean }
+  | { kind: "bjtBurn"; id: string; peak: number }
   | { kind: "capBurst"; id: string }
   | { kind: "cc"; on: boolean };
+
+/** Lecturas de diodos comunes a la continua y al transitorio. */
+interface DiodeReader {
+  iD(id: string): number;
+  pD(id: string): number;
+}
+/** Corriente de ánodo a cátodo de un diodo; en un zener, menos la de ruptura (que va al revés). */
+function diodeI(s: DiodeReader, d: DiodePart): number {
+  return d.model.zener ? s.iD(d.id) - s.iD(d.bvId) : s.iD(d.id);
+}
+/** Potencia del diodo, con la de la ruptura si es zener. */
+function diodeP(s: DiodeReader, d: DiodePart): number {
+  return d.model.zener ? s.pD(d.id) + s.pD(d.bvId) : s.pD(d.id);
+}
 
 /** Fila de los cálculos teóricos de un circuito con capacitores. */
 export interface AnalysisRow {
@@ -99,6 +116,8 @@ export class Bench {
   readonly parts = new Map<string, ResistorPart>();
   readonly diodes = new Map<string, DiodePart>();
   readonly caps = new Map<string, CapacitorPart>();
+  readonly bjts = new Map<string, BjtPart>();
+  readonly pots = new Map<string, PotPart>();
   readonly jumperPresent = new Map<string, boolean>();
   readonly probes: Record<ProbeId, ProbeTarget> = { red: null, black: null, ch1: null, ch2: null, sgnd: null };
   time = 0;
@@ -154,6 +173,8 @@ export class Bench {
     this.parts.clear();
     this.diodes.clear();
     this.caps.clear();
+    this.bjts.clear();
+    this.pots.clear();
     // las muestras se sortean por tipo, no en el orden de la lista (ver SAMPLE_ORDER)
     for (const kind of SAMPLE_ORDER) for (const p of partsOf(def, kind)) this.samplePart(p);
     this.capState.clear();
@@ -208,6 +229,15 @@ export class Bench {
       case "capacitor":
         this.caps.set(p.id, new CapacitorPart(p.id, p.nominal, this.rngParts));
         break;
+      case "bjt":
+        this.bjts.set(p.id, new BjtPart(p.id, p.type, this.rngParts));
+        break;
+      case "pot": {
+        const pot = new PotPart(p.id, p.nominal, this.rngParts);
+        pot.pos = p.pos ?? 0.5;
+        this.pots.set(p.id, pot);
+        break;
+      }
     }
   }
 
@@ -235,6 +265,19 @@ export class Bench {
       const q = b.diodes.get(id)!;
       q.type = d.type;
       q.vfOffset = d.vfOffset;
+      q.vzOffset = d.vzOffset;
+    }
+    for (const [id, t] of this.bjts) {
+      const q = b.bjts.get(id)!;
+      q.type = t.type;
+      q.betaScale = t.betaScale;
+      q.vbeOffset = t.vbeOffset;
+    }
+    for (const [id, p] of this.pots) {
+      const q = b.pots.get(id)!;
+      q.nominal = p.nominal;
+      q.r25 = p.r25;
+      q.pos = p.pos;
     }
     for (const [id, c] of this.caps) {
       const q = b.caps.get(id)!;
@@ -281,6 +324,17 @@ export class Bench {
     const s = this.capState.get(id);
     if (s) this.capState.set(id, { v: -s.v, i: 0 });
     this.guess.delete(`${id}:rev`);
+  }
+  /** Coloca un transistor nuevo (otra muestra del lote), opcionalmente de otro tipo. */
+  setBjt(id: string, type?: BjtType): void {
+    this.bjts.get(id)?.renew(type);
+    this.guess.delete(`${id}:be`);
+    this.guess.delete(`${id}:bc`);
+  }
+  /** Mueve el cursor del potenciómetro (0 = junto a la pata a, 1 = junto a la pata b). */
+  setPot(id: string, pos: number): void {
+    const p = this.pots.get(id);
+    if (p) p.pos = Math.min(1, Math.max(0, pos));
   }
   /** Descarga el capacitor (un corto con la punta de un destornillador, como en el taller). */
   dischargeCapacitor(id: string): void {
@@ -356,7 +410,12 @@ export class Bench {
       const part = this.diodes.get(d.id)!;
       if (!ideal && part.state === "quemado") continue; // abierto
       const h = this.diodeHoles(d);
-      net.d(d.id, netOfHole(h.a), netOfHole(h.k), ideal ? diodeParams(part.model) : part.params());
+      const a = netOfHole(h.a);
+      const k = netOfHole(h.k);
+      net.d(d.id, a, k, ideal ? diodeParams(part.model) : part.params());
+      // zener: la ruptura es otra exponencial sobre la misma juntura, de cátodo a ánodo
+      const z = part.model.zener;
+      if (z) net.d(part.bvId, k, a, ideal ? zenerParams(z) : part.breakdownParams()!);
     }
     for (const c of parts) {
       if (c.kind !== "capacitor") continue;
@@ -370,6 +429,20 @@ export class Bench {
         net.c(c.id, `${c.id}#i`, n, part.farads);
         net.d(`${c.id}:rev`, n, p, REVERSE_LEAK);
       } else net.c(c.id, p, n, ideal ? part.nominal : part.farads);
+    }
+    for (const q of parts) {
+      if (q.kind !== "bjt") continue;
+      const part = this.bjts.get(q.id)!;
+      if (!ideal && part.state === "quemado") continue; // abierto
+      net.q(q.id, netOfHole(q.legs.c), netOfHole(q.legs.b), netOfHole(q.legs.e), ideal ? part.model.spice : part.params());
+    }
+    for (const p of parts) {
+      if (p.kind !== "pot") continue;
+      const part = this.pots.get(p.id)!;
+      const r = ideal ? part.nominal : part.r25;
+      const aw = potAW(r, part.pos);
+      net.r(`${p.id}:aw`, netOfHole(p.legs.a), netOfHole(p.legs.w), aw);
+      net.r(`${p.id}:wb`, netOfHole(p.legs.w), netOfHole(p.legs.b), r - aw);
     }
     if (ideal) {
       if (psuMode !== "OFF") net.v("psu:V", "psu+", "psu-", this.psu.vset);
@@ -438,7 +511,8 @@ export class Bench {
       this.power.set(r.id, sol.pR(r.id));
       this.stepResistor(r.id, sol.pR(r.id), dt);
     }
-    for (const part of this.diodes.values()) this.stepDiode(part, sol.iD(part.id), sol.pD(part.id), dt);
+    for (const part of this.diodes.values()) this.stepDiode(part, diodeI(sol, part), diodeP(sol, part), dt);
+    for (const part of this.bjts.values()) this.stepBjt(part, sol.icQ(part.id), sol.ibQ(part.id), sol.pQ(part.id), dt);
     if (this.dmm.fuseMa.step(sol.iR("dmm:shMa"), dt)) this.emit({ kind: "fuse", which: "mA" });
     if (this.dmm.fuseA.step(sol.iR("dmm:shA"), dt)) this.emit({ kind: "fuse", which: "A" });
 
@@ -470,6 +544,11 @@ export class Bench {
     const before = part.state;
     part.step(i, p, dt);
     if (part.state === "quemado" && before !== "quemado") this.emit({ kind: "diodeBurn", id: part.id, peak: part.peak, led: part.model.led });
+  }
+  private stepBjt(part: BjtPart, ic: number, ib: number, p: number, dt: number): void {
+    const before = part.state;
+    part.step(ic, ib, p, dt);
+    if (part.state === "quemado" && before !== "quemado") this.emit({ kind: "bjtBurn", id: part.id, peak: part.peak });
   }
 
   // ------------------------------------------------------------------ análisis transitorio
@@ -545,11 +624,15 @@ export class Bench {
       iout: 0,
     };
     const resIds = [...this.parts.keys()];
-    const diodeIds = [...this.diodes.keys()];
+    const diodes = [...this.diodes.values()];
     const capIds = [...this.caps.keys()];
+    const bjts = [...this.bjts.values()];
     const rE = new Float64Array(resIds.length);
-    const dI = new Float64Array(diodeIds.length);
-    const dP = new Float64Array(diodeIds.length);
+    const dI = new Float64Array(diodes.length);
+    const dP = new Float64Array(diodes.length);
+    const qC = new Float64Array(bjts.length);
+    const qB = new Float64Array(bjts.length);
+    const qP = new Float64Array(bjts.length);
     const cP = new Float64Array(capIds.length);
     // índices de lectura, que dependen del sistema (CV y CC numeran distinto los nodos)
     const ch1 = this.netOf(this.probes.ch1, "probe:ch1");
@@ -621,9 +704,15 @@ export class Bench {
         const dv = xv(r.a) - xv(r.b);
         rE[i] += ((dv * dv) / r.ohms) * h;
       }
-      for (let i = 0; i < diodeIds.length; i++) {
-        dI[i] += sys.iD(diodeIds[i]) * h;
-        dP[i] += sys.pD(diodeIds[i]) * h;
+      for (let i = 0; i < diodes.length; i++) {
+        dI[i] += diodeI(sys, diodes[i]) * h;
+        dP[i] += diodeP(sys, diodes[i]) * h;
+      }
+      for (let i = 0; i < bjts.length; i++) {
+        const id = bjts[i].id;
+        qC[i] += sys.icQ(id) * h;
+        qB[i] += sys.ibQ(id) * h;
+        qP[i] += sys.pQ(id) * h;
       }
       for (let i = 0; i < capIds.length; i++) {
         const id = capIds[i];
@@ -641,7 +730,8 @@ export class Bench {
         this.power.set(id, rE[i] / T);
         this.stepResistor(id, rE[i] / T, T);
       });
-      diodeIds.forEach((id, i) => this.stepDiode(this.diodes.get(id)!, dI[i] / T, dP[i] / T, T));
+      diodes.forEach((d, i) => this.stepDiode(d, dI[i] / T, dP[i] / T, T));
+      bjts.forEach((q, i) => this.stepBjt(q, qC[i] / T, qB[i] / T, qP[i] / T, T));
       capIds.forEach((id, i) => {
         const part = this.caps.get(id)!;
         part.volts = sys.vC(id);
@@ -708,7 +798,8 @@ export class Bench {
   private diodeReadingsFrom(sol: Solution): DiodeReading[] {
     return partsOf(this.circuit, "diode").map((d) => {
       const h = this.diodeHoles(d);
-      return { id: d.id, v: sol.vab(netOfHole(h.a), netOfHole(h.k)), i: sol.iD(d.id), p: sol.pD(d.id) };
+      const part = this.diodes.get(d.id)!;
+      return { id: d.id, v: sol.vab(netOfHole(h.a), netOfHole(h.k)), i: diodeI(sol, part), p: diodeP(sol, part) };
     });
   }
 

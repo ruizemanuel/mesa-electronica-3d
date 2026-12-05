@@ -31,6 +31,7 @@ export const DIODE_LABEL: Record<DiodeType, string> = {
   "led-verde": "LED verde",
   "led-azul": "LED azul",
   "led-blanco": "LED blanco",
+  "BZX79-C5V1": "Zener 5,1 V",
 };
 
 /** Marcas de escala "lindas" (1, 2, 2,5, 5 × 10ⁿ) que cubren [min, max]. */
