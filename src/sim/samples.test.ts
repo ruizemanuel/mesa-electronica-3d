@@ -30,11 +30,32 @@ describe("Muestras de componentes fijadas", () => {
       ["rc", 77, "R1:32407.4640176 C1:4.60258668644e-8"],
       ["pasabajos", 11, "R1:483.543965187 C1:2.16382303497e-7"],
     ];
-    expect(links.map(([c]) => c).sort()).toEqual(CIRCUITS.map((c) => c.id).sort());
+    expect(links.map(([c]) => c).sort()).toEqual(CIRCUITS.slice(0, 11).map((c) => c.id).sort());
     for (const [circuit, seed, values] of links) {
       const b = new Bench();
       applyExercise(b, generateExercise(circuit, seed));
       expect(snap(b), `${circuit}-${seed}`).toBe(values);
+    }
+  });
+
+  it("los links de ejercicio de los circuitos de 0.5.0 (transistores y zener) también quedan fijados", () => {
+    const semis = (b: Bench) =>
+      [
+        snap(b),
+        ...[...b.diodes.values()].filter((d) => d.model.zener).map((d) => `${d.id}:vz:${d.vzOffset.toPrecision(12)}`),
+        ...[...b.bjts.values()].map((q) => `${q.id}:${q.type}:${q.betaScale.toPrecision(12)}:${q.vbeOffset.toPrecision(12)}`),
+        ...[...b.pots.values()].map((p) => `${p.id}:${p.r25.toPrecision(12)}:${p.pos}`),
+      ].join(" ");
+    const links: [string, number, string][] = [
+      ["llave", 5, "RC:219.909648406 RB:8405.58157416 LED1:led-rojo:-0.0134816218581 Q1:BC547B:1.05402320919:0.00673810876451"],
+      ["emisor", 12, "RC:5499.54204254 R1:48253.5199263 R2:12287.2224897 RE:1540.69174121 C1:4.60611635769e-7 Q1:BC547B:1.14330860713:0.00323226241734"],
+      ["salida", 8, "RC:99.6179466560 RB:154212.478070 Q1:BC547B:0.681020105283:-0.00400850250594 P2:4935.20749860:0.04 P1:974727.114483:0.3"],
+      ["zener", 33, "R1:471.617492634 RL:2199.35076449 DZ1:BZX79-C5V1:-0.0124545353438 DZ1:vz:0.165485413588"],
+    ];
+    for (const [circuit, seed, values] of links) {
+      const b = new Bench();
+      applyExercise(b, generateExercise(circuit, seed));
+      expect(semis(b), `${circuit}-${seed}`).toBe(values);
     }
   });
 

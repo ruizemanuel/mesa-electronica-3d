@@ -150,6 +150,31 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(s.trig.src).toBe(0);
   });
 
+  it("AUTOSET respeta el acoplamiento AC y nunca deja la señal fuera de la pantalla", () => {
+    // una señal chica montada en 5 V de continua, como el colector de un amplificador
+    const s = new Oscilloscope();
+    s.setTdiv(0.5e-3);
+    s.ch[1].coupling = "AC";
+    feed(s, 1000, 0.2, 5, 0.25, 5e-6);
+    s.autoset();
+    expect(s.ch[1].coupling).toBe("AC");
+    expect(s.ch[1].vdiv).toBe(0.1); // 0,4 Vpp en ≈ 4 div
+    expect(Math.abs(s.ch[1].pos)).toBeLessThan(0.05);
+    feed(s, 1000, 0.2, 5, 0.1, 5e-6, 0.25);
+    expect(s.measures[1]!.clipped).toBe(false);
+    expect(Math.abs(s.measures[1]!.vpp - 0.4)).toBeLessThan(0.012); // ±3 niveles del conversor a 0,1 V/div
+    // en DC la posición llega a ±4 div: la escala más fina en la que la señal entra entera
+    const d = new Oscilloscope();
+    d.setTdiv(0.5e-3);
+    feed(d, 1000, 0.2, 5, 0.25, 5e-6);
+    d.autoset();
+    expect(d.ch[0].coupling).toBe("DC");
+    expect(d.ch[0].vdiv).toBe(1);
+    feed(d, 1000, 0.2, 5, 0.1, 5e-6, 0.25);
+    expect(d.measures[0]!.clipped).toBe(false);
+    expect(Math.abs(d.measures[0]!.vpp - 0.4)).toBeLessThan(0.09); // a 1 V/div, cada nivel del conversor es de 40 mV
+  });
+
   it("cursores de tiempo: ΔT y la tensión de la traza en cada cursor", () => {
     const s = new Oscilloscope();
     s.setTdiv(0.1e-3);

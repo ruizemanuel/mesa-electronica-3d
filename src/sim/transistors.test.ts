@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import { Bench } from "./bench";
+import { CIRCUITS, netOfHole, type CircuitDef } from "./circuits";
+import { VT_25, type Solution } from "./mna";
+import { potAW } from "./pot";
+
+const def = (id: string): CircuitDef => {
+  const d = CIRCUITS.find((c) => c.id === id);
+  if (!d) throw new Error(`No existe el circuito ${id}`);
+  return d;
+};
+function load(id: string, seed = 7): Bench {
+  const b = new Bench();
+  b.reseedParts(seed);
+  b.loadCircuit(def(id));
+  b.scope.running = false;
+  return b;
+}
+/** Punto de operación con la fuente encendida y sin instrumentos. */
+function op(b: Bench): Solution {
+  b.psu.output = true;
+  return b.solveAt(-1, { withDmm: false }).sol;
+}
+const vab = (s: Solution, a: string, z: string) => s.vab(netOfHole(a), netOfHole(z));
+
+/** Avanza el banco en cuadros de 20 ms y junta CH1 y CH2 de los últimos `keep` segundos. */
+function capture(b: Bench, settle: number, keep: number): { ch1: number[]; ch2: number[] } {
+  for (let t = 0; t < settle - 1e-9; t += 0.02) b.step(0.02);
+  const ch1: number[] = [];
+  const ch2: number[] = [];
+  b.sampler = (_t, a, z) => {
+    ch1.push(a);
+    ch2.push(z);
+  };
+  for (let t = 0; t < keep - 1e-9; t += 0.02) b.step(0.02);
+  b.sampler = null;
+  return { ch1, ch2 };
+}
+const span = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+
+describe("Circuitos guía nuevos", () => {
+  it("van al final de la lista (los 11 de antes no cambian de lugar) y en su grupo", () => {
+    expect(CIRCUITS.slice(0, 11).map((c) => c.id)).toEqual(["ohm", "serie", "paralelo", "mixto", "carga", "led", "diodo", "curva", "rectificador", "rc", "pasabajos"]);
+    expect(CIRCUITS.slice(11).map((c) => [c.id, c.group])).toEqual([
+      ["llave", "Transistores"],
+      ["emisor", "Transistores"],
+      ["salida", "Transistores"],
+      ["zener", "Diodos y LED"],
+      ["pote", "Resistores"],
+    ]);
+  });
+
+  it("llave: con J3 el BC547B satura (Vce ≈ 0,1 V, Ic ≈ 9 mA y Ic/Ib ≈ 20); sin J3 se corta", () => {
+    const b = load("llave");
+    const s = op(b);
+    const vce = vab(s, "13f", "15f");
+    expect(vce).toBeGreaterThan(0.02);
+    expect(vce).toBeLessThan(0.2);
+    const ic = s.icQ("Q1");
+    const ib = s.ibQ("Q1");
+    expect(ic).toBeGreaterThan(8.5e-3);
+    expect(ic).toBeLessThan(10e-3);
+    // Ib a mano: lo que cae en RB sobre su valor real
+    expect(ib).toBeCloseTo(vab(s, "18a", "14f") / b.parts.get("RB")!.ohms, 7);
+    expect(ib).toBeGreaterThan(0.39e-3);
+    expect(ib).toBeLessThan(0.46e-3);
+    expect(ic / ib).toBeGreaterThan(15);
+    expect(ic / ib).toBeLessThan(28);
+    expect(b.diodes.get("LED1")!.type).toBe("led-rojo");
+
+    b.jumperPresent.set("J3", false);
+    const off = op(b);
+    expect(off.icQ("Q1")).toBeLessThan(1e-6);
+    expect(vab(off, "13f", "15f")).toBeGreaterThan(3);
+
+    // con RB de 470 kΩ sale de saturación: región activa, Ic ≈ β·Ib
+    b.jumperPresent.set("J3", true);
+    b.setResistor("RB", { nominal: 470e3, tolerance: 0.05, power: 0.25 });
+    const act = op(b);
+    expect(vab(act, "13f", "15f")).toBeGreaterThan(1);
+    expect(act.icQ("Q1") / act.ibQ("Q1")).toBeGreaterThan(150);
+  });
+
+  it("emisor: polarización por divisor (Vc ≈ 5,2 V, Ve ≈ 1,45 V) y ganancia ≈ RC / (RE + re), inversora", () => {
+    const b = load("emisor");
+    const s = op(b);
+    const vc = vab(s, "14j", "RB-:12");
+    const ve = vab(s, "16i", "RB-:12");
+    expect(vc).toBeGreaterThan(4.6);
+    expect(vc).toBeLessThan(6.2);
+    expect(ve).toBeGreaterThan(1.2);
+    expect(ve).toBeLessThan(1.6);
+    const ie = ve / b.parts.get("RE")!.ohms;
+    const re = VT_25 / ie;
+    const rc = b.parts.get("RC")!.ohms;
+    const hand = rc / (b.parts.get("RE")!.ohms + re);
+    expect(hand).toBeGreaterThan(4);
+    expect(hand).toBeLessThan(5);
+
+    // con el generador (senoidal de 1 kHz) y el osciloscopio de la guía: CH1 en la entrada, CH2 en el colector
+    expect(b.gen.freq).toBe(1000);
+    expect(b.gen.vpp).toBeCloseTo(0.5, 9);
+    b.gen.setOutput(true);
+    const { ch1, ch2 } = capture(b, 0.1, 0.04);
+    const g = span(ch2) / span(ch1);
+    expect(Math.abs(g / hand - 1)).toBeLessThan(0.04);
+    // inversora: cuando la entrada está en su máximo, la salida está cerca de su mínimo
+    const iMax = ch1.indexOf(Math.max(...ch1));
+    expect(ch2[iMax]).toBeLessThan(Math.min(...ch2) + 0.2 * span(ch2));
+  });
+
+  it("emisor: con 2 Vpp de entrada la salida se recorta abajo (saturación) antes que arriba (corte)", () => {
+    const b = load("emisor");
+    const vc = vab(op(b), "14j", "RB-:12");
+    b.gen.setVpp(2);
+    b.gen.setOutput(true);
+    const { ch2 } = capture(b, 0.1, 0.04);
+    const up = Math.max(...ch2) - vc;
+    const down = vc - Math.min(...ch2);
+    expect(Math.max(...ch2)).toBeLessThan(12);
+    expect(down).toBeLessThan(0.8 * up); // el semiciclo de abajo queda achatado
+  });
+
+  it("salida: P1 fija Ib y P2 mueve Vce; en la región activa Ic casi no cambia y con mucha R de colector satura", () => {
+    const b = load("salida");
+    expect(b.pots.get("P1")!.nominal).toBe(1e6);
+    expect(b.pots.get("P2")!.nominal).toBe(5e3);
+    b.setPot("P2", 0);
+    const a = op(b);
+    const ib = a.ibQ("Q1");
+    // Ib a mano: 10 V − Vbe sobre RB + la parte de P1 en uso
+    const rb = b.parts.get("RB")!.ohms + potAW(b.pots.get("P1")!.r25, b.pots.get("P1")!.pos);
+    expect(ib).toBeCloseTo((10 - vab(a, "15f", "16j")) / rb, 8);
+    expect(ib).toBeGreaterThan(15e-6);
+    expect(ib).toBeLessThan(25e-6);
+    const vceA = vab(a, "14j", "16j");
+    expect(vceA).toBeGreaterThan(8);
+    // bajando Vce a ≈ 3 V (más R de colector), Ic baja apenas (efecto Early)
+    let pos = 0;
+    while (vab(op(b), "14j", "16j") > 3 && pos < 1) b.setPot("P2", (pos += 0.005));
+    const m = op(b);
+    expect(vab(m, "14j", "16j")).toBeGreaterThan(2);
+    expect(m.ibQ("Q1") / ib).toBeGreaterThan(0.99);
+    const drop = 1 - m.icQ("Q1") / a.icQ("Q1");
+    expect(drop).toBeGreaterThan(0.02);
+    expect(drop).toBeLessThan(0.15);
+    // todo P2: saturado
+    b.setPot("P2", 1);
+    expect(vab(op(b), "14j", "16j")).toBeLessThan(0.3);
+  });
+
+  it("zener: ≈ 5,1 V con 9 V; de 7 a 12 V la salida cambia unas décimas; con la carga de 2,2 kΩ, apenas", () => {
+    const b = load("zener");
+    expect(b.diodes.get("DZ1")!.type).toBe("BZX79-C5V1");
+    const at = (v: number) => {
+      b.psu.vset = v;
+      return vab(op(b), "12j", "RB-:16");
+    };
+    const v9 = at(9);
+    expect(v9).toBeGreaterThan(4.8);
+    expect(v9).toBeLessThan(5.6);
+    const line = at(12) - at(7);
+    expect(line).toBeGreaterThan(0.15);
+    expect(line).toBeLessThan(0.6);
+    b.psu.vset = 9;
+    const iz = op(b).iD("DZ1:bv");
+    expect(iz).toBeGreaterThan(6e-3);
+    b.jumperPresent.set("JL", true);
+    const loaded = at(9);
+    expect(v9 - loaded).toBeGreaterThan(0.01);
+    expect(v9 - loaded).toBeLessThan(0.2);
+  });
+
+  it("pote: el cursor reparte la tensión (2,5 V al medio) y una carga de 10 kΩ la baja (≈ 2 V)", () => {
+    const b = load("pote");
+    const p = b.pots.get("P1")!;
+    expect(p.nominal).toBe(10e3);
+    expect(p.pos).toBe(0.5);
+    const out = () => vab(op(b), "15j", "RB-:16");
+    expect(out()).toBeCloseTo((5 * p.rWB) / p.r25, 3);
+    b.setPot("P1", 0.2);
+    expect(out()).toBeCloseTo((5 * p.rWB) / p.r25, 3);
+    b.setPot("P1", 0.5);
+    b.jumperPresent.set("JL", true);
+    const rl = b.parts.get("RL")!.ohms;
+    const low = (p.rWB * rl) / (p.rWB + rl);
+    expect(out()).toBeCloseTo((5 * low) / (p.rAW + low), 2);
+    expect(out()).toBeGreaterThan(1.8);
+    expect(out()).toBeLessThan(2.25);
+  });
+});

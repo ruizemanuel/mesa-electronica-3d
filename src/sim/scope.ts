@@ -497,20 +497,23 @@ export class Oscilloscope {
     for (const c of [0, 1] as const) {
       const s = this.trackers[c].stats();
       const ch = this.ch[c];
-      ch.coupling = "DC";
+      // el acoplamiento se respeta: en AC (una señal chica sobre mucha continua) se ve solo la parte que varía
+      if (ch.coupling === "GND") ch.coupling = "DC";
       if (!s) continue;
       const vpp = s.max - s.min;
-      const peak = Math.max(Math.abs(s.max), Math.abs(s.min));
+      const mid = (s.max + s.min) / 2 - (ch.coupling === "AC" ? s.mean : 0);
+      const peak = Math.abs(mid) + vpp / 2;
       if (vpp < 0.01 && peak < 0.01) continue;
       ch.on = true;
-      ch.vdiv = vpp > 0.02 ? nextUp(VDIVS, vpp / 6) : nextUp(VDIVS, peak / 3);
-      ch.pos = Math.max(-4, Math.min(4, -((s.max + s.min) / 2) / ch.vdiv));
+      // la escala más fina en la que la señal ocupa ≈ 6 div y, con la posición (±4 div), entra entera
+      ch.vdiv = nextUp(VDIVS, Math.max(vpp > 0.02 ? vpp / 6 : peak / 3, peak / VDIVS_ON_SCREEN));
+      ch.pos = Math.max(-4, Math.min(4, -mid / ch.vdiv));
       if (s.period && trigCh === null) {
         trigCh = c;
         period = s.period;
         // redondeado a un nivel del conversor (si no, quedaría "0,13 nV" en vez de 0)
         const q = ch.vdiv / ADC_PER_DIV;
-        this.trig.level = Math.round((s.max + s.min) / 2 / q) * q + 0;
+        this.trig.level = Math.round(mid / q) * q + 0;
       }
     }
     if (trigCh !== null && period) {

@@ -36,7 +36,8 @@ import { Transient } from "./transient";
 
 // ------------------------------------------------------------------ tipos
 
-export type Unit = "V" | "A" | "Ω" | "W" | "s" | "Hz" | "°" | "dB" | "dB/déc" | "F";
+/** "×": un número sin unidad (β, una ganancia en veces). */
+export type Unit = "V" | "A" | "Ω" | "W" | "s" | "Hz" | "°" | "dB" | "dB/déc" | "F" | "×";
 
 /** Una medición con el multímetro: qué función y dónde se apoyan las puntas. */
 export type DmmMeas =
@@ -66,7 +67,19 @@ export type TaskSpec =
   /** Ripple pico a pico de una salida, con el osciloscopio. */
   | { kind: "ripple"; probe: string }
   /** Tensión media con el multímetro en V⎓ (señal que varía). */
-  | { kind: "avg"; red: string; black: string };
+  | { kind: "avg"; red: string; black: string }
+  /** Ganancia de tensión con el osciloscopio: Vpp de `output` (CH2) sobre el de `input` (CH1), a `freq`. */
+  | { kind: "gain"; input: string; output: string; freq: number }
+  /**
+   * Ic / Ib con el multímetro. Ib medida en serie (`ib`) o como la tensión sobre la resistencia de base
+   * dividida por su valor medido (`vb`, `rb`): unas decenas de µA no se leen bien en el rango de mA.
+   */
+  | { kind: "beta"; ic: DmmMeas; ib?: DmmMeas; vb?: DmmMeas; rb?: string }
+  /**
+   * Una condición de ensayo: se ajusta la fuente hasta que el amperímetro (en lugar del puente `via`)
+   * marque `target`, y después se mide `meas` con el voltímetro o se lee la tensión de la fuente ("psu").
+   */
+  | { kind: "atCurrent"; via: string; target: number; meas: Extract<DmmMeas, { m: "V" }> | "psu" };
 
 export interface Task {
   prompt: string;
@@ -90,6 +103,8 @@ export interface ExerciseSetup {
   resistors: Record<string, number>;
   caps: Record<string, number>;
   diodes: Record<string, DiodeType>;
+  /** Posición del cursor de cada potenciómetro (0 a 1). */
+  pots?: Record<string, number>;
   vset: number;
   iset: number;
   gen?: GenSetup;
@@ -144,6 +159,7 @@ export function formatValue(x: number, unit: Unit, digits = 4): string {
   if (unit === "dB") return `${comma(x, 1)} dB`;
   if (unit === "dB/déc") return `${comma(x, 1)} dB/década`;
   if (unit === "Hz") return formatFreq(x);
+  if (unit === "×") return comma(x, Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 10 ? 1 : 2);
   return formatSI(x, unit, digits);
 }
 
@@ -184,6 +200,7 @@ export const UNIT_PREFIXES: Record<Unit, { label: string; mult: number }[]> = {
     { label: "nF", mult: 1e-9 },
     { label: "µF", mult: 1e-6 },
   ],
+  "×": [{ label: "", mult: 1 }],
 };
 
 /** Prefijo natural para una magnitud (el mayor que no la hace menor que 1). */
@@ -207,6 +224,7 @@ const UNIT_WORDS: Record<Unit, string[]> = {
   dB: ["dB", "db", "DB"],
   "dB/déc": ["dB/década", "dB/decada", "dB/déc", "dB/dec", "db/dec", "dB/déc.", "dB/dec.", "dB", "db"],
   F: ["F"],
+  "×": ["veces", "×", "x"],
 };
 
 /**
@@ -223,11 +241,13 @@ export function parseAnswer(text: string, unit: Unit, mult = 1): { value: number
   const m = /^([+-]?)(\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE]([+-]?\d+))?([pnuµμmkKM])?$/.exec(t);
   if (!m) {
     const other = Object.entries(UNIT_WORDS).find(([u, ws]) => u !== unit && ws.some((x) => t.endsWith(x)));
+    if (other && unit === "×") return { error: "La respuesta es un número, sin unidad." };
     return { error: other ? `La respuesta va en ${unit === "Ω" ? "Ω" : unit}.` : "No entiendo el número: escribilo como 4,7 o 4.7." };
   }
   const num = Number(`${m[1]}${m[2].replace(",", ".")}${m[3] ? `e${m[3]}` : ""}`);
   if (!isFinite(num)) return { error: "No entiendo el número." };
   // en grados y dB no hay prefijos: una "m" suelta no significa nada
+  if (m[4] && unit === "×") return { error: "La respuesta es un número, sin prefijo ni unidad." };
   if (m[4] && (unit === "°" || unit === "dB" || unit === "dB/déc")) return { error: `La respuesta va en ${unit === "dB/déc" ? "dB/década" : unit}, sin prefijo.` };
   const k = m[4] ? PREFIX[m[4]] : mult;
   return { value: num * k };
@@ -235,8 +255,6 @@ export function parseAnswer(text: string, unit: Unit, mult = 1): { value: number
 
 // ------------------------------------------------------------------ generación
 
-/** Circuitos que tienen modo ejercicio (todos los guía). */
-export const EXERCISE_CIRCUITS = CIRCUITS.map((c) => c.id);
 
 const pick = <T,>(rng: Rng, list: readonly T[]): T => list[Math.floor(rng.next() * list.length) % list.length];
 const e12 = (min: number, max: number) => eSeriesValues(min, max, E12);
@@ -326,7 +344,20 @@ function dcOk(b: Bench, o: { iMin: number; iMax: number; branchMin?: number; vMi
     if (o.ledMin !== undefined && d.i < o.ledMin) return false;
     if (o.ledMax !== undefined && d.i > o.ledMax) return false;
   }
+  // los transistores, frescos: lejos de su potencia máxima
+  for (const q of b.bjts.values()) if (bjtPoint(b, q.id).p > 0.25 * q.model.pd) return false;
   return true;
+}
+
+/** Punto de trabajo de un transistor con la fuente encendida y sin instrumentos (tensiones respecto del riel −). */
+function bjtPoint(b: Bench, id: string): { vc: number; vb: number; ve: number; ic: number; ib: number; p: number } {
+  const q = partsOf(b.circuit, "bjt").find((x) => x.id === id)!;
+  const on = b.psu.output;
+  b.psu.output = true;
+  const { sol } = b.solveAt(-1, { withDmm: false });
+  b.psu.output = on;
+  const v = (h: string) => sol.vab(netOfHole(h), "RB-");
+  return { vc: v(q.legs.c), vb: v(q.legs.b), ve: v(q.legs.e), ic: sol.icQ(id), ib: sol.ibQ(id), p: sol.pQ(id) };
 }
 
 interface Template {
@@ -536,7 +567,131 @@ const TEMPLATES: Record<string, Template> = {
       ];
     },
   },
+  llave: {
+    setup: (rng) => dc(pick(rng, [5, 6, 9, 12]), 0.2, { RC: pick(rng, e12(150, 1000)), RB: pick(rng, e12(2200, 22000)) }, { diodes: { LED1: pick(rng, LEDS) } }),
+    valid: (b) => {
+      if (!dcOk(b, { iMin: 5e-3, iMax: 0.03, ledMin: 5e-3, ledMax: 0.02 })) return false;
+      const q = bjtPoint(b, "Q1");
+      return q.vc - q.ve < 0.2 && q.ic / q.ib < 60; // saturado, con corriente de base de sobra
+    },
+    tasks: (def) => [
+      {
+        prompt: "Con el LED encendido, medí Vce (entre colector y emisor).",
+        unit: "V",
+        spec: { kind: "dmm", meas: { m: "V", red: "13j", black: "15i" } },
+        how: "Multímetro en V⎓, roja en el colector (tira 13f–j) y negra en el emisor (tira 15f–j). Saturado, el transistor deja apenas unas decenas de mV.",
+      },
+      iTask(def, "J1", "el colector", "Medí la corriente de colector Ic (la del LED)."),
+      iTask(def, "J3", "la base", "Medí la corriente de base Ib."),
+      {
+        prompt: "¿Cuánto da Ic / Ib con el transistor saturado?",
+        unit: "×",
+        spec: { kind: "beta", ic: { m: "I", via: "J1" }, ib: { m: "I", via: "J3" } },
+        how: "Dividí las dos corrientes que mediste, las dos en la misma unidad. Saturado, el cociente es mucho menor que el β del transistor: la corriente la fija lo que hay en el colector.",
+      },
+    ],
+  },
+  emisor: {
+    setup: (rng) => {
+      for (;;) {
+        const RC = pick(rng, e12(2200, 6800));
+        const RE = pick(rng, e12(470, 2200));
+        const R1 = pick(rng, e12(22000, 100000));
+        const R2 = pick(rng, e12(4700, 22000));
+        const g = RC / RE;
+        if (g < 2.2 || g > 8) continue;
+        const vpp = pick(rng, [0.2, 0.3, 0.4, 0.5]);
+        const freq = pick(rng, [500, 1000, 2000]);
+        const tdiv = nextUp(TDIVS, 2.5 / (freq * HDIVS));
+        return {
+          resistors: { RC, R1, R2, RE },
+          caps: {},
+          diodes: {},
+          vset: pick(rng, [9, 10, 12]),
+          iset: 0.1,
+          gen: { wave: "sine", freq, vpp, offset: 0 },
+          scope: { tdiv, hpos: 0, vdiv: [vdivFor(vpp), vdivFor(g * vpp)], pos: [0, 0], trigLevel: 0 },
+        };
+      }
+    },
+    valid: (b, s) => {
+      if (!dcOk(b, { iMin: 0.5e-3, iMax: 0.02 })) return false;
+      const q = bjtPoint(b, "Q1");
+      const swing = ((b.parts.get("RC")!.ohms / b.parts.get("RE")!.ohms) * s.gen!.vpp) / 2;
+      // región activa con lugar para la señal: ni satura abajo ni se corta arriba
+      return q.ic > 0.4e-3 && q.ic < 4e-3 && q.vc - swing > q.ve + 1.2 && q.vc + swing < s.vset - 0.8;
+    },
+    tasks: (def, s) => [
+      {
+        prompt: "Sin señal, medí la tensión del colector respecto del riel −.",
+        unit: "V",
+        spec: { kind: "dmm", meas: { m: "V", red: "14i", black: "RB-:12" } },
+        how: "Multímetro en V⎓, roja en el colector (tira 14f–j) y negra en el riel −. Con el generador apagado, es el punto de reposo.",
+      },
+      vTask(def, "RE", "RE", "Sin señal, medí la tensión sobre RE (la del emisor)."),
+      {
+        prompt: "Con la señal del generador, ¿cuántas veces amplifica el circuito? (Vpp de la salida / Vpp de la entrada)",
+        unit: "×",
+        spec: { kind: "gain", input: "21f", output: "14j", freq: s.gen!.freq },
+        how: "Encendé la fuente y el generador. CH1 está en la entrada y CH2 en el colector: con AUTOSET (o con escalas en las que cada señal ocupe varias divisiones), leé el Vpp de los dos canales en las mediciones y dividí. La salida está invertida: el signo no hace falta.",
+      },
+    ],
+  },
+  salida: {
+    setup: (rng) => ({
+      resistors: { RB: pick(rng, e12(150e3, 330e3)) },
+      caps: {},
+      diodes: {},
+      vset: pick(rng, [9, 10, 12]),
+      iset: 0.1,
+      pots: { P1: pick(rng, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]), P2: pick(rng, [0, 0.04, 0.08, 0.12]) },
+    }),
+    valid: (b, s) => {
+      if (!dcOk(b, { iMin: 1e-3, iMax: 0.02 })) return false;
+      const q = bjtPoint(b, "Q1");
+      return q.vc - q.ve > 2 && q.vc - q.ve < s.vset - 0.5 && q.ic > 1.5e-3 && q.ic < 12e-3 && q.p < 0.045;
+    },
+    tasks: (def) => [
+      vTask(def, "RB", "RB", "Medí la tensión sobre RB."),
+      rTask(def, "RB"),
+      iTask(def, "JC", "el colector", "Medí la corriente de colector Ic."),
+      {
+        prompt: "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)",
+        unit: "×",
+        spec: { kind: "beta", ic: { m: "I", via: "JC" }, vb: vMeas(def, "RB"), rb: "RB" },
+        how: "Con las mediciones anteriores: Ib = V_RB / RB, con RB medida, e Ic la del amperímetro, las dos en la misma unidad. β = Ic / Ib.",
+      },
+    ],
+  },
+  zener: {
+    setup: (rng) => dc(pick(rng, [9, 10, 12]), 0.1, { R1: pick(rng, e12(270, 1000)) }),
+    // con la fuente del ejercicio, bastante más que 5 mA: la tercera consigna es otro punto de la curva
+    valid: (b, s) => dcOk(b, { iMin: 3e-3, iMax: 0.03 }) && (s.vset - 5.4) / s.resistors.R1 > 8e-3,
+    tasks: (def, s) => {
+      const v = (n: number) => `${comma(n, n % 1 ? 1 : 0)} V`;
+      const vz = vMeas(def, "DZ1") as Extract<DmmMeas, { m: "V" }>;
+      return [
+        {
+          prompt: "Ajustá la fuente para que por el zener circulen 5,00 mA y medí Vz con esa corriente.",
+          unit: "V",
+          spec: { kind: "atCurrent", via: "J2", target: 5e-3, meas: vz },
+          how: "Quitá J2 y poné el amperímetro en su lugar (borna mA): queda en serie con el zener. Subí la fuente hasta que marque 5,00 mA, volvé a poner J2 y medí la tensión sobre el zener (agujeros 12i y 16i, o sus tiras) en V⎓.",
+        },
+        {
+          prompt: "¿En qué tensión quedó la fuente para esos 5 mA?",
+          unit: "V",
+          spec: { kind: "atCurrent", via: "J2", target: 5e-3, meas: "psu" },
+          how: "Leé el display de la fuente (o medí entre los rieles + y − con el multímetro): es Vz más lo que cae en R1 con 5 mA.",
+        },
+        { ...vTask(def, "DZ1", "el zener", `Con la fuente en ${v(s.vset)}, medí la tensión del zener.`), vset: s.vset },
+        rTask(def, "R1"),
+      ];
+    },
+  },
 };
+
+/** Circuitos que tienen modo ejercicio: los guía con plantilla (el divisor con potenciómetro no tiene). */
+export const EXERCISE_CIRCUITS = CIRCUITS.filter((c) => c.id in TEMPLATES).map((c) => c.id);
 
 /** Arma el ejercicio de un circuito guía para una semilla (siempre el mismo para la misma semilla). */
 export function generateExercise(circuit: string, seed: number): Exercise {
@@ -568,6 +723,7 @@ export function applyExercise(b: Bench, ex: Exercise): void {
   for (const r of partsOf(def, "resistor")) b.setResistor(r.id, { ...r.spec, nominal: s.resistors[r.id] ?? r.spec.nominal });
   for (const [id, t] of Object.entries(s.diodes)) b.setDiode(id, t);
   for (const [id, f] of Object.entries(s.caps)) b.setCapacitor(id, f);
+  for (const [id, pos] of Object.entries(s.pots ?? {})) b.setPot(id, pos);
   b.psu.vset = s.vset;
   b.psu.iset = s.iset;
   if (s.gen) setGen(b, s.gen);
@@ -593,14 +749,20 @@ function setGen(b: Bench, g: GenSetup): void {
 export function setupText(ex: Exercise): string {
   const s = ex.setup;
   const g = s.gen;
+  const psu = `Fuente: ${comma(s.vset, s.vset % 1 ? 1 : 0)} V, límite ${formatSI(s.iset, "A")}.`;
+  const active = partsOf(CIRCUITS.find((c) => c.id === ex.circuit)!, "bjt").length > 0;
   if (g) {
     const wave = g.wave === "sine" ? "senoidal" : g.wave === "square" ? "cuadrada" : "triangular";
     const lo = g.offset - g.vpp / 2;
-    const range = g.offset === 0 ? `${comma(g.vpp, 0)} Vpp` : `de ${comma(lo, lo % 1 ? 1 : 0)} a ${comma(g.offset + g.vpp / 2, (g.offset + g.vpp / 2) % 1 ? 1 : 0)} V`;
-    return `Generador: ${wave} ${range}, ${formatSI(g.freq, "Hz", 3)}.`;
+    const vpp = comma(g.vpp, g.vpp >= 1 && g.vpp % 1 === 0 ? 0 : 1);
+    const range = g.offset === 0 ? `${vpp} Vpp` : `de ${comma(lo, lo % 1 ? 1 : 0)} a ${comma(g.offset + g.vpp / 2, (g.offset + g.vpp / 2) % 1 ? 1 : 0)} V`;
+    const gen = `Generador: ${wave} ${range}, ${formatSI(g.freq, "Hz", 3)}.`;
+    // con un transistor también importa la fuente (alimenta el circuito)
+    return active ? `${psu} ${gen}` : gen;
   }
   if (ex.circuit === "curva") return `Fuente con límite de ${formatSI(s.iset, "A")}: la tensión la pide cada consigna.`;
-  return `Fuente: ${comma(s.vset, s.vset % 1 ? 1 : 0)} V, límite ${formatSI(s.iset, "A")}.`;
+  if (ex.tasks.some((t) => t.spec.kind === "atCurrent")) return `${psu} En las consignas de 5 mA, la tensión de la fuente la ajustás vos.`;
+  return psu;
 }
 
 // ------------------------------------------------------------------ referencias: multímetro
@@ -622,6 +784,7 @@ function asBuilt(tw: Bench, vset: number, on: boolean): void {
 function cool(tw: Bench): void {
   for (const p of tw.parts.values()) p.tempC = AMBIENT_C;
   for (const d of tw.diodes.values()) d.tempC = AMBIENT_C;
+  for (const q of tw.bjts.values()) q.tempC = AMBIENT_C;
 }
 /** Régimen térmico: la temperatura de cada resistor y diodo con la potencia que disipa así conectado. */
 function settle(tw: Bench): void {
@@ -637,6 +800,12 @@ function settle(tw: Bench): void {
       const t = AMBIENT_C + Math.max(0, sol.pD(d.id)) * d.model.rth;
       change = Math.max(change, Math.abs(t - d.tempC));
       d.tempC = t;
+    }
+    for (const q of tw.bjts.values()) {
+      if (!sol.hasBjt(q.id)) continue;
+      const t = AMBIENT_C + Math.max(0, sol.pQ(q.id)) * q.model.rth;
+      change = Math.max(change, Math.abs(t - q.tempC));
+      q.tempC = t;
     }
     if (change < 1e-3) break;
   }
@@ -732,6 +901,21 @@ function plainSolution(tw: Bench, vset: number) {
       const isR = isResistor(def, id);
       return { id, holes: [a, b] as [string, string], v: Math.abs(sol.vab(netOfHole(a), netOfHole(b))), i: Math.abs(isR ? sol.iR(id) : sol.iD(id)) };
     }),
+    /** Tensiones y corrientes de los transistores: Vbe y Vce (con su explicación), Ic e Ib. */
+    bjts: partsOf(def, "bjt")
+      .filter((q) => sol.hasBjt(q.id))
+      .map((q) => {
+        const v = (x: string, y: string) => Math.abs(sol.vab(netOfHole(x), netOfHole(y)));
+        return {
+          id: q.id,
+          pairs: [
+            { holes: [q.legs.b, q.legs.e] as [string, string], v: v(q.legs.b, q.legs.e), why: `Esa es Vbe, la tensión entre la base y el emisor de ${q.id}. Las puntas van donde pide la consigna.` },
+            { holes: [q.legs.c, q.legs.e] as [string, string], v: v(q.legs.c, q.legs.e), why: `Esa es Vce, la tensión entre el colector y el emisor de ${q.id}.` },
+          ],
+          ic: Math.abs(sol.icQ(q.id)),
+          ib: Math.abs(sol.ibQ(q.id)),
+        };
+      }),
     supplyV: Math.abs(sol.vab("RT+", "RB-")),
     supplyI: Math.abs(sol.iV("psu:V")),
   };
@@ -761,6 +945,7 @@ function dmmReference(tw: Bench, meas: DmmMeas, vset: number): Reference {
     const here = [netOfTarget(meas.red), netOfTarget(meas.black)].sort().join();
     const same = (h: [string, string]) => [netOfHole(h[0]), netOfHole(h[1])].sort().join() === here;
     for (const e of p.elems) if (!same(e.holes)) add(e.v, `Esa es la tensión sobre ${elementLabel(e.id)}. Las puntas van en las patas del componente que pide la consigna.`);
+    for (const q of p.bjts) for (const pr of q.pairs) if (!same(pr.holes)) add(pr.v, pr.why);
     if (!(meas.red === RAILS_V.red && meas.black === RAILS_V.black)) add(p.supplyV, "Esa es la tensión de la fuente: se reparte entre los componentes del circuito.");
     const unloaded = Math.abs(p.sol.vab(netOfTarget(meas.red), netOfTarget(meas.black)));
     if (Math.abs(unloaded - lo) > tLo.tol)
@@ -768,6 +953,10 @@ function dmmReference(tw: Bench, meas: DmmMeas, vset: number): Reference {
   } else if (meas.m === "I") {
     const p = plainSolution(tw, vset);
     for (const e of p.elems) add(e.i, `Esa es la corriente de ${elementLabel(e.id)}. El amperímetro tiene que quedar en serie con lo que pide la consigna (quitando ${meas.via}).`);
+    for (const q of p.bjts) {
+      add(q.ic, `Esa es la corriente de colector de ${q.id}. El amperímetro tiene que quedar en serie con lo que pide la consigna (quitando ${meas.via}).`);
+      add(q.ib, `Esa es la corriente de base de ${q.id}. El amperímetro tiene que quedar en serie con lo que pide la consigna (quitando ${meas.via}).`);
+    }
     add(p.supplyI, "Esa es la corriente total, la que entrega la fuente.");
   } else {
     // medido en el circuito: con los otros caminos en paralelo, o con la fuente encendida
@@ -861,7 +1050,8 @@ const fmtDiv = (x: number, u: string) => `${formatSI(x, u, 3)}/div`;
 /** Gemelo listo para medir señales: el generador encendido, la fuente apagada, CH2 en `probe`. */
 function asSignal(tw: Bench, ex: Exercise, probe?: string): void {
   for (const j of tw.circuit.jumpers) tw.jumperPresent.set(j.id, j.present ?? true);
-  tw.psu.output = false;
+  tw.psu.output = tw.bjts.size > 0; // un transistor necesita la fuente para polarizarse
+
   tw.dmm.setDial("OFF");
   tw.probes.red = null;
   tw.probes.black = null;
@@ -1211,6 +1401,189 @@ function avgReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "
   return { value: s.mean, lo: s.mean, hi: s.mean, bands: [band], tol: `${t.text} → ±${formatSI(t.tol, "V", 2)}`, mistakes };
 }
 
+// ------------------------------------------------------------------ referencias: transistores y zener
+
+const pctOf = (x: number) => `${comma(x * 100, 2)} %`;
+
+/** β (o Ic/Ib en saturación) con las lecturas del multímetro: todas las combinaciones de frío y caliente. */
+function betaReference(tw: Bench, spec: Extract<TaskSpec, { kind: "beta" }>, vset: number): Reference {
+  const C = dmmRead(tw, spec.ic, vset);
+  const tc = dmmTol("I", C.cold).tol / C.cold;
+  let ibs: number[];
+  let rel: number;
+  let parts: string;
+  let nominal: number | null = null;
+  if (spec.ib) {
+    const B = dmmRead(tw, spec.ib, vset);
+    const tb = dmmTol("I", B.cold).tol / B.cold;
+    ibs = [B.cold, B.hot];
+    rel = tc + tb;
+    parts = `${pctOf(tc)} del amperímetro en Ic + ${pctOf(tb)} en Ib`;
+  } else {
+    const V = dmmRead(tw, spec.vb!, vset);
+    const R = dmmRead(tw, { m: "R", element: spec.rb! }, vset);
+    const tv = dmmTol("V", V.cold).tol / V.cold;
+    const tr = dmmTol("R", R.cold).tol / R.cold;
+    ibs = [V.cold / R.cold, V.hot / R.cold];
+    rel = tc + tv + tr;
+    parts = `${pctOf(tc)} del amperímetro en Ic + ${pctOf(tv)} del voltímetro y ${pctOf(tr)} del óhmetro en Ib = V / R`;
+    nominal = (C.cold * tw.parts.get(spec.rb!)!.spec.nominal) / V.cold;
+  }
+  const vals = [C.cold, C.hot].flatMap((ic) => ibs.map((ib) => ic / ib));
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const value = (C.cold / ibs[0] + C.hot / ibs[1]) / 2;
+  const bands: Band[] = [{ lo: lo * (1 - rel), hi: hi * (1 + rel) }];
+  let tol = `${parts} = ±${comma(rel * 100, 1)} % (en una cuenta, las exactitudes relativas se suman) → ±${formatValue(rel * hi, "×")}`;
+  if (hi - lo > 0.3 * rel * hi) tol += `. Mientras el transistor se calienta, Ic sube: de ${formatValue(C.cold / ibs[0], "×")} recién conectado a ${formatValue(C.hot / ibs[1], "×")} en régimen`;
+  const mistakes: Mistake[] = [];
+  const add = (x: number | null, why: string) => {
+    if (x === null) return;
+    const m = mk(x, rel, why);
+    if (m && !inBands(Math.abs(x), bands)) mistakes.push(m);
+  };
+  add(1 / value, "Esa es Ib / Ic: es al revés, la corriente de colector sobre la de base.");
+  add(nominal, "Usaste el valor nominal de RB: medilo con el óhmetro (puede estar ±5 % lejos) y usá ese.");
+  return { value, lo, hi, bands, tol, mistakes };
+}
+
+/** Clave de las muestras de componentes del gemelo (para no repetir una simulación larga). */
+const samplesKey = (tw: Bench) =>
+  [
+    [...tw.parts.values()].map((p) => p.r25).join(),
+    [...tw.caps.values()].map((c) => c.farads).join(),
+    [...tw.diodes.values()].map((d) => d.type + d.vfOffset).join(),
+    [...tw.bjts.values()].map((q) => q.type + q.betaScale + q.vbeOffset).join(),
+    [...tw.pots.values()].map((p) => p.r25 + p.pos).join(),
+  ].join("|");
+let gainCache: { key: string; val: { vpp1: number; vpp2: number } } | null = null;
+
+/**
+ * Ganancia como la mide el osciloscopio: Vpp de CH2 sobre Vpp de CH1 en régimen, simulando el circuito
+ * en el tiempo (con la distorsión que tenga a esa amplitud), no con el modelo lineal.
+ */
+function gainReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "gain" }>): Reference {
+  const key = [ex.circuit, ex.seed, spec.input, spec.output, spec.freq, tw.psu.vset, samplesKey(tw)].join("|");
+  let r = gainCache?.key === key ? gainCache.val : null;
+  if (!r) {
+    asSignal(tw, ex);
+    tw.probes.ch1 = target(spec.input);
+    tw.probes.ch2 = target(spec.output);
+    tw.gen.setFreq(spec.freq);
+    tw.scope.running = false; // el gemelo no necesita redibujar la pantalla
+    for (let t = 0; t < 0.15 - 1e-9; t += 0.02) tw.step(0.02);
+    let lo1 = Infinity;
+    let hi1 = -Infinity;
+    let lo2 = Infinity;
+    let hi2 = -Infinity;
+    tw.sampler = (_t, a, b) => {
+      lo1 = Math.min(lo1, a);
+      hi1 = Math.max(hi1, a);
+      lo2 = Math.min(lo2, b);
+      hi2 = Math.max(hi2, b);
+    };
+    for (let t = 0; t < Math.max(0.04, 4 / spec.freq) - 1e-9; t += 0.02) tw.step(0.02);
+    tw.sampler = null;
+    r = { vpp1: hi1 - lo1, vpp2: hi2 - lo2 };
+    gainCache = { key, val: r };
+  }
+  const g = r.vpp2 / r.vpp1;
+  const l1 = lsbFor(r.vpp1);
+  const l2 = lsbFor(r.vpp2);
+  const rel = (2 * l1) / r.vpp1 + (2 * l2) / r.vpp2;
+  const band = { lo: g * (1 - rel), hi: g * (1 + rel) };
+  const tol = `Vpp de CH1 a ${fmtDiv(vdivFor(r.vpp1), "V")} y de CH2 a ${fmtDiv(vdivFor(r.vpp2), "V")}, cada uno con ±2 niveles del conversor → ±${comma(rel * 100, 1)} % (±${formatValue(g * rel, "×")})`;
+  const mistakes: Mistake[] = [];
+  const add = (x: number, why: string) => {
+    const m = mk(x, rel, why);
+    if (m && !inBands(Math.abs(x), [band])) mistakes.push(m);
+  };
+  add(20 * Math.log10(g), "Esa es la ganancia en dB (20·log₁₀ de Vsal/Vent). La consigna pide cuántas veces: Vsal / Vent.");
+  add(1 / g, "Esa es Vent / Vsal: la ganancia es la salida sobre la entrada.");
+  add(2 * g, "Comparaste el pico a pico de la salida con el pico de la entrada: usá lo mismo en las dos.");
+  add(g / 2, "Comparaste el pico de la salida con el pico a pico de la entrada: usá lo mismo en las dos.");
+  const rc = tw.parts.get("RC");
+  const re = tw.parts.get("RE");
+  if (rc && re)
+    add(
+      rc.spec.nominal / re.spec.nominal,
+      "Esa es la cuenta RC / RE con los valores nominales. El circuito real da algo distinto: re = 25 mV / IE queda en serie con RE y los resistores tienen su tolerancia.",
+    );
+  return { value: g, lo: g, hi: g, bands: [band], tol, mistakes };
+}
+
+/**
+ * Condición de ensayo: la fuente se ajusta (de a 10 mV) hasta que el amperímetro marque la corriente
+ * pedida, con su exactitud y su última cifra, en frío o con el componente ya caliente. La respuesta es la
+ * tensión que se mide después (con el puente de vuelta) o la de la fuente.
+ */
+function atCurrentReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "atCurrent" }>): Reference {
+  const iMeas: DmmMeas = { m: "I", via: spec.via };
+  const reading = (v: number, hot: boolean) => {
+    configure(tw, iMeas, v);
+    cool(tw);
+    if (hot) settle(tw);
+    const x = readDmm(tw);
+    cool(tw);
+    return x;
+  };
+  const vFor = (i: number, hot: boolean) => {
+    let lo = 0;
+    let hi = tw.psu.vMax;
+    for (let k = 0; k < 32; k++) {
+      const m = (lo + hi) / 2;
+      if (reading(m, hot) < i) lo = m;
+      else hi = m;
+    }
+    return (lo + hi) / 2;
+  };
+  const tI = dmmTol("I", spec.target);
+  const dI = tI.tol + tI.range.res / 2;
+  const vs = [vFor(spec.target - dI, false), vFor(spec.target + dI, false), vFor(spec.target - dI, true), vFor(spec.target + dI, true)];
+  const vMin = Math.min(...vs) - 0.01;
+  const vMax = Math.max(...vs) + 0.01;
+  const vMid = vFor(spec.target, false);
+  const mA = `${comma(spec.target * 1e3, 0)} mA`;
+  const iText = `la corriente se ajusta con ±${formatSI(dI, "A", 2)} (${tI.text} y la última cifra) y la fuente de a 10 mV`;
+  const asked = asBuiltReading(tw, spec.meas, ex.setup.vset);
+  if (spec.meas === "psu") {
+    const d = (v: number) => 0.005 * v + 0.02; // display de la fuente: ±(0,5 % + 2 díg.)
+    const band = { lo: vMin - d(vMin), hi: vMax + d(vMax) };
+    const rel = (band.hi - band.lo) / 2 / vMid;
+    const mistakes: Mistake[] = [];
+    const add = (x: number, why: string) => {
+      const m = mk(x, rel, why);
+      if (m && !inBands(Math.abs(x), [band])) mistakes.push(m);
+    };
+    add(asked, `Esa es la tensión con la que arranca el ejercicio: ajustá la fuente hasta que circulen ${mA}.`);
+    return { value: vMid, lo: vMin, hi: vMax, bands: [band], tol: `${iText}: la fuente queda entre ${formatValue(vMin, "V")} y ${formatValue(vMax, "V")}, y su display tiene ±(0,5 % + 2 díg.)`, mistakes };
+  }
+  const meas = spec.meas;
+  const reads = [vMin, vMax].map((v) => dmmRead(tw, meas, v));
+  const lo = Math.min(...reads.map((x) => x.lo));
+  const hi = Math.max(...reads.map((x) => x.hi));
+  const tLo = dmmTol("V", lo);
+  const tHi = dmmTol("V", hi);
+  const band = { lo: lo - tLo.tol, hi: hi + tHi.tol };
+  const tol = `${iText}: así la lectura va de ${formatValue(lo, "V")} a ${formatValue(hi, "V")} (por la resistencia del componente y lo que se calienta). El voltímetro suma ${tHi.text} → ±${formatValue(tHi.tol, "V", 2)}`;
+  const rel = (band.hi - band.lo) / 2 / ((lo + hi) / 2);
+  const mistakes: Mistake[] = [];
+  const add = (x: number, why: string) => {
+    const m = mk(x, rel, why);
+    if (m && !inBands(Math.abs(x), [band])) mistakes.push(m);
+  };
+  add(asked, `Esa es la tensión con la fuente en ${comma(ex.setup.vset, ex.setup.vset % 1 ? 1 : 0)} V: para esta consigna, ajustala hasta que circulen ${mA}.`);
+  for (const d of tw.diodes.values()) if (d.model.zener) add(d.model.zener.vz, "Esa es la tensión nominal del zener: cada uno da distinto (por eso la hoja de datos da un rango). Medila.");
+  return { value: (lo + hi) / 2, lo, hi, bands: [band], tol, mistakes };
+}
+
+/** Lo que se leería sin ajustar nada: el voltímetro con la fuente del ejercicio, o esa misma tensión. */
+function asBuiltReading(tw: Bench, meas: Extract<DmmMeas, { m: "V" }> | "psu", vset: number): number {
+  if (meas === "psu") return vset;
+  const r = dmmRead(tw, meas, vset);
+  return (r.lo + r.hi) / 2;
+}
+
 // ------------------------------------------------------------------ referencia y corrección
 
 /** Respuesta de referencia de una consigna, calculada sobre los componentes reales del banco del alumno. */
@@ -1253,6 +1626,15 @@ export function referenceFor(ex: Exercise, task: Task, live: Bench): Reference {
     case "avg":
       ref = avgReference(tw, ex, s);
       break;
+    case "gain":
+      ref = gainReference(tw, ex, s);
+      break;
+    case "beta":
+      ref = betaReference(tw, s, vset);
+      break;
+    case "atCurrent":
+      ref = atCurrentReference(tw, ex, s);
+      break;
   }
   // la fuente en otra tensión que la pedida: ¿la respuesta corresponde a esa?
   if ((s.kind === "dmm" || s.kind === "calc") && Math.abs(live.psu.vset - vset) > 0.005) {
@@ -1278,12 +1660,13 @@ export function benchNotes(live: Bench): string[] {
     if (c.state === "inflado") out.push(`${c.id} está inflado (abierto): reemplazalo.`);
     else if (c.reversed) out.push(`${c.id} está al revés.`);
   }
+  for (const q of live.bjts.values()) if (q.state === "quemado") out.push(`${q.id} está quemado: reemplazalo y volvé a medir.`);
   if (live.dmm.fuseMa.blown) out.push("El fusible de mA está quemado: el multímetro marca 0 en esa borna. Cambialo.");
   return out;
 }
 
 /** ¿El signo de la respuesta importa? En V e I depende de cómo se apoyen las puntas; fase y dB se piden como atraso y atenuación. */
-const signless = (t: Task) => t.spec.kind === "dmm" || t.spec.kind === "calc" || t.spec.kind === "phase" || t.spec.kind === "atten" || t.spec.kind === "slope" || t.spec.kind === "avg";
+const signless = (t: Task) => ["dmm", "calc", "phase", "atten", "slope", "avg", "gain", "beta", "atCurrent"].includes(t.spec.kind);
 
 const inBands = (x: number, bands: Band[]) => bands.some((b) => x >= b.lo && x <= b.hi);
 
@@ -1293,6 +1676,8 @@ export function judge(task: Task, ref: Reference, answer: number): Verdict {
   if (inBands(x, ref.bands)) return { ok: true, kind: "ok", message: "¡Bien! Está dentro de la exactitud de la medición." };
   for (const k of [3, -3, 6, -6, 9, -9]) {
     if (inBands(x * 10 ** k, ref.bands)) {
+      if (task.unit === "×")
+        return { ok: false, kind: "prefix", message: "El número está bien, pero mil veces más o menos: las dos lecturas de la cuenta tienen que estar en la misma unidad (por ejemplo, las dos en mA)." };
       const factor = Math.abs(k) === 3 ? "mil" : Math.abs(k) === 6 ? "un millón de" : "mil millones de";
       return { ok: false, kind: "prefix", message: `El número está bien, pero el prefijo no: ${formatValue(answer, task.unit)} es ${factor} veces ${k > 0 ? "menos" : "más"} que lo que da la medición. Revisá la unidad.` };
     }
@@ -1304,12 +1689,15 @@ export function judge(task: Task, ref: Reference, answer: number): Verdict {
   const half = (main.hi - main.lo) / 2;
   const center = (main.hi + main.lo) / 2;
   if (Math.abs(x - center) <= 3 * half) {
-    const scope = !(task.spec.kind === "dmm" || task.spec.kind === "calc" || task.spec.kind === "avg");
+    const k = task.spec.kind;
+    const scope = !(k === "dmm" || k === "calc" || k === "avg" || k === "beta" || k === "atCurrent");
     const tip = scope
       ? "Afiná la medición: una escala vertical en la que la señal ocupe varias divisiones, una base de tiempo que muestre el fenómeno entero y los cursores justo en los puntos."
-      : task.spec.kind === "calc"
-        ? "Revisá las dos lecturas que usaste en la cuenta y que sean de la misma consigna."
-        : "Esperá a que la lectura se estabilice y fijate que las puntas estén bien apoyadas.";
+      : k === "calc" || k === "beta"
+        ? "Revisá las lecturas que usaste en la cuenta y que sean de la misma consigna."
+        : k === "atCurrent"
+          ? "Ajustá la corriente lo más cerca que puedas del valor pedido y esperá a que la lectura se estabilice."
+          : "Esperá a que la lectura se estabilice y fijate que las puntas estén bien apoyadas.";
     return { ok: false, kind: "close", message: `Estás cerca, pero fuera de la exactitud ${scope ? "del osciloscopio" : "del multímetro"}. ${tip}` };
   }
   return { ok: false, kind: "far", message: `No coincide con la medición. ${task.how}` };
