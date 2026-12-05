@@ -1,10 +1,13 @@
 import * as THREE from "three";
+import type { BjtPart } from "../sim/bjt";
 import type { CapacitorPart } from "../sim/capacitor";
-import { BB_COLS, BOTTOM_ROWS, RAILS, TOP_ROWS, railHasCol, type CapacitorDef, type CircuitDef, type DiodeDef, type JumperDef, type ResistorDef } from "../sim/circuits";
+import { BB_COLS, BOTTOM_ROWS, RAILS, TOP_ROWS, railHasCol, type BjtDef, type CapacitorDef, type CircuitDef, type DiodeDef, type JumperDef, type PotDef, type ResistorDef } from "../sim/circuits";
 import type { DiodePart } from "../sim/diode";
 import { buildCeramic, buildElectrolytic } from "./cap3d";
+import type { PotPart } from "../sim/pot";
 import { colorBands, techOf, type ResistorPart, type ResistorSpec } from "../sim/resistor";
 import { buildLed, diodeBodyTexture, glowOf, type Led3D } from "./diode3d";
+import { buildPot, buildTo92, potKnobAngle, zenerBodyTexture } from "./semis3d";
 import { MM, canvasTexture, roundedPath, shadows, std, tag, text } from "./util";
 
 const P = 2.54; // mm
@@ -220,6 +223,15 @@ export interface PickHole {
   world: THREE.Vector3;
 }
 
+/** Piezas vivas del banco (las muestras con su estado), una por cada pieza del circuito. */
+export interface LiveParts {
+  parts: Map<string, ResistorPart>;
+  diodes: Map<string, DiodePart>;
+  caps: Map<string, CapacitorPart>;
+  bjts: Map<string, BjtPart>;
+  pots: Map<string, PotPart>;
+}
+
 export class Breadboard3D {
   readonly group = new THREE.Group();
   readonly board: THREE.Mesh;
@@ -227,6 +239,8 @@ export class Breadboard3D {
   private readonly resistorObjs = new Map<string, { group: THREE.Group; key: string; def: ResistorDef }>();
   private readonly diodeObjs = new Map<string, { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }>();
   private readonly capObjs = new Map<string, { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }>();
+  private readonly bjtObjs = new Map<string, { group: THREE.Group; key: string; def: BjtDef }>();
+  private readonly potObjs = new Map<string, { group: THREE.Group; key: string; def: PotDef; knob: THREE.Group }>();
   /** Modo ejercicio: valores tapados (resistores con cinta, capacitores sin su código). */
   private hidden = false;
   /**
@@ -362,17 +376,21 @@ export class Breadboard3D {
     this.marker.position.copy(this.holeLocal(hole)).add(new THREE.Vector3(0, 0.05 * MM, 0));
   }
 
-  build(circuit: CircuitDef, parts: Map<string, ResistorPart>, diodes: Map<string, DiodePart> = new Map(), caps: Map<string, CapacitorPart> = new Map(), hidden = false): void {
+  build(circuit: CircuitDef, live: LiveParts, hidden = false): void {
     this.hidden = hidden;
     this.parts.clear();
     this.resistorObjs.clear();
     this.diodeObjs.clear();
     this.capObjs.clear();
+    this.bjtObjs.clear();
+    this.potObjs.clear();
     this.jumperObjs.clear();
     for (const p of circuit.parts) {
-      if (p.kind === "resistor") this.addResistor(p, parts.get(p.id)!);
-      else if (p.kind === "diode") this.addDiode(p, diodes.get(p.id)!);
-      else if (p.kind === "capacitor") this.addCap(p, caps.get(p.id)!);
+      if (p.kind === "resistor") this.addResistor(p, live.parts.get(p.id)!);
+      else if (p.kind === "diode") this.addDiode(p, live.diodes.get(p.id)!);
+      else if (p.kind === "capacitor") this.addCap(p, live.caps.get(p.id)!);
+      else if (p.kind === "bjt") this.addBjt(p, live.bjts.get(p.id)!);
+      else this.addPot(p, live.pots.get(p.id)!);
     }
     for (const j of circuit.jumpers) this.addJumper(j);
     this.ledLight.intensity = 0;
@@ -453,7 +471,7 @@ export class Breadboard3D {
   }
 
   private diodeKey(part: DiodePart): string {
-    return `${part.type}|${part.reversed}|${part.state === "quemado"}`;
+    return `${part.type}|${part.reversed}|${part.state === "quemado"}|${this.hidden}`;
   }
 
   private makeDiodeMeshes(o: { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }, part: DiodePart): void {
@@ -464,6 +482,12 @@ export class Breadboard3D {
     if (part.model.led) {
       o.led = buildLed(part.model, this.holeLocal(ha), this.holeLocal(hk), burned);
       o.group.add(o.led.group);
+    } else if (part.model.zener) {
+      o.led = null;
+      // DO-35 de vidrio: 3,8 × 1,9 mm, patas de 0,5 mm; la banda negra del lado del cátodo
+      const dims = { len: 3.8, dia: 1.9, lead: 0.5 };
+      const mark = `C${String(part.model.zener.vz).replace(".", "V")}`;
+      this.makeAxial(o.group, ha, hk, dims, diodeBodyGeometry, () => new THREE.MeshStandardMaterial({ map: zenerBodyTexture(burned, mark, this.hidden), transparent: true, roughness: 0.12, metalness: 0.05 }));
     } else {
       o.led = null;
       // DO-41: cuerpo de 5,2 × 2,7 mm, patas de 0,8 mm; la banda queda del lado del cátodo
@@ -551,6 +575,73 @@ export class Breadboard3D {
     const a = this.holeLocal(o.def.legs.a);
     const b = this.holeLocal(o.def.legs.b);
     return this.group.localToWorld(a.add(b).multiplyScalar(0.5).setY((BB_H + 8) * MM));
+  }
+
+  private addBjt(def: BjtDef, part: BjtPart): void {
+    const o = { group: new THREE.Group(), key: "", def };
+    this.bjtObjs.set(def.id, o);
+    this.makeBjtMeshes(o, part);
+    this.parts.add(o.group);
+  }
+  private bjtKey(part: BjtPart): string {
+    return `${part.type}|${part.state}`;
+  }
+  private makeBjtMeshes(o: { group: THREE.Group; key: string; def: BjtDef }, part: BjtPart): void {
+    o.group.clear();
+    const { c, b, e } = o.def.legs;
+    const t = buildTo92(part.model, { c: this.holeLocal(c), b: this.holeLocal(b), e: this.holeLocal(e) }, part.state === "quemado");
+    o.group.add(t.group);
+    shadows(o.group, true, false);
+    tag(o.group, `bjt:${part.id}`);
+    o.key = this.bjtKey(part);
+  }
+  /** Reconstruye un transistor si cambió de tipo o se quemó. */
+  syncBjt(part: BjtPart): void {
+    const o = this.bjtObjs.get(part.id);
+    if (o && o.key !== this.bjtKey(part)) this.makeBjtMeshes(o, part);
+  }
+  /** Agujeros [colector, base, emisor]. */
+  bjtHoles(id: string): [string, string, string] | null {
+    const o = this.bjtObjs.get(id);
+    return o ? [o.def.legs.c, o.def.legs.b, o.def.legs.e] : null;
+  }
+  bjtCenterWorld(id: string): THREE.Vector3 | null {
+    const o = this.bjtObjs.get(id);
+    if (!o) return null;
+    return this.group.localToWorld(this.holeLocal(o.def.legs.b).setY((BB_H + 6) * MM));
+  }
+
+  private addPot(def: PotDef, part: PotPart): void {
+    const o = { group: new THREE.Group(), key: "", def, knob: new THREE.Group() };
+    this.potObjs.set(def.id, o);
+    this.makePotMeshes(o, part);
+    this.parts.add(o.group);
+  }
+  private potKey(part: PotPart): string {
+    return `${part.nominal}|${this.hidden}`;
+  }
+  private makePotMeshes(o: { group: THREE.Group; key: string; def: PotDef; knob: THREE.Group }, part: PotPart): void {
+    o.group.clear();
+    const { a, w, b } = o.def.legs;
+    const p = buildPot(part.nominal, this.holeLocal(a), this.holeLocal(w), this.holeLocal(b), this.hidden);
+    o.group.add(p.group);
+    o.knob = p.knob;
+    shadows(o.group, true, false);
+    tag(o.group, `pot:${part.id}`);
+    o.key = this.potKey(part);
+    o.knob.rotation.y = potKnobAngle(part.pos);
+  }
+  /** Gira la perilla a la posición del cursor (y reconstruye si cambió el valor). */
+  syncPot(part: PotPart): void {
+    const o = this.potObjs.get(part.id);
+    if (!o) return;
+    if (o.key !== this.potKey(part)) this.makePotMeshes(o, part);
+    o.knob.rotation.y = potKnobAngle(part.pos);
+  }
+  /** Agujeros [a, cursor, b]. */
+  potHoles(id: string): [string, string, string] | null {
+    const o = this.potObjs.get(id);
+    return o ? [o.def.legs.a, o.def.legs.w, o.def.legs.b] : null;
   }
 
   /** Reconstruye un resistor si cambió su valor, potencia o estado. */

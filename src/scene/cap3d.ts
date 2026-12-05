@@ -67,7 +67,7 @@ function topTexture(burst: boolean): THREE.CanvasTexture {
 }
 
 /** Pata que baja del componente al agujero, con un codo si hay que abrirla o cerrarla. */
-function lead(from: THREE.Vector3, hole: THREE.Vector3, r: number): THREE.Mesh {
+export function lead(from: THREE.Vector3, hole: THREE.Vector3, r: number): THREE.Mesh {
   const below = hole.clone();
   below.y -= 3 * MM;
   const knee = new THREE.Vector3(hole.x, from.y - 1.2 * MM, hole.z);

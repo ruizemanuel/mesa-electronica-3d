@@ -81,7 +81,7 @@ scene.add(fgen3d.group);
 const bb = new Breadboard3D();
 bb.group.position.set(-0.02, BENCH_TOP, 0.1);
 scene.add(bb.group);
-bb.build(bench.circuit, bench.parts, bench.diodes, bench.caps);
+bb.build(bench.circuit, bench);
 
 const probes: Record<ProbeId, Holdable> = {
   red: new Probe3D("red", "#c8261f"),
@@ -206,7 +206,7 @@ function syncUrl(): void {
   history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
 }
 function rebuildBoard(): void {
-  bb.build(bench.circuit, bench.parts, bench.diodes, bench.caps, session !== null);
+  bb.build(bench.circuit, bench, session !== null);
   buildGenPins();
   setHolding(null);
 }
@@ -414,6 +414,13 @@ bench.on((e) => {
         : `<b>${e.id} se quemó</b> (circuito abierto): la juntura pasó su temperatura máxima con ${formatSI(e.peak, "A", 2)}.`,
       "bad",
     );
+  } else if (e.kind === "bjtBurn") {
+    audio.pop(0.7);
+    const part = bench.bjts.get(e.id)!;
+    toast(
+      `<b>${e.id} se quemó</b> (quedó abierto): disipó más de lo que aguanta la cápsula TO-92 (${formatSI(part.model.pd, "W")} a 25 °C) y la juntura pasó los ${part.model.tjMax} °C. Llegó a ${formatSI(e.peak, "A", 2)} de colector.`,
+      "bad",
+    );
   } else if (e.kind === "capBurst") {
     audio.pop(0.9);
     toast(`<b>${e.id} se infló</b>: la fuga con la polaridad invertida lo calentó hasta abrir la válvula de seguridad. Quedó abierto: reemplazalo en el panel.`, "bad");
@@ -452,7 +459,7 @@ function targetFromPick(p: PickHit | null): ProbeTarget {
     const hole = bb.nearestHole(p.hit.point, 1.6);
     return hole ? { kind: "hole", hole } : null;
   }
-  if (p.id.startsWith("resistor:") || p.id.startsWith("jumper:") || p.id.startsWith("diode:") || p.id.startsWith("cap:")) {
+  if (/^(resistor|jumper|diode|cap|bjt|pot):/.test(p.id)) {
     // primero el agujero que está realmente bajo el cursor (el rayo cortando la superficie)
     const onBoard = holeUnderRay();
     if (onBoard) return { kind: "hole", hole: onBoard };
@@ -462,7 +469,11 @@ function targetFromPick(p: PickHit | null): ProbeTarget {
         ? bb.diodeHoles(p.id.slice(6))
         : p.id.startsWith("cap:")
           ? bb.capHoles(p.id.slice(4))
-          : (() => {
+          : p.id.startsWith("bjt:")
+            ? bb.bjtHoles(p.id.slice(4))
+            : p.id.startsWith("pot:")
+              ? bb.potHoles(p.id.slice(4))
+              : (() => {
             const o = bb.jumperObjs.get(p.id.slice(7));
             return o ? [o.def.a, o.def.b] : null;
           })();
@@ -611,7 +622,24 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const legs = m.led ? `Ánodo (pata larga) en ${ha} · cátodo (lado plano) en ${hk}` : `Ánodo en ${ha} · cátodo (banda) en ${hk}`;
       const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
       const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
-      return `<b>${part.id}</b> ${DIODE_LABEL[part.type]}${m.led ? " 5 mm" : " · 1 A / 1000 V"}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}`;
+      const label = m.zener && session ? "Zener (tensión tapada)" : DIODE_LABEL[part.type];
+      const rating = m.led ? " 5 mm" : m.zener ? " · 500 mW" : " · 1 A / 1000 V";
+      return `<b>${part.id}</b> ${label}${rating}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}`;
+    }
+    if (id.startsWith("bjt:")) {
+      const part = bench.bjts.get(id.slice(4))!;
+      const [hc, hb, he] = bb.bjtHoles(part.id) ?? ["", "", ""];
+      const m = part.model;
+      const order = m.pinout.map((x) => x.toUpperCase()).join("-");
+      const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : "";
+      const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
+      return `<b>${part.id}</b> ${m.name} · NPN TO-92${state}<br><span class="k">C en ${hc} · B en ${hb} · E en ${he} · mirando la cara plana: ${order}</span><br>${temp}máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
+    }
+    if (id.startsWith("pot:")) {
+      const part = bench.pots.get(id.slice(4))!;
+      const [ha, hw, hb] = bb.potHoles(part.id) ?? ["", "", ""];
+      const value = session ? "valor tapado" : `${formatSI(part.nominal, "Ω")} lineal`;
+      return `<b>${part.id}</b> potenciómetro ${value} · cursor al ${Math.round(part.pos * 100)} %<br><span class="k">Extremos en ${ha} y ${hb} · cursor en ${hw}</span><br><span class="k">${KNOB_HELP}</span>`;
     }
     if (id.startsWith("cap:")) {
       const part = bench.caps.get(id.slice(4))!;
@@ -708,7 +736,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     void ev;
   },
   wantsWheel(p) {
-    return p.id === "dmm:dial" || p.id.startsWith("psu:knob:") || p.id.startsWith("scope:knob:") || p.id === "fgen:knob";
+    return p.id === "dmm:dial" || p.id.startsWith("psu:knob:") || p.id.startsWith("scope:knob:") || p.id === "fgen:knob" || p.id.startsWith("pot:");
   },
   wheel(p, delta, ev) {
     if (p.id === "dmm:dial") {
@@ -740,6 +768,11 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       audio.click();
       return true;
     }
+    if (p.id.startsWith("pot:")) {
+      const pot = bench.pots.get(p.id.slice(4));
+      if (pot) bench.setPot(pot.id, pot.pos - delta * (ev.shiftKey ? 0.1 : ev.altKey ? 0.002 : 0.02));
+      return true;
+    }
     return false;
   },
   canDrag(p) {
@@ -755,7 +788,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       }
       return true;
     }
-    return p.id.startsWith("psu:knob:") || p.id.startsWith("scope:knob:") || p.id === "fgen:knob";
+    return p.id.startsWith("psu:knob:") || p.id.startsWith("scope:knob:") || p.id === "fgen:knob" || p.id.startsWith("pot:");
   },
   drag(p, dy, ev) {
     if (p.id === "scope:screen") {
@@ -778,6 +811,11 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       return;
     }
     const mult = ev.shiftKey ? 10 : ev.altKey ? 0.1 : 1;
+    if (p.id.startsWith("pot:")) {
+      const pot = bench.pots.get(p.id.slice(4));
+      if (pot) bench.setPot(pot.id, pot.pos + dy * 0.004 * mult);
+      return;
+    }
     if (p.id === "psu:knob:V") bench.psu.setVoltage(bench.psu.vset + dy * 0.02 * mult, bench.time);
     else bench.psu.setCurrent(bench.psu.iset + dy * 0.002 * mult, bench.time);
     panel.syncPsuInputs();
@@ -927,12 +965,15 @@ function stepFrame(dt: number): void {
   for (const part of bench.parts.values()) bb.syncResistor(part);
   for (const part of bench.diodes.values()) bb.syncDiode(part);
   for (const part of bench.caps.values()) bb.syncCap(part);
+  for (const part of bench.bjts.values()) bb.syncBjt(part);
+  for (const part of bench.pots.values()) bb.syncPot(part);
   bb.updateLeds(bench.diodes);
   for (const [id, present] of bench.jumperPresent) bb.setJumper(id, present);
   bb.setSmoke([
     ...[...bench.parts.values()].filter((p) => p.state === "humo" || (p.state === "quemado" && p.tempC > 120)).map((p) => bb.resistorCenterWorld(p.id)!),
     ...[...bench.diodes.values()].filter((p) => p.state === "quemado" && p.tempC > 90).map((p) => bb.diodeCenterWorld(p.id)!),
     ...[...bench.caps.values()].filter((p) => p.state === "inflado" && p.tempC > 90).map((p) => bb.capCenterWorld(p.id)!),
+    ...[...bench.bjts.values()].filter((p) => p.state === "quemado" && p.tempC > 90).map((p) => bb.bjtCenterWorld(p.id)!),
   ]);
   bb.tick(dt);
 
@@ -1016,4 +1057,4 @@ if (CAPTURE) {
 }
 
 // para depurar desde la consola
-if (import.meta.env.DEV || CAPTURE) Object.assign(window, { bench, world, bb, dmm3d, psu3d, scope3d, fgen3d, THREE, quality, exercise: () => session });
+if (import.meta.env.DEV || CAPTURE) Object.assign(window, { bench, world, bb, panel, dmm3d, psu3d, scope3d, fgen3d, THREE, quality, exercise: () => session });
