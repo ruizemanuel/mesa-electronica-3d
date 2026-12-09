@@ -61,24 +61,32 @@ export interface ResistorDef {
   id: string;
   legs: Legs<"resistor">;
   spec: ResistorSpec;
+  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
+  sample?: number;
 }
 export interface DiodeDef {
   kind: "diode";
   id: string;
   legs: Legs<"diode">;
   type: DiodeType;
+  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
+  sample?: number;
 }
 export interface CapacitorDef {
   kind: "capacitor";
   id: string;
   legs: Legs<"capacitor">;
   nominal: number;
+  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
+  sample?: number;
 }
 export interface BjtDef {
   kind: "bjt";
   id: string;
   legs: Legs<"bjt">;
   type: BjtType;
+  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
+  sample?: number;
 }
 export interface PotDef {
   kind: "pot";
@@ -87,6 +95,8 @@ export interface PotDef {
   nominal: number;
   /** Posición inicial del cursor (0 = junto a la pata a; por defecto, al medio). */
   pos?: number;
+  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
+  sample?: number;
 }
 export type PartDef = ResistorDef | DiodeDef | CapacitorDef | BjtDef | PotDef;
 export type PartOf<K extends PartKind> = Extract<PartDef, { kind: K }>;
@@ -127,8 +137,10 @@ export interface JumperDef {
 }
 /** Dónde quedan las pinzas del cable del generador y cómo arranca configurado. */
 export interface GenDef {
-  pos: string;
-  neg: string;
+  /** Agujero de la pinza roja (en un circuito libre puede faltar: la pinza está sin colocar). */
+  pos?: string;
+  /** Agujero de la pinza negra (ídem). */
+  neg?: string;
   wave: Wave;
   freq: number;
   vpp: number;
@@ -144,7 +156,7 @@ export interface ScopeDef {
   ch: [{ vdiv: number; pos: number; on?: boolean; coupling?: Coupling }, { vdiv: number; pos: number; on?: boolean; coupling?: Coupling }];
   trig: { src: 0 | 1; level: number; slope?: Slope };
 }
-export type CircuitGroup = "Resistores" | "Diodos y LED" | "Capacitores y señales" | "Transistores";
+export type CircuitGroup = "Resistores" | "Diodos y LED" | "Capacitores y señales" | "Transistores" | "Armado libre";
 /** Cálculos y tarjetas extra del panel: τ, filtro, rectificador, curvas de salida del transistor. */
 export type Analysis = "rc" | "lowpass" | "rectifier" | "curves";
 
@@ -163,6 +175,8 @@ export interface CircuitDef {
   analysis?: Analysis;
   jumpers: JumperDef[];
   tasks: string[];
+  /** Circuito libre: semilla del sorteo por pieza. */
+  seed?: number;
 }
 
 const res = (id: string, a: string, b: string, spec: ResistorSpec): ResistorDef => ({ kind: "resistor", id, legs: { a, b }, spec });

@@ -127,8 +127,8 @@ let genPinTop: { pos: THREE.Vector3; neg: THREE.Vector3 } | null = null;
 function buildGenPins(): void {
   genPins.clear();
   const g = bench.circuit.gen;
-  genPinTop = g ? { pos: makePin("#c62a22", g.pos, genPins), neg: makePin("#1b1b1b", g.neg, genPins) } : null;
-  cables.genRed.mesh.visible = cables.genBlack.mesh.visible = !!g;
+  genPinTop = g?.pos && g.neg ? { pos: makePin("#c62a22", g.pos, genPins), neg: makePin("#1b1b1b", g.neg, genPins) } : null;
+  cables.genRed.mesh.visible = cables.genBlack.mesh.visible = !!genPinTop;
 }
 buildGenPins();
 

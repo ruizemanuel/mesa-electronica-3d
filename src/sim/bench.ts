@@ -420,7 +420,7 @@ export class Bench {
    */
   groundLoop(): boolean {
     const g = this.circuit.gen;
-    if (!g || !this.probes.sgnd) return false;
+    if (!g?.neg || !this.probes.sgnd) return false;
     return this.netOf(this.probes.sgnd, "probe:sgnd") !== netOfHole(g.neg);
   }
 
@@ -494,11 +494,11 @@ export class Bench {
     // generador: salida de 50 Ω referida a tierra; con OUTPUT apagado el relé la desconecta
     const g = this.circuit.gen;
     if (g) {
-      net.r("lead:gen-", EARTH, netOfHole(g.neg), small(LEAD_GEN));
+      if (g.neg) net.r("lead:gen-", EARTH, netOfHole(g.neg), small(LEAD_GEN));
       if (this.gen.output) {
         net.v("gen:V", "gen:int", EARTH, opts.genValue ?? this.gen.valueAt(this.genStep / this.genSteps));
         net.r("gen:rout", "gen:int", "gen:out", ideal ? this.gen.rout : this.gen.rout);
-        net.r("lead:gen+", "gen:out", netOfHole(g.pos), small(LEAD_GEN));
+        if (g.pos) net.r("lead:gen+", "gen:out", netOfHole(g.pos), small(LEAD_GEN));
       }
     }
     // osciloscopio: 10 MΩ de cada punta a tierra, y el cablecito de masa

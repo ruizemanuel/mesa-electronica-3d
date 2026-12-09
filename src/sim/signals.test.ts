@@ -246,7 +246,7 @@ describe("Circuitos con capacitores en el banco", () => {
   it("las definiciones nuevas usan agujeros válidos y empiezan con el generador apagado", () => {
     for (const c of CIRCUITS.filter((x) => partsOf(x, "capacitor").length || x.gen)) {
       for (const k of partsOf(c, "capacitor")) expect(isValidHole(k.legs.a) && isValidHole(k.legs.b)).toBe(true);
-      expect(isValidHole(c.gen!.pos) && isValidHole(c.gen!.neg)).toBe(true);
+      expect(isValidHole(c.gen!.pos!) && isValidHole(c.gen!.neg!)).toBe(true);
       for (const h of [c.scope?.ch1, c.scope?.ch2, c.scope?.gnd]) if (h) expect(isValidHole(h)).toBe(true);
       const b = new Bench();
       b.loadCircuit(c.id);
