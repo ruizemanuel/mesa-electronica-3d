@@ -1,6 +1,6 @@
 import type { Bench, ProbeTarget } from "./bench";
 import { BJT_MODELS, BJT_TYPES, type BjtType } from "./bjt";
-import { kindOf } from "./capacitor";
+import { CAP_VALUES, kindOf } from "./capacitor";
 import {
   BB_COLS,
   RAILS,
@@ -17,7 +17,10 @@ import {
   type ScopeDef,
 } from "./circuits";
 import { DIODE_TYPES, type DiodeType } from "./diode";
-import type { PowerRating } from "./resistor";
+import { FunctionGenerator, WAVES } from "./fgen";
+import { POT_VALUES } from "./pot";
+import { eSeriesValues, type PowerRating } from "./resistor";
+import { HDIVS, TDIVS, VDIVS } from "./scope";
 
 /**
  * Modelo de edición del armado libre: funciones puras sobre un circuito libre. Las que editan devuelven un
@@ -195,6 +198,127 @@ export function checkPlacement(def: CircuitDef, holes: string[], ignore?: string
     }
   }
   if (ignore === undefined && def.parts.length + def.jumpers.length >= LIMITS.items) return `Llegaste al máximo de ${LIMITS.items} piezas y puentes.`;
+  return null;
+}
+
+// ------------------------------------------------------------------ validación de un circuito entero
+
+/**
+ * Ids de los `n` puentes de un circuito que viene de un link: J1, J2… saltando los que ya usan las piezas. El link no
+ * guarda ids de puentes (salen de la posición), así que ESTE ORDEN ES PARTE DEL FORMATO: no cambiarlo. `freeFromGuided`
+ * numera igual los puentes de la copia de un guía, para que la copia sobreviva intacta a la ida y vuelta por el link.
+ */
+export function jumperIds(parts: PartDef[], n: number): string[] {
+  const used = new Set(parts.map((p) => p.id));
+  const out: string[] = [];
+  for (let k = 1; out.length < n; k++) if (!used.has(`J${k}`)) out.push(`J${k}`);
+  return out;
+}
+
+/** Valores de resistencia que ofrece el panel. */
+const RES_VALUES = eSeriesValues(10, 1e7);
+const RES_TOLERANCES = [0.05, 0.01];
+const RES_POWERS = [0.25, 0.5, 1, 2];
+const COUPLINGS = ["DC", "AC", "GND"];
+const SLOPES = ["rise", "fall"];
+/** Topes de los controles del osciloscopio: la posición vertical de un canal, en divisiones. */
+const SCOPE_POS_MAX = 4;
+/** Límites del generador (los de la mesa: frecuencia, y la salida de ±10 V). */
+const GEN_LIMITS = new FunctionGenerator();
+
+const near = (x: number, v: number): boolean => Math.abs(x - v) <= Math.abs(x) * 1e-9;
+/** ¿Está `v` en la lista, con una tolerancia relativa de 1e-9? Los números del link son finitos, pero NaN e infinitos no entran. */
+const inList = (list: readonly number[], v: number): boolean => Number.isFinite(v) && list.some((x) => near(x, v));
+const within = (v: number, lo: number, hi: number): boolean => Number.isFinite(v) && v >= lo && v <= hi;
+/** Un agujero bien escrito: dentro del protoboard y sin ceros de más ("01a" y "1a" serían el mismo agujero con dos nombres). */
+const holeOk = (h: string): boolean => isValidHole(h) && !/(^|:)0/.test(h);
+
+/** Valores de una pieza dentro de lo que ofrece el panel (el id ya está validado). */
+function checkPartValues(p: PartDef): string | null {
+  switch (p.kind) {
+    case "resistor":
+      if (!inList(RES_VALUES, p.spec.nominal)) return `${p.id}: valor de resistencia fuera de la lista.`;
+      if (!RES_TOLERANCES.includes(p.spec.tolerance)) return `${p.id}: tolerancia fuera de la lista.`;
+      if (!RES_POWERS.includes(p.spec.power)) return `${p.id}: potencia fuera de la lista.`;
+      return null;
+    case "diode":
+      return (DIODE_TYPES as string[]).includes(p.type) ? null : `${p.id}: tipo de diodo desconocido.`;
+    case "capacitor":
+      return inList(CAP_VALUES, p.nominal) ? null : `${p.id}: valor de capacidad fuera de la lista.`;
+    case "bjt":
+      return (BJT_TYPES as string[]).includes(p.type) ? null : `${p.id}: tipo de transistor desconocido.`;
+    case "pot":
+      if (!inList(POT_VALUES, p.nominal)) return `${p.id}: valor del potenciómetro fuera de la lista.`;
+      if (p.pos !== undefined && !within(p.pos, 0, 1)) return `${p.id}: posición del cursor fuera de 0…1.`;
+      return null;
+  }
+}
+
+/**
+ * ¿Es válido este circuito libre? Devuelve null si lo es, o el motivo (para el diagnóstico y los tests; no se muestra).
+ * Es la puerta de entrada de los links: lo que viene de ahí es entrada no confiable, así que se exige todo lo que el
+ * panel y la bandeja garantizan al armar a mano. Agujeros bien escritos, sin superposiciones (patas, el cuerpo del
+ * potenciómetro, puentes y pinzas del generador: ver `overlaps`), ids con `ID_RE` y únicos entre piezas y puentes, los
+ * topes de `LIMITS`, y valores, tipos y ajustes de las listas y los rangos del panel. Las consignas cuentan como las
+ * escribe el autor, una por línea. Un número de muestra vale como 0 si falta (es el sorteo que da el banco).
+ */
+export function validateFree(fc: FreeCircuit): string | null {
+  const d = fc.def;
+  if (!Number.isSafeInteger(fc.nextSample) || fc.nextSample < 1) return "La cuenta de muestras no es válida.";
+  if (d.seed === undefined || !Number.isSafeInteger(d.seed) || d.seed < 0) return "La semilla no es válida.";
+  if (d.name.length > LIMITS.title) return `El título pasa de ${LIMITS.title} caracteres.`;
+  if (d.tasks.join("\n").length > LIMITS.tasks) return `Las consignas pasan de ${LIMITS.tasks} caracteres.`;
+  if (d.parts.length + d.jumpers.length > LIMITS.items) return `Hay más de ${LIMITS.items} ítems (piezas y puentes).`;
+
+  const ids = new Set<string>();
+  for (const id of [...d.parts.map((p) => p.id), ...d.jumpers.map((j) => j.id)]) {
+    if (!ID_RE.test(id)) return "Hay un id con formato inválido.";
+    if (ids.has(id)) return `El id ${id} está repetido.`;
+    ids.add(id);
+  }
+
+  // los agujeros se validan antes de pedir la huella de las piezas (`holePitch` no acepta agujeros inválidos)
+  for (const p of d.parts) if (!legHoles(p).every(holeOk)) return `La pieza ${p.id} tiene un agujero fuera del protoboard o mal escrito.`;
+  for (const j of d.jumpers) if (!holeOk(j.a) || !holeOk(j.b)) return `El puente ${j.id} tiene un agujero fuera del protoboard o mal escrito.`;
+  for (const [what, hole] of [["pinza roja", d.gen?.pos], ["pinza negra", d.gen?.neg], ["punta CH1", d.scope?.ch1], ["punta CH2", d.scope?.ch2], ["punta de masa", d.scope?.gnd]] as const) {
+    if (hole !== undefined && !holeOk(hole)) return `La ${what} tiene un agujero fuera del protoboard o mal escrito.`;
+  }
+  const dup = overlaps(d);
+  if (dup.length > 0) return `El agujero ${dup[0]} está ocupado por más de una pieza.`;
+
+  for (const p of d.parts) {
+    const sample = p.sample ?? 0;
+    if (!Number.isSafeInteger(sample) || sample < 0 || sample >= fc.nextSample) return `${p.id}: número de muestra no válido.`;
+    const why = checkPartValues(p);
+    if (why) return why;
+  }
+  const colors = Object.values(WIRE);
+  for (const j of d.jumpers) if (!colors.includes(j.color)) return `El puente ${j.id} tiene un color fuera de la paleta.`;
+
+  if (!within(d.vset, 0, 30)) return "La tensión de la fuente tiene que estar entre 0 y 30 V.";
+  if (!within(d.iset, 0, 3)) return "El límite de corriente de la fuente tiene que estar entre 0 y 3 A.";
+
+  const g = d.gen;
+  if (!g) return "Falta el generador.";
+  if (!WAVES.includes(g.wave)) return "La onda del generador no existe.";
+  if (!within(g.freq, GEN_LIMITS.fMin, GEN_LIMITS.fMax)) return "La frecuencia del generador está fuera de rango.";
+  if (!within(g.vpp, 0, 2 * GEN_LIMITS.vLimit)) return "La amplitud del generador está fuera de rango.";
+  if (!within(g.offset, -GEN_LIMITS.vLimit, GEN_LIMITS.vLimit)) return "El offset del generador está fuera de rango.";
+
+  const s = d.scope;
+  if (s) {
+    if (!inList(TDIVS, s.tdiv)) return "La base de tiempo del osciloscopio no está en la lista.";
+    const hmax = (HDIVS / 2) * s.tdiv * (1 + 1e-9);
+    if (s.hpos !== undefined && !within(s.hpos, -hmax, hmax)) return "La posición horizontal del osciloscopio está fuera de rango.";
+    for (const c of s.ch) {
+      if (!inList(VDIVS, c.vdiv)) return "Los V/div de un canal del osciloscopio no están en la lista.";
+      if (!within(c.pos, -SCOPE_POS_MAX, SCOPE_POS_MAX)) return "La posición vertical de un canal está fuera de rango.";
+      if (c.coupling !== undefined && !COUPLINGS.includes(c.coupling)) return "El acoplamiento de un canal no existe.";
+    }
+    if (s.trig.src !== 0 && s.trig.src !== 1) return "El canal de disparo no existe.";
+    if (!Number.isFinite(s.trig.level)) return "El nivel de disparo no es un número válido.";
+    if (s.trig.slope !== undefined && !SLOPES.includes(s.trig.slope)) return "El flanco de disparo no existe.";
+  }
   return null;
 }
 
@@ -461,9 +585,30 @@ export function snapshot(b: Bench, fc: FreeCircuit): FreeCircuit {
 }
 
 /**
+ * Los puentes de un circuito que viene de un guía pasan a llamarse J1…Jn (ver `jumperIds`: el link no guarda ids de
+ * puentes) y las consignas que nombraban a un puente con su id viejo (JL, JC…) siguen al id nuevo.
+ */
+function renumberJumpers(fc: FreeCircuit): FreeCircuit {
+  const ids = jumperIds(fc.def.parts, fc.def.jumpers.length);
+  const renamed = new Map<string, string>();
+  fc.def.jumpers.forEach((j, i) => {
+    if (j.id !== ids[i]) renamed.set(j.id, ids[i]);
+    j.id = ids[i];
+  });
+  if (renamed.size > 0) {
+    // sin lookbehind (Safari viejo no lo tiene): el carácter anterior se captura y se devuelve
+    const mention = new RegExp(`(^|[^A-Za-z0-9])(${[...renamed.keys()].join("|")})(?![A-Za-z0-9])`, "g");
+    fc.def.tasks = fc.def.tasks.map((t) => t.replace(mention, (_all, before: string, id: string) => before + (renamed.get(id) ?? id)));
+  }
+  return fc;
+}
+
+/**
  * La copia libre de un circuito guía, con los valores y los tipos que tiene ahora en la mesa. La orientación
  * pasa a las patas (diodos, electrolíticos y TO-92 dados vuelta), cada pieza recibe su número de muestra
- * (1 a n: los valores reales de la copia son otros) y el generador y el osciloscopio salen de la mesa.
+ * (1 a n: los valores reales de la copia son otros) y el generador y el osciloscopio salen de la mesa. Los puentes
+ * quedan numerados J1…Jn y con el arco que da `jumperArc`, como los de cualquier circuito libre: así la copia vuelve
+ * idéntica de un link (que no guarda ni ids ni arcos).
  */
 export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
   const src = b.circuit;
@@ -488,7 +633,7 @@ export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
         return { kind: "pot", id: p.id, legs: { ...p.legs }, nominal: b.pots.get(p.id)?.nominal ?? p.nominal, ...(p.pos === undefined ? {} : { pos: p.pos }), sample };
     }
   });
-  const jumpers: JumperDef[] = src.jumpers.map((j) => ({ ...j }));
+  const jumpers: JumperDef[] = src.jumpers.map((j) => ({ ...j, arc: jumperArc(j.a, j.b) }));
   const base: FreeCircuit = {
     def: {
       id: FREE_ID,
@@ -506,7 +651,8 @@ export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
     nextSample: parts.length + 1,
     hidden: false,
   };
-  return snapshot(b, base);
+  // `snapshot` lee si cada puente está puesto con los ids del guía: se renumeran después
+  return renumberJumpers(snapshot(b, base));
 }
 
 /**
