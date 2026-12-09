@@ -175,6 +175,27 @@ export function threeLegHoles(first: string): [string, string, string] | null {
 
 // ------------------------------------------------------------------ validación
 
+/** ¿Quedan las dos patas de una pieza más lejos de lo que llegan (`LIMITS.span`, en agujeros)? Los agujeros tienen que ser válidos. */
+function tooLong(a: string, b: string): boolean {
+  const pa = holePitch(a);
+  const pb = holePitch(b);
+  return Math.hypot(pa.x - pb.x, pa.y - pb.y) > LIMITS.span + 1e-9;
+}
+
+/** ¿Tres agujeros en tres columnas seguidas de la misma fila a–j, en un sentido o en el otro? (TO-92 y potenciómetro) */
+function threeInARow(holes: string[]): boolean {
+  const cols: number[] = [];
+  let row = "";
+  for (const h of holes) {
+    const m = HOLE_RE.exec(h);
+    if (!m || (row && m[2] !== row)) return false;
+    row = m[2];
+    cols.push(Number(m[1]));
+  }
+  const step = cols[1] - cols[0];
+  return Math.abs(step) === 1 && cols[2] - cols[1] === step;
+}
+
 /**
  * ¿Se puede clavar algo en estos agujeros (patas de una pieza, su huella o los dos extremos de un puente)?
  * Devuelve null si se puede, o el aviso para el usuario. `ignore` es el id del ítem que se está moviendo
@@ -191,29 +212,13 @@ export function checkPlacement(def: CircuitDef, holes: string[], ignore?: string
   }
   if (holes.length === 2) {
     if (holes[0] === holes[1]) return "Las dos patas no pueden ir en el mismo agujero.";
-    if (!opts.jumper) {
-      const a = holePitch(holes[0]);
-      const b = holePitch(holes[1]);
-      if (Math.hypot(a.x - b.x, a.y - b.y) > LIMITS.span + 1e-9) return `Demasiado largo: las patas no llegan (máx. ${LIMITS.span} agujeros).`;
-    }
+    if (!opts.jumper && tooLong(holes[0], holes[1])) return `Demasiado largo: las patas no llegan (máx. ${LIMITS.span} agujeros).`;
   }
   if (ignore === undefined && def.parts.length + def.jumpers.length >= LIMITS.items) return `Llegaste al máximo de ${LIMITS.items} piezas y puentes.`;
   return null;
 }
 
 // ------------------------------------------------------------------ validación de un circuito entero
-
-/**
- * Ids de los `n` puentes de un circuito que viene de un link: J1, J2… saltando los que ya usan las piezas. El link no
- * guarda ids de puentes (salen de la posición), así que ESTE ORDEN ES PARTE DEL FORMATO: no cambiarlo. `freeFromGuided`
- * numera igual los puentes de la copia de un guía, para que la copia sobreviva intacta a la ida y vuelta por el link.
- */
-export function jumperIds(parts: PartDef[], n: number): string[] {
-  const used = new Set(parts.map((p) => p.id));
-  const out: string[] = [];
-  for (let k = 1; out.length < n; k++) if (!used.has(`J${k}`)) out.push(`J${k}`);
-  return out;
-}
 
 /** Valores de resistencia que ofrece el panel. */
 const RES_VALUES = eSeriesValues(10, 1e7);
@@ -257,9 +262,11 @@ function checkPartValues(p: PartDef): string | null {
 /**
  * ¿Es válido este circuito libre? Devuelve null si lo es, o el motivo (para el diagnóstico y los tests; no se muestra).
  * Es la puerta de entrada de los links: lo que viene de ahí es entrada no confiable, así que se exige todo lo que el
- * panel y la bandeja garantizan al armar a mano. Agujeros bien escritos, sin superposiciones (patas, el cuerpo del
- * potenciómetro, puentes y pinzas del generador: ver `overlaps`), ids con `ID_RE` y únicos entre piezas y puentes, los
- * topes de `LIMITS`, y valores, tipos y ajustes de las listas y los rangos del panel. Las consignas cuentan como las
+ * panel y la bandeja garantizan al armar a mano. Agujeros bien escritos, la forma de las piezas (las de dos patas no
+ * pasan de `LIMITS.span`; el TO-92 y el pote van en tres columnas seguidas de una fila, de menor a mayor o al revés),
+ * sin superposiciones (patas, el cuerpo del potenciómetro, puentes y pinzas del generador: ver `overlaps`), ids con
+ * `ID_RE` y únicos entre piezas y puentes, los topes de `LIMITS`, y valores, tipos y ajustes de las listas y los
+ * rangos del panel. Las consignas cuentan como las
  * escribe el autor, una por línea. Un número de muestra vale como 0 si falta (es el sorteo que da el banco).
  */
 export function validateFree(fc: FreeCircuit): string | null {
@@ -282,6 +289,13 @@ export function validateFree(fc: FreeCircuit): string | null {
   for (const j of d.jumpers) if (!holeOk(j.a) || !holeOk(j.b)) return `El puente ${j.id} tiene un agujero fuera del protoboard o mal escrito.`;
   for (const [what, hole] of [["pinza roja", d.gen?.pos], ["pinza negra", d.gen?.neg], ["punta CH1", d.scope?.ch1], ["punta CH2", d.scope?.ch2], ["punta de masa", d.scope?.gnd]] as const) {
     if (hole !== undefined && !holeOk(hole)) return `La ${what} tiene un agujero fuera del protoboard o mal escrito.`;
+  }
+  // la forma de cada pieza: las de dos patas no pasan de `LIMITS.span` y el TO-92 y el pote van en tres columnas seguidas
+  for (const p of d.parts) {
+    const holes = legHoles(p);
+    if (holes.length === 2 ? tooLong(holes[0], holes[1]) : !threeInARow(holes)) {
+      return holes.length === 2 ? `La pieza ${p.id} tiene las patas demasiado lejos (máx. ${LIMITS.span} agujeros).` : `La pieza ${p.id} tiene que ir en tres columnas seguidas de la misma fila.`;
+    }
   }
   const dup = overlaps(d);
   if (dup.length > 0) return `El agujero ${dup[0]} está ocupado por más de una pieza.`;
@@ -585,30 +599,10 @@ export function snapshot(b: Bench, fc: FreeCircuit): FreeCircuit {
 }
 
 /**
- * Los puentes de un circuito que viene de un guía pasan a llamarse J1…Jn (ver `jumperIds`: el link no guarda ids de
- * puentes) y las consignas que nombraban a un puente con su id viejo (JL, JC…) siguen al id nuevo.
- */
-function renumberJumpers(fc: FreeCircuit): FreeCircuit {
-  const ids = jumperIds(fc.def.parts, fc.def.jumpers.length);
-  const renamed = new Map<string, string>();
-  fc.def.jumpers.forEach((j, i) => {
-    if (j.id !== ids[i]) renamed.set(j.id, ids[i]);
-    j.id = ids[i];
-  });
-  if (renamed.size > 0) {
-    // sin lookbehind (Safari viejo no lo tiene): el carácter anterior se captura y se devuelve
-    const mention = new RegExp(`(^|[^A-Za-z0-9])(${[...renamed.keys()].join("|")})(?![A-Za-z0-9])`, "g");
-    fc.def.tasks = fc.def.tasks.map((t) => t.replace(mention, (_all, before: string, id: string) => before + (renamed.get(id) ?? id)));
-  }
-  return fc;
-}
-
-/**
  * La copia libre de un circuito guía, con los valores y los tipos que tiene ahora en la mesa. La orientación
  * pasa a las patas (diodos, electrolíticos y TO-92 dados vuelta), cada pieza recibe su número de muestra
  * (1 a n: los valores reales de la copia son otros) y el generador y el osciloscopio salen de la mesa. Los puentes
- * quedan numerados J1…Jn y con el arco que da `jumperArc`, como los de cualquier circuito libre: así la copia vuelve
- * idéntica de un link (que no guarda ni ids ni arcos).
+ * conservan sus ids y llevan el arco que da `jumperArc`, como los de cualquier circuito libre: el link no guarda arcos.
  */
 export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
   const src = b.circuit;
@@ -651,8 +645,7 @@ export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
     nextSample: parts.length + 1,
     hidden: false,
   };
-  // `snapshot` lee si cada puente está puesto con los ids del guía: se renumeran después
-  return renumberJumpers(snapshot(b, base));
+  return snapshot(b, base);
 }
 
 /**

@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
 import type { BjtType } from "./bjt";
-import { CIRCUITS, WIRE, legHoles, type BjtDef, type CapacitorDef, type ResistorDef } from "./circuits";
+import { CIRCUITS, WIRE, legHoles, type BjtDef, type CapacitorDef, type PartDef, type ResistorDef, type ScopeDef } from "./circuits";
 import {
   LIMITS,
   addJumper,
   addPart,
   defaultPart,
   emptyFree,
+  checkPlacement,
+  flipPart,
   footprint,
   freeFromGuided,
   jumperArc,
+  removeItem,
   setGenClip,
   setMeta,
   validateFree,
@@ -39,6 +42,52 @@ async function pack(text: string): Promise<string> {
 }
 const MINIMO = { s: 1, n: 1, t: "x", c: [], h: 0, v: [5, 0.1], p: [], j: [], g: ["", "", "sine", 1000, 1, 0] };
 const rawLink = (wire: unknown): Promise<string> => pack(JSON.stringify(wire));
+
+/** Inversa de `pack`: el JSON que lleva un link v1. */
+async function unpack(link: string): Promise<unknown> {
+  const b64 = link.slice(2).replaceAll("-", "+").replaceAll("_", "/");
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return JSON.parse(await new Response(stream).text());
+}
+
+/**
+ * El JSON v1 de un circuito, armado a mano con las claves cortas y SIN validar. Sirve para probar lo que el decodificador
+ * tiene que atajar (`encodeCircuit` no deja pasar un circuito inválido) y para fijar lo que escribe el codificador.
+ */
+function wireOf(fc: FreeCircuit): Record<string, unknown> {
+  const d = fc.def;
+  const g = d.gen!;
+  const colores = [WIRE.red, WIRE.black, WIRE.yellow, WIRE.green, WIRE.blue, WIRE.orange, WIRE.white];
+  const codigo = { resistor: "r", diode: "d", capacitor: "c", bjt: "q", pot: "p" } as const;
+  const valor = (p: PartDef): unknown[] => {
+    switch (p.kind) {
+      case "resistor":
+        return [p.spec.nominal, p.spec.tolerance, p.spec.power];
+      case "diode":
+      case "bjt":
+        return [p.type];
+      case "capacitor":
+        return [p.nominal];
+      case "pot":
+        return [p.nominal, p.pos];
+    }
+  };
+  const canal = (c: ScopeDef["ch"][number]) => [c.vdiv, c.pos, c.on ? 1 : 0, c.coupling];
+  const sc = d.scope;
+  return {
+    s: d.seed,
+    n: fc.nextSample,
+    t: d.name,
+    c: d.tasks,
+    h: fc.hidden ? 1 : 0,
+    v: [d.vset, d.iset],
+    p: d.parts.map((p) => [codigo[p.kind], p.id, p.sample, legHoles(p), ...valor(p)]),
+    j: d.jumpers.map((j) => [j.id, j.a, j.b, colores.indexOf(j.color), j.present === false ? 0 : 1]),
+    g: [g.pos ?? "", g.neg ?? "", g.wave, g.freq, g.vpp, g.offset],
+    ...(sc ? { o: [sc.ch1 ?? "", sc.ch2 ?? "", sc.gnd ?? "", sc.tdiv, sc.hpos, canal(sc.ch[0]), canal(sc.ch[1]), [sc.trig.src, sc.trig.level, sc.trig.slope]] } : {}),
+  };
+}
 
 /** Protoboard con `n` puentes en agujeros distintos (ids J1…Jn): para probar el tope de ítems. */
 function lleno(n: number): FreeCircuit {
@@ -80,6 +129,38 @@ describe("encodeCircuit / decodeCircuit", () => {
       expect(link, c.id).toMatch(/^1\.[A-Za-z0-9_-]+$/);
       expect(await decodeCircuit(link), c.id).toStrictEqual(fc);
     }
+  });
+
+  it("el codificador escribe el esquema v1: el JSON de cada copia guía es el armado a mano", async () => {
+    for (const c of CIRCUITS) {
+      const fc = copyOf(c.id);
+      expect(await unpack(await encodeCircuit(fc)), c.id).toStrictEqual(JSON.parse(JSON.stringify(wireOf(fc))));
+    }
+  });
+
+  it("encodeCircuit no arma el link de un circuito inválido: tira un Error común con el motivo", async () => {
+    const casos: [string, (fc: FreeCircuit) => void, RegExp][] = [
+      ["título de 81 caracteres", (fc) => (fc.def.name = "x".repeat(LIMITS.title + 1)), /título/],
+      ["agujero fuera del protoboard", (fc) => (fc.def.parts[0].legs = { a: "99z", b: "5d" } as never), /agujero/],
+      ["tensión de 31 V", (fc) => (fc.def.vset = 31), /fuente|tensión/],
+      ["valor fuera de la lista", (fc) => ((fc.def.parts[0] as ResistorDef).spec.nominal = 1234), /valor/],
+      ["id con formato inválido", (fc) => (fc.def.parts[0].id = "<img"), /id/],
+      ["sin semilla", (fc) => delete fc.def.seed, /semilla/],
+      ["sin generador", (fc) => delete fc.def.gen, /generador/],
+    ];
+    for (const [nombre, cambiar, razon] of casos) {
+      const fc = copyOf("emisor");
+      cambiar(fc);
+      const err = await encodeCircuit(fc).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err, nombre).toBeInstanceOf(Error);
+      expect(err, nombre).not.toBeInstanceOf(ShareError); // el que arma el link lee el motivo; el alumno ve el aviso del link roto
+      expect((err as Error).message, nombre).toMatch(razon);
+    }
+    // lo válido sigue andando
+    await expect(encodeCircuit(copyOf("emisor"))).resolves.toMatch(/^1\./);
   });
 
   it("ida y vuelta exacta de un circuito armado a mano con todo tipo de piezas y de estados", async () => {
@@ -151,9 +232,9 @@ describe("encodeCircuit / decodeCircuit", () => {
         ["p", "P1", 5, ["24j", "25j", "26j"], 10000, 0.25],
       ],
       j: [
-        ["1a", "2a", 0, 1],
-        ["RT+:5", "3a", 1, 0],
-        ["4a", "4f", 6, 1],
+        ["JL", "1a", "2a", 0, 1],
+        ["J2", "RT+:5", "3a", 1, 0],
+        ["JB", "4a", "4f", 6, 1],
       ],
       g: ["28d", "", "square", 20000, 3, 1.5],
       o: ["5d", "", "RB-:3", 5e-4, 1e-3, [0.5, -1, 1, "AC"], [2, 0.5, 0, "GND"], [1, 0.25, "fall"]],
@@ -176,9 +257,9 @@ describe("encodeCircuit / decodeCircuit", () => {
         ],
         gen: { pos: "28d", wave: "square", freq: 20000, vpp: 3, offset: 1.5 },
         jumpers: [
-          { id: "J1", a: "1a", b: "2a", color: WIRE.red, arc: jumperArc("1a", "2a") },
+          { id: "JL", a: "1a", b: "2a", color: WIRE.red, arc: jumperArc("1a", "2a") },
           { id: "J2", a: "RT+:5", b: "3a", color: WIRE.black, arc: jumperArc("RT+:5", "3a"), present: false },
-          { id: "J3", a: "4a", b: "4f", color: WIRE.white, arc: jumperArc("4a", "4f") },
+          { id: "JB", a: "4a", b: "4f", color: WIRE.white, arc: jumperArc("4a", "4f") },
         ],
         tasks: ["uno", "dos"],
         seed: 77,
@@ -200,24 +281,26 @@ describe("encodeCircuit / decodeCircuit", () => {
     expect(validateFree(fc)).toBeNull();
     // los 7 colores, en el orden del esquema
     const colores = [WIRE.red, WIRE.black, WIRE.yellow, WIRE.green, WIRE.blue, WIRE.orange, WIRE.white];
-    const j = colores.map((_, i) => [`${i + 1}a`, `${i + 1}f`, i, 1]);
+    const j = colores.map((_, i) => [`J${i + 1}`, `${i + 1}a`, `${i + 1}f`, i, 1]);
     const v = await decodeCircuit(await rawLink({ ...MINIMO, j }));
     expect(v.def.jumpers.map((x) => x.color)).toEqual(colores);
   });
 
-  it("los ids de los puentes se rearman como J1…Jn sin pisar los de las piezas", async () => {
-    // el link no guarda ids de puentes: salen de la posición (y saltean los ids que ya usan las piezas)
-    const wire = {
-      ...MINIMO,
-      n: 2,
-      p: [["r", "J1", 1, ["5d", "9d"], 1000, 0.05, 0.25]],
-      j: [
-        ["1a", "2a", 0, 1],
-        ["3a", "4a", 0, 1],
-      ],
-    };
-    const fc = await decodeCircuit(await rawLink(wire));
-    expect(fc.def.jumpers.map((x) => x.id)).toEqual(["J2", "J3"]);
+  it("los ids de los puentes viajan en el link: las consignas y el panel los nombran", async () => {
+    // J1 y J3 (se borró J2): al decodificar no se renumeran, así «quitá J3» sigue siendo J3
+    let fc = emptyFree(3);
+    for (const [a, b] of [["1a", "2a"], ["3a", "4a"], ["5a", "6a"]]) fc = addJumper(fc, a, b);
+    fc = removeItem(fc, "J2");
+    fc.def.tasks = ["Quitá J3 y medí."];
+    expect(fc.def.jumpers.map((j) => j.id)).toEqual(["J1", "J3"]);
+    const volvio = await decodeCircuit(await encodeCircuit(fc));
+    expect(volvio.def.jumpers.map((j) => j.id)).toEqual(["J1", "J3"]);
+    expect(volvio).toStrictEqual(fc);
+    // los de los guías con ids propios (JL, JC, JB) también
+    for (const id of ["salida", "zener", "pote"]) {
+      const copia = copyOf(id);
+      expect((await decodeCircuit(await encodeCircuit(copia))).def.jumpers.map((j) => j.id), id).toEqual(CIRCUITS.find((c) => c.id === id)!.jumpers.map((j) => j.id));
+    }
   });
 
   it("los links v1 guardados siguen decodificando igual", async () => {
@@ -230,6 +313,7 @@ describe("encodeCircuit / decodeCircuit", () => {
     expect((fc.def.parts.find((p) => p.id === "Q1") as BjtDef).legs).toEqual({ c: "14h", b: "15h", e: "16h" });
     expect(fc.def.gen).toMatchObject({ wave: "sine", freq: 1000, vpp: 0.5, offset: 0 });
     expect(fc.def.tasks).toEqual(EMISOR_V1_TASKS);
+    expect(fc.def.jumpers.map((j) => j.id)).toEqual(["J1", "J2", "J3"]);
     // y los valores reales de cada pieza siguen saliendo de (semilla, id, muestra): son los de la primera corrida
     const b = new Bench();
     b.loadCircuit(fc.def);
@@ -254,20 +338,23 @@ describe("encodeCircuit / decodeCircuit", () => {
     await rechaza(`1.${"A".repeat(100_001)}`, /formato/);
     await rechaza(undefined as unknown as string, /formato/);
 
-    /** El link de «emisor» con un cambio que el decodificador tiene que atajar. */
+    /** El link de «emisor» con un cambio que el decodificador tiene que atajar (armado sin validar: el codificador no lo deja pasar). */
     const con = (cambiar: (fc: FreeCircuit) => void): Promise<string> => {
       const fc = copyOf("emisor");
       cambiar(fc);
-      return encodeCircuit(fc);
+      return rawLink(wireOf(fc));
     };
     const resistor = (fc: FreeCircuit, id: string) => fc.def.parts.find((p) => p.id === id) as ResistorDef;
     await rechaza(con((fc) => (resistor(fc, "RC").legs.a = "99z")), /agujero/i);
-    await rechaza(con((fc) => (resistor(fc, "R2").legs.a = resistor(fc, "R1").legs.a)), /ocupado/i);
+    await rechaza(con((fc) => (resistor(fc, "R2").legs.a = resistor(fc, "R1").legs.b)), /ocupado/i);
     await rechaza(con((fc) => (resistor(fc, "RC").id = "<img")), /id/i);
     await rechaza(con((fc) => (fc.def.name = "x".repeat(LIMITS.title + 1))), /título/i);
     await rechaza(con((fc) => (fc.def.tasks = ["x".repeat(LIMITS.tasks + 1)])), /consignas/i);
     await rechaza(con((fc) => ((fc.def.parts.find((p) => p.id === "Q1") as BjtDef).type = "BC548" as BjtType)), /tipo/i);
-    await rechaza(encodeCircuit(lleno(LIMITS.items + 1)), /ítems|piezas/i);
+    await rechaza(rawLink(wireOf(lleno(LIMITS.items + 1))), /ítems|piezas/i);
+    // la forma de las piezas: un resistor de 15 columnas y un TO-92 con las patas en 10f, 12f y 14f
+    await rechaza(con((fc) => (resistor(fc, "RC").legs = { a: "14d", b: "29d" })), /lejos/i);
+    await rechaza(con((fc) => ((fc.def.parts.find((p) => p.id === "Q1") as BjtDef).legs = { c: "10f", b: "12f", e: "14f" })), /columnas seguidas/i);
     await rechaza(con((fc) => (resistor(fc, "R1").spec.nominal = 1234)), /valor/i);
     await rechaza(con((fc) => (fc.def.vset = 31)), /fuente|tensión/i);
   });
@@ -321,13 +408,20 @@ describe("encodeCircuit / decodeCircuit", () => {
       ["muestra fraccionaria", { ...MINIMO, p: [["r", "R1", 1.5, ["5d", "9d"], 1000, 0.05, 0.25]] }, /muestra/],
       ["muestra negativa", { ...MINIMO, p: [["r", "R1", -1, ["5d", "9d"], 1000, 0.05, 0.25]] }, /muestra/],
       ["muestra que pasa a la siguiente", { ...MINIMO, p: [["r", "R1", 1, ["5d", "9d"], 1000, 0.05, 0.25]] }, /muestra/],
-      ["puente corto", { ...MINIMO, j: [["1a", "2a", 0]] }, /puente/],
-      ["color de puente fuera de la lista", { ...MINIMO, j: [["1a", "2a", 7, 1]] }, /color/],
-      ["color de puente negativo", { ...MINIMO, j: [["1a", "2a", -1, 1]] }, /color/],
-      ["color de puente fraccionario", { ...MINIMO, j: [["1a", "2a", 0.5, 1]] }, /color/],
-      ["color de puente en texto", { ...MINIMO, j: [["1a", "2a", "red", 1]] }, /color/],
-      ["puente con present 2", { ...MINIMO, j: [["1a", "2a", 0, 2]] }, /puesto/],
-      ["puente de un agujero a sí mismo", { ...MINIMO, j: [["1a", "1a", 0, 1]] }, /ocupado/],
+      ["puente corto", { ...MINIMO, j: [["J1", "1a", "2a", 0]] }, /puente/],
+      ["puente sin id (el formato de antes de publicar)", { ...MINIMO, j: [["1a", "2a", 0, 1]] }, /puente/],
+      ["puente con un elemento de más", { ...MINIMO, j: [["J1", "1a", "2a", 0, 1, 1]] }, /puente/],
+      ["id de puente que no es texto", { ...MINIMO, j: [[1, "1a", "2a", 0, 1]] }, /texto/],
+      ["id de puente con formato inválido", { ...MINIMO, j: [["<b>", "1a", "2a", 0, 1]] }, /id/],
+      ["id de puente vacío", { ...MINIMO, j: [["", "1a", "2a", 0, 1]] }, /id/],
+      ["ids de puentes repetidos", { ...MINIMO, j: [["J1", "1a", "2a", 0, 1], ["J1", "3a", "4a", 0, 1]] }, /repetido/],
+      ["id de puente igual al de una pieza", { ...MINIMO, n: 2, p: [["r", "J1", 1, ["5d", "9d"], 1000, 0.05, 0.25]], j: [["J1", "1a", "2a", 0, 1]] }, /repetido/],
+      ["color de puente fuera de la lista", { ...MINIMO, j: [["J1", "1a", "2a", 7, 1]] }, /color/],
+      ["color de puente negativo", { ...MINIMO, j: [["J1", "1a", "2a", -1, 1]] }, /color/],
+      ["color de puente fraccionario", { ...MINIMO, j: [["J1", "1a", "2a", 0.5, 1]] }, /color/],
+      ["color de puente en texto", { ...MINIMO, j: [["J1", "1a", "2a", "red", 1]] }, /color/],
+      ["puente con present 2", { ...MINIMO, j: [["J1", "1a", "2a", 0, 2]] }, /puesto/],
+      ["puente de un agujero a sí mismo", { ...MINIMO, j: [["J1", "1a", "1a", 0, 1]] }, /ocupado/],
     ];
     for (const [nombre, wire, razon] of casos) {
       await rechaza(rawLink(wire), razon).catch((e: unknown) => {
@@ -503,6 +597,58 @@ describe("validateFree", () => {
     const puente = structuredClone(conPote);
     puente.def.jumpers.push({ id: "J1", a: cuerpo[0], b: "1a", color: WIRE.red });
     falla(puente, /ocupado/i);
+  });
+
+  it("forma de las piezas: largo máximo de las de dos patas y tres columnas seguidas para el TO-92 y el pote", () => {
+    const con2 = (kind: "resistor" | "diode" | "capacitor", a: string, b: string): FreeCircuit => {
+      const base = emptyFree(1);
+      const legs = kind === "diode" ? { a, k: b } : { a, b };
+      const p = kind === "resistor" ? { kind, id: "R1", legs, spec: { nominal: 1000, tolerance: 0.05, power: 0.25 }, sample: 1 } : kind === "diode" ? { kind, id: "D1", legs, type: "1N4007", sample: 1 } : { kind, id: "C1", legs, nominal: 100e-9, sample: 1 };
+      return { ...base, def: { ...base.def, parts: [p as PartDef] }, nextSample: 2 };
+    };
+    for (const kind of ["resistor", "diode", "capacitor"] as const) {
+      ok(con2(kind, "5d", "15d")); // 10 agujeros: justo lo que llega
+      ok(con2(kind, "5a", "11d")); // en diagonal: hipotenusa de 6 y 3 pasos
+      falla(con2(kind, "5d", "16d"), /lejos/); // 11
+      falla(con2(kind, "5d", "20d"), /lejos/); // 15 columnas
+      falla(con2(kind, "1a", "30j"), /lejos/);
+      falla(con2(kind, "5a", "5j"), /lejos/); // 11 pasos de alto
+      ok(con2(kind, "5e", "5f")); // pegadas, de un lado al otro del canal
+    }
+    // el mismo criterio que `checkPlacement` (que usa la bandeja): lo que no deja armar a mano tampoco se acepta
+    for (const [a, b] of [["5d", "15d"], ["5d", "16d"], ["5a", "11d"], ["5a", "5j"], ["1a", "30j"]]) {
+      expect(validateFree(con2("resistor", a, b)) === null, `${a}-${b}`).toBe(checkPlacement(emptyFree(1).def, [a, b]) === null);
+    }
+
+    const con3 = (kind: "bjt" | "pot", holes: [string, string, string]): FreeCircuit => {
+      const base = emptyFree(1);
+      const p =
+        kind === "bjt"
+          ? { kind, id: "Q1", legs: { c: holes[0], b: holes[1], e: holes[2] }, type: "BC547B", sample: 1 }
+          : { kind, id: "P1", legs: { a: holes[0], w: holes[1], b: holes[2] }, nominal: 10e3, pos: 0.5, sample: 1 };
+      return { ...base, def: { ...base.def, parts: [p as PartDef] }, nextSample: 2 };
+    };
+    for (const kind of ["bjt", "pot"] as const) {
+      ok(con3(kind, ["10f", "11f", "12f"])); // de menor a mayor
+      ok(con3(kind, ["12f", "11f", "10f"])); // al revés (pieza dada vuelta o girada)
+      ok(con3(kind, ["28a", "29a", "30a"]));
+      ok(con3(kind, ["3j", "2j", "1j"]));
+      falla(con3(kind, ["10f", "12f", "14f"]), /columnas seguidas/); // separadas
+      falla(con3(kind, ["10f", "11f", "13f"]), /columnas seguidas/);
+      falla(con3(kind, ["10f", "11g", "12f"]), /columnas seguidas/); // otra fila
+      falla(con3(kind, ["10f", "11f", "12g"]), /columnas seguidas/);
+      falla(con3(kind, ["10f", "10g", "10h"]), /columnas seguidas/); // la misma columna
+      falla(con3(kind, ["10f", "10f", "11f"]), /columnas seguidas/);
+      falla(con3(kind, ["11f", "10f", "12f"]), /columnas seguidas/); // el del medio no va en el medio
+      falla(con3(kind, ["10f", "12f", "11f"]), /columnas seguidas/);
+      falla(con3(kind, ["10f", "11f", "10f"]), /columnas seguidas/);
+      falla(con3(kind, ["RT+:2", "RT+:3", "RT+:4"]), /columnas seguidas/); // los rieles no tienen fila a–j
+    }
+    // las piezas dadas vuelta que arma el modelo de edición siguen siendo válidas
+    let fc = addPart(emptyFree(1), defaultPart(emptyFree(1), "bjt", ["10f", "11f", "12f"]));
+    fc = flipPart(fc, "Q1");
+    ok(fc);
+    // las copias de los guías (incluidos los TO-92 y los potes) pasan: lo cubre «acepta las copias de todos los circuitos guía»
   });
 
   it("el potenciómetro entra en cualquier fila, de la a a la j", () => {

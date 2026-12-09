@@ -2,7 +2,7 @@ import type { BjtType } from "./bjt";
 import { LEGS, WIRE, type Legs, type PartDef, type PartKind, type ScopeDef } from "./circuits";
 import type { DiodeType } from "./diode";
 import type { Wave } from "./fgen";
-import { LIMITS, emptyFree, jumperArc, jumperIds, validateFree, type FreeCircuit } from "./freebuild";
+import { LIMITS, emptyFree, jumperArc, validateFree, type FreeCircuit } from "./freebuild";
 import type { PowerRating } from "./resistor";
 import type { Coupling, Slope } from "./scope";
 
@@ -51,13 +51,13 @@ const COLORS = [WIRE.red, WIRE.black, WIRE.yellow, WIRE.green, WIRE.blue, WIRE.o
  *
  *     { s: semilla, n: próxima muestra, t: título, c: [consignas], h: 0|1 (valores tapados), v: [vset, iset],
  *       p: [[tipo, id, muestra, [agujeros en el orden de LEGS], ...valor]],
- *       j: [[a, b, color, puesto 0|1]],
+ *       j: [[id, a, b, color, puesto 0|1]],
  *       g: [pinza roja|"", pinza negra|"", onda, freq, vpp, offset],
  *       o?: [ch1|"", ch2|"", masa|"", tdiv, hpos, [vdiv, pos, on, acopl], [vdiv, pos, on, acopl], [src, nivel, flanco]] }
  *
  * Tipos de pieza y su valor: `r` (nominal, tolerancia, potencia), `d` (tipo), `c` (nominal), `q` (tipo), `p` (nominal, pos).
- * Los puentes no llevan id (salen de la posición: `jumperIds`) ni arco (`jumperArc`). Los campos que el esquema no
- * tiene (id del circuito, grupo, descripción) vuelven con los de `emptyFree`.
+ * Los puentes llevan su id (las consignas y el panel los nombran: «quitá JL») pero no su arco: sale de `jumperArc`.
+ * Los campos que el esquema no tiene (id del circuito, grupo, descripción) vuelven con los de `emptyFree`.
  */
 const KEYS = ["s", "n", "t", "c", "h", "v", "p", "j", "g", "o"];
 const REQUIRED = KEYS.filter((k) => k !== "o");
@@ -89,10 +89,10 @@ function scopeToWire(s: ScopeDef): unknown[] {
   return [s.ch1 ?? "", s.ch2 ?? "", s.gnd ?? "", s.tdiv, s.hpos ?? 0, chan(s.ch[0]), chan(s.ch[1]), [s.trig.src, s.trig.level, s.trig.slope ?? "rise"]];
 }
 
+/** El JSON del esquema v1 de un circuito que ya pasó `validateFree` (la semilla y el generador están; sobran los avisos, no los tipos). */
 function toWire(fc: FreeCircuit): object {
   const d = fc.def;
-  if (d.seed === undefined) throw new Error("Un circuito libre siempre lleva semilla.");
-  if (!d.gen) throw new Error("Un circuito libre siempre lleva generador.");
+  if (d.seed === undefined || !d.gen) throw new Error("Un circuito libre siempre lleva semilla y generador.");
   return {
     s: d.seed,
     n: fc.nextSample,
@@ -104,7 +104,7 @@ function toWire(fc: FreeCircuit): object {
     j: d.jumpers.map((j) => {
       const color = COLORS.indexOf(j.color);
       if (color < 0) throw new Error(`El puente ${j.id} tiene un color fuera de la paleta.`);
-      return [j.a, j.b, color, j.present === false ? 0 : 1];
+      return [j.id, j.a, j.b, color, j.present === false ? 0 : 1];
     }),
     g: [d.gen.pos ?? "", d.gen.neg ?? "", d.gen.wave, d.gen.freq, d.gen.vpp, d.gen.offset],
     ...(d.scope ? { o: scopeToWire(d.scope) } : {}),
@@ -219,13 +219,12 @@ function fromWire(raw: unknown): FreeCircuit {
   def.vset = num(supply[0], "tensión de la fuente");
   def.iset = num(supply[1], "límite de corriente");
   def.parts = parts.map(partFromWire);
-  const ids = jumperIds(def.parts, jumpers.length);
-  def.jumpers = jumpers.map((entry, i) => {
-    const j = list(entry, "puente", 4);
-    const color = num(j[2], "color de puente");
+  def.jumpers = jumpers.map((entry) => {
+    const j = list(entry, "puente", 5);
+    const color = num(j[3], "color de puente");
     if (!Number.isInteger(color) || color < 0 || color >= COLORS.length) fail("El color de un puente está fuera de la paleta.");
-    const present = bool(j[3], "puente puesto");
-    return { id: ids[i], a: str(j[0], "agujero"), b: str(j[1], "agujero"), color: COLORS[color], ...(present ? {} : { present: false }) };
+    const present = bool(j[4], "puente puesto");
+    return { id: str(j[0], "id de puente"), a: str(j[1], "agujero"), b: str(j[2], "agujero"), color: COLORS[color], ...(present ? {} : { present: false }) };
   });
   const pos = optHole(gen[0], "pinza roja");
   const neg = optHole(gen[1], "pinza negra");
@@ -286,8 +285,13 @@ async function inflateRaw(bytes: Uint8Array, max: number): Promise<Uint8Array> {
 
 // ------------------------------------------------------------------ API
 
-/** El link v1 del circuito: `"1." + base64url(deflateRaw(JSON))`, sin relleno. */
+/**
+ * El link v1 del circuito: `"1." + base64url(deflateRaw(JSON))`, sin relleno. Un circuito inválido nunca da un link
+ * (el alumno vería «link roto»): tira un `Error` común con el motivo de `validateFree`, para que lo lea el autor.
+ */
 export async function encodeCircuit(fc: FreeCircuit): Promise<string> {
+  const why = validateFree(fc);
+  if (why) throw new Error(why);
   return `${VERSION}.${toBase64Url(await deflateRaw(JSON.stringify(toWire(fc))))}`;
 }
 

@@ -585,13 +585,15 @@ describe("Copias", () => {
     expect(fc.def.gen).not.toBe(guia.gen);
   });
 
-  it("los puentes de la copia salen numerados J1…Jn, con el arco calculado y las consignas al día", () => {
+  it("los puentes de la copia conservan el id, las consignas siguen igual y el arco sale de jumperArc", () => {
     for (const c of CIRCUITS) {
       const fc = copyOf(c.id);
+      // «salida» tiene JC y JB, «zener» y «pote» tienen JL: las consignas los nombran con ese id
       expect(
         fc.def.jumpers.map((j) => j.id),
         c.id,
-      ).toEqual(c.jumpers.map((_, i) => `J${i + 1}`));
+      ).toEqual(c.jumpers.map((j) => j.id));
+      expect(fc.def.tasks, c.id).toEqual(c.tasks);
       // el arco no es el del guía (puesto a mano): sale de la geometría, como el de cualquier puente de la mesa libre
       for (const j of fc.def.jumpers) expect(j.arc, `${c.id}:${j.id}`).toBe(jumperArc(j.a, j.b));
       // y los puentes siguen siendo los mismos (agujeros, color y si están puestos), en el mismo orden
@@ -600,21 +602,7 @@ describe("Copias", () => {
         expect([j.a, j.b, j.color, j.present ?? true], `${c.id}:${g.id}`).toEqual([g.a, g.b, g.color, g.present ?? true]);
       });
     }
-    // «salida» tiene JC y JB, «zener» y «pote» tienen JL: las consignas que los nombran siguen al puente nuevo
-    for (const [id, nuevo] of [
-      ["salida", { JC: "J4", JB: "J5" }],
-      ["zener", { JL: "J3" }],
-      ["pote", { JL: "J5" }],
-    ] as const) {
-      const guia = CIRCUITS.find((c) => c.id === id)!;
-      const copia = copyOf(id);
-      const esperadas = guia.tasks.map((t) => t.replace(/\bJ[A-Z]\b/g, (m) => nuevo[m as keyof typeof nuevo] ?? m));
-      expect(copia.def.tasks, id).toEqual(esperadas);
-      expect(copia.def.tasks.join(" "), id).not.toMatch(/\bJ[A-Z]\b/);
-      expect(copia.def.tasks, id).not.toEqual(guia.tasks);
-    }
-    // los guías que ya tenían J1…Jn no cambian sus consignas
-    expect(copyOf("llave").def.tasks).toEqual(CIRCUITS.find((c) => c.id === "llave")!.tasks);
+    expect(copyOf("pote").def.jumpers.map((j) => j.id)).toEqual(["J1", "J2", "J3", "J4", "JL"]);
   });
 
   it("la copia toma de la mesa el potenciómetro, los puentes, la fuente, el generador y el osciloscopio", () => {
@@ -629,8 +617,7 @@ describe("Copias", () => {
     expect(fc.def.vset).toBe(7.5);
     expect(fc.def.iset).toBe(0.25);
     const presentes = Object.fromEntries(fc.def.jumpers.map((j) => [j.id, j.present ?? true]));
-    // los puentes de la copia se llaman J1…Jn: el puente JL del guía pasa a ser J5
-    expect(presentes).toEqual({ J1: false, J2: true, J3: true, J4: true, J5: false });
+    expect(presentes).toEqual({ J1: false, J2: true, J3: true, J4: true, JL: false });
 
     const r = new Bench();
     r.loadCircuit("rc");
