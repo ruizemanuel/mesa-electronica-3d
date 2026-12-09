@@ -43,6 +43,8 @@ export const VIEWS: Record<string, CameraView> = {
   fuente: { name: "Fuente", pos: [-0.28, 0.84, 0.31], target: [-0.35, 0.74, 0.04] },
   osciloscopio: { name: "Osciloscopio", pos: [-0.05, 0.855, 0.2], target: [-0.04, 0.752, -0.1], width: 0.34 },
   generador: { name: "Generador", pos: [0.3, 0.82, 0.215], target: [0.45, 0.712, -0.045], width: 0.23 },
+  // el protoboard y la bandeja de piezas (adelante a su derecha), desde más arriba para ver adentro de los compartimentos
+  armado: { name: "Armado", pos: [0.044, 0.8645, 0.275], target: [0.044, 0.672, 0.14], width: 0.215 },
 };
 
 /** Proporción de pantalla con la que se diseñaron las vistas (zona 3D de un monitor 16:9). */

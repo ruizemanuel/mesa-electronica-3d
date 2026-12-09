@@ -51,7 +51,7 @@ function toLocal(f: RowFrame, p: THREE.Vector3): THREE.Vector3 {
 const TO92 = { r: 2.4, flat: 1.2, h: 4.8, lift: 3.0, pitch: 1.27, lead: 0.22 };
 
 let to92Geo: THREE.ExtrudeGeometry | null = null;
-/** Cuerpo en D extruido hacia arriba, con la cara plana en z = +flat (compartido entre transistores). */
+/** Cuerpo en D extruido hacia arriba, con la cara plana en z = +flat (compartido entre transistores: `disposeTree` no lo libera). */
 function to92Geometry(): THREE.ExtrudeGeometry {
   if (to92Geo) return to92Geo;
   const { r, flat, h } = TO92;
@@ -69,13 +69,23 @@ function to92Geometry(): THREE.ExtrudeGeometry {
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, bevel, 0);
   geo.scale(MM, MM, MM);
+  geo.userData.shared = true;
   to92Geo = geo;
   return geo;
 }
 
-/** Leyenda de la cara plana: el tipo en dos renglones, como lo imprimen los fabricantes. */
+const to92Labels = new Map<string, THREE.CanvasTexture>();
+/**
+ * Leyenda de la cara plana: el tipo en dos renglones, como lo imprimen los fabricantes. Una por tipo y estado,
+ * compartida entre transistores (`disposeTree` no la libera): así reconstruir el protoboard no dibuja otra.
+ */
 function to92Label(name: string, burned: boolean): THREE.CanvasTexture {
+  const key = `${name}|${burned}`;
+  const cached = to92Labels.get(key);
+  if (cached) return cached;
   const { ctx, tex } = canvasTexture(256, 256);
+  tex.userData.shared = true;
+  to92Labels.set(key, tex);
   ctx.clearRect(0, 0, 256, 256);
   const [l1, l2] = name.startsWith("BC") ? ["BC", name.slice(2)] : [name.slice(0, 2), name.slice(2)];
   ctx.fillStyle = burned ? "rgba(120,110,100,0.55)" : "rgba(214,218,224,0.92)";
@@ -158,9 +168,13 @@ function potFrontTexture(text: string): THREE.CanvasTexture {
   return tex;
 }
 
-/** Moleteado de la perilla: rayas verticales alrededor. */
+let knurlTex: THREE.CanvasTexture | null = null;
+/** Moleteado de la perilla: rayas verticales alrededor (una sola, compartida: `disposeTree` no la libera). */
 function knurlTexture(): THREE.CanvasTexture {
+  if (knurlTex) return knurlTex;
   const { ctx, tex } = canvasTexture(256, 32);
+  tex.userData.shared = true;
+  knurlTex = tex;
   ctx.fillStyle = "#24262a";
   ctx.fillRect(0, 0, 256, 32);
   ctx.fillStyle = "#121315";

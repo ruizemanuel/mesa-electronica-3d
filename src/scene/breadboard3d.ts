@@ -1,14 +1,16 @@
 import * as THREE from "three";
-import type { BjtPart } from "../sim/bjt";
-import type { CapacitorPart } from "../sim/capacitor";
+import { BJT_MODELS, type BjtPart, type BjtPin } from "../sim/bjt";
+import { capModel, type CapacitorPart } from "../sim/capacitor";
 import { BB_COLS, BOTTOM_ROWS, RAILS, TOP_ROWS, railHasCol, type BjtDef, type CapacitorDef, type CircuitDef, type DiodeDef, type JumperDef, type PotDef, type ResistorDef } from "../sim/circuits";
-import type { DiodePart } from "../sim/diode";
+import { DIODE_MODELS, type DiodePart } from "../sim/diode";
+import { jumperArc, type TrayBin } from "../sim/freebuild";
 import { buildCeramic, buildElectrolytic } from "./cap3d";
 import type { PotPart } from "../sim/pot";
 import { colorBands, techOf, type ResistorPart, type ResistorSpec } from "../sim/resistor";
 import { buildLed, diodeBodyTexture, glowOf, type Led3D } from "./diode3d";
+import { ghostify } from "./ghost3d";
 import { buildPot, buildTo92, potKnobAngle, zenerBodyTexture } from "./semis3d";
-import { MM, canvasTexture, roundedPath, shadows, std, tag, text } from "./util";
+import { MM, canvasTexture, disposeTree, roundedPath, shadows, std, tag, text } from "./util";
 
 const P = 2.54; // mm
 export const BB_W = 82.5;
@@ -48,8 +50,15 @@ export function allHoles(): string[] {
   return out;
 }
 
+/** Medidas de un componente axial (mm): largo y diámetro del cuerpo, y diámetro de las patas. */
+export interface AxialDims {
+  len: number;
+  dia: number;
+  lead: number;
+}
+
 /** Dimensiones reales de cuerpo según potencia (mm). */
-function bodyDims(spec: ResistorSpec): { len: number; dia: number; lead: number } {
+export function resistorDims(spec: ResistorSpec): AxialDims {
   const metal = techOf(spec) === "metal";
   switch (spec.power) {
     case 0.25:
@@ -196,7 +205,7 @@ function tapeTexture(spec: ResistorSpec, label: string, lenMM: number, rMM: numb
   return tex;
 }
 
-function bandTexture(spec: ResistorSpec, burned: boolean): THREE.CanvasTexture {
+export function bandTexture(spec: ResistorSpec, burned: boolean): THREE.CanvasTexture {
   const { canvas, ctx, tex } = canvasTexture(64, 256);
   const metal = techOf(spec) === "metal";
   ctx.fillStyle = burned ? "#2a2018" : metal ? "#79a9d6" : "#d8bf8f";
@@ -216,6 +225,115 @@ function bandTexture(spec: ResistorSpec, burned: boolean): THREE.CanvasTexture {
   }
   tex.wrapS = THREE.RepeatWrapping;
   return tex;
+}
+
+/** 1N4007 (DO-41) y zener de vidrio (DO-35): cuerpo y patas, en mm. */
+const DO41: AxialDims = { len: 5.2, dia: 2.7, lead: 0.8 };
+const DO35: AxialDims = { len: 3.8, dia: 1.9, lead: 0.5 };
+
+/**
+ * Componente axial clavado entre las bocas de dos agujeros `a` y `b` (en m, sobre una superficie horizontal: la placa
+ * o la goma de la bandeja): cuerpo horizontal a un poco más de su radio sobre la superficie y patas dobladas hacia
+ * los agujeros. La fracción axial 0 del cuerpo queda del lado de `a`.
+ */
+export function buildAxial(
+  group: THREE.Group,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  dims: AxialDims,
+  geometry: (r: number, len: number) => THREE.BufferGeometry,
+  material: (len: number) => THREE.Material,
+): void {
+  const surface = a.y;
+  const span = a.distanceTo(b) / MM;
+  const r = dims.dia / 2;
+  const h = surface + (r + 0.8) * MM; // altura del eje
+  const dir = b.clone().sub(a).normalize();
+  const mid = a.clone().add(b).multiplyScalar(0.5);
+  const L = Math.min(dims.len, span - 2.4);
+  const body = new THREE.Mesh(geometry(r, L), material(L));
+  body.position.copy(mid).setY(h);
+  body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  group.add(body);
+
+  // patas de cobre estañado
+  const leadMat = std("#c9ccd1", 0.32, 0.9);
+  const endA = mid.clone().addScaledVector(dir, (-L / 2) * MM).setY(h);
+  const endB = mid.clone().addScaledVector(dir, (L / 2) * MM).setY(h);
+  const below = surface - 3 * MM;
+  for (const [hole, end] of [
+    [a, endA],
+    [b, endB],
+  ] as const) {
+    const path = roundedPath([hole.clone().setY(below), hole.clone().setY(h), end], 0.9 * MM);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 24, (dims.lead / 2) * MM, 8), leadMat);
+    group.add(tube);
+  }
+  // zona de selección más gruesa e invisible
+  const top = surface + 1 * MM;
+  const hitPath = roundedPath([a.clone().setY(top), a.clone().setY(h), b.clone().setY(h), b.clone().setY(top)], 0.5 * MM);
+  const hit = new THREE.Mesh(new THREE.TubeGeometry(hitPath, 24, (r + 1.2) * MM, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  group.add(hit);
+  shadows(group, true, false);
+}
+
+/** Resistor con sus bandas de colores entre las bocas `a` y `b`. */
+export function buildResistor(group: THREE.Group, a: THREE.Vector3, b: THREE.Vector3, spec: ResistorSpec, burned = false): void {
+  buildAxial(group, a, b, resistorDims(spec), resistorBodyGeometry, () => new THREE.MeshStandardMaterial({ map: bandTexture(spec, burned), roughness: 0.55 }));
+}
+
+/** 1N4007 (DO-41: 5,2 × 2,7 mm, patas de 0,8 mm), con la banda del lado del cátodo `k`. */
+export function buildDo41(group: THREE.Group, a: THREE.Vector3, k: THREE.Vector3, burned = false): void {
+  buildAxial(group, a, k, DO41, diodeBodyGeometry, (len) => new THREE.MeshStandardMaterial({ map: diodeBodyTexture(burned, len, DO41.dia / 2), roughness: 0.5 }));
+}
+
+/** Zener de vidrio (DO-35: 3,8 × 1,9 mm, patas de 0,5 mm), con la banda negra del lado del cátodo `k` y la tensión impresa. */
+export function buildDo35(group: THREE.Group, a: THREE.Vector3, k: THREE.Vector3, vz: number, burned = false, hidden = false): void {
+  const mark = `C${String(vz).replace(".", "V")}`;
+  buildAxial(group, a, k, DO35, diodeBodyGeometry, () => new THREE.MeshStandardMaterial({ map: zenerBodyTexture(burned, mark, hidden), transparent: true, roughness: 0.12, metalness: 0.05 }));
+}
+
+/**
+ * Puente entre las bocas `a` y `b` (en m): el aislante sube, cruza a `arcMM` sobre la superficie y baja, y las
+ * puntas peladas entran en los agujeros. Devuelve también el aislante y su recorrido.
+ */
+export function buildJumperWire(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  color: string,
+  arcMM: number,
+): { wire: THREE.Group; ins: THREE.Mesh; path: THREE.CurvePath<THREE.Vector3> } {
+  const surface = a.y;
+  const arc = arcMM * MM;
+  const below = surface - 3 * MM;
+  const lift = 1.5 * MM;
+  const pts = [a.clone().setY(below), a.clone().setY(surface + lift + arc), b.clone().setY(surface + lift + arc), b.clone().setY(below)];
+  const path = roundedPath(pts, 1.6 * MM + arc * 0.4);
+  const wire = new THREE.Group();
+  const ins = new THREE.Mesh(new THREE.TubeGeometry(path, 64, 0.6 * MM, 10), std(color, 0.45));
+  wire.add(ins);
+  // puntas peladas
+  const tinMat = std("#cfd2d6", 0.3, 0.9);
+  for (const h of [a, b]) {
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.33 * MM, 0.33 * MM, 5.5 * MM, 8), tinMat);
+    tip.position.copy(h).setY(surface - 0.5 * MM);
+    wire.add(tip);
+  }
+  shadows(wire, true, false);
+  return { wire, ins, path };
+}
+
+/** Color del fantasma: azul si se puede clavar, rojo si no (saturados: sobre la placa blanca, un celeste claro no se ve). */
+const GHOST_OK = new THREE.Color("#0b8fd0");
+const GHOST_BAD = new THREE.Color("#e0261c");
+/** El fantasma muestra la pieza con los valores con que sale del compartimento (como `defaultPart`). */
+const GHOST_RESISTOR: ResistorSpec = { nominal: 1000, tolerance: 0.05, power: 0.25 };
+
+/** ¿Las dos listas tienen los mismos agujeros, en el mismo orden? (sin alocar: se llama al mover el puntero) */
+function sameHoles(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 export interface PickHole {
@@ -254,6 +372,20 @@ export class Breadboard3D {
   private smoke: THREE.Points;
   private smokeData: { pos: THREE.Vector3; vel: THREE.Vector3; life: number }[] = [];
   private smokeSources: THREE.Vector3[] = [];
+  /** Pieza fantasma al colocar (ver `showGhost`): se rearma solo si cambian el compartimento o los agujeros. */
+  private readonly ghost = new THREE.Group();
+  private readonly ghostMat = new THREE.MeshStandardMaterial({
+    color: GHOST_OK,
+    emissive: GHOST_OK,
+    emissiveIntensity: 0.3,
+    roughness: 0.45,
+    transparent: true,
+    opacity: 0.75,
+    depthWrite: false,
+  });
+  private ghostBin: TrayBin | null = null;
+  private ghostHoles: string[] = [];
+  private ghostOk = true;
 
   constructor() {
     const top = this.makeTopTexture();
@@ -291,6 +423,10 @@ export class Breadboard3D {
     this.smoke.frustumCulled = false;
     this.group.add(this.smoke);
     this.group.add(this.ledLight);
+    // el material del fantasma queda entre una pieza fantasma y la siguiente
+    this.ghostMat.userData.shared = true;
+    this.ghost.visible = false;
+    this.group.add(this.ghost);
   }
 
   private makeTopTexture(): THREE.CanvasTexture {
@@ -376,8 +512,75 @@ export class Breadboard3D {
     this.marker.position.copy(this.holeLocal(hole)).add(new THREE.Vector3(0, 0.05 * MM, 0));
   }
 
+  /**
+   * Pieza translúcida sobre los agujeros donde se va a clavar, roja si `!ok`. En las piezas de dos patas y los puentes,
+   * `holes` es [primera pata, agujero bajo el cursor]; en el TO-92 y el potenciómetro, sus tres patas de izquierda a
+   * derecha (con solo la primera, las otras van en las dos columnas siguientes, aunque caigan fuera del protoboard).
+   * Se llama al mover el puntero: con los mismos argumentos no aloca nada, solo se rearma si cambian el compartimento
+   * o los agujeros (y libera el anterior), y `ok` cambia solo el color del material.
+   */
+  showGhost(g: { bin: TrayBin; holes: string[]; ok: boolean } | null): void {
+    if (!g) {
+      this.ghost.visible = false;
+      return;
+    }
+    if (g.bin !== this.ghostBin || !sameHoles(g.holes, this.ghostHoles)) this.buildGhost(g.bin, g.holes);
+    if (g.ok !== this.ghostOk) {
+      this.ghostOk = g.ok;
+      const c = g.ok ? GHOST_OK : GHOST_BAD;
+      this.ghostMat.color.copy(c);
+      this.ghostMat.emissive.copy(c);
+    }
+    this.ghost.visible = true;
+  }
+
+  private buildGhost(bin: TrayBin, holes: string[]): void {
+    disposeTree(this.ghost);
+    this.ghost.clear();
+    this.ghostBin = bin;
+    this.ghostHoles = holes.slice();
+    const three = bin === "bjt" || bin === "pot";
+    // las de dos patas y los puentes con las dos en el mismo agujero no tienen forma: alcanza con el marcador
+    if (holes.length === 0 || (!three && (holes.length < 2 || holes[0] === holes[1]))) return;
+    const p = holes.map((h) => this.holeLocal(h));
+    while (three && p.length < 3) p.push(p[0].clone().setX(p[0].x + p.length * P * MM));
+    const g = new THREE.Group();
+    const mat = () => this.ghostMat;
+    switch (bin) {
+      case "resistor":
+        buildAxial(g, p[0], p[1], resistorDims(GHOST_RESISTOR), resistorBodyGeometry, mat);
+        break;
+      case "diode":
+        buildAxial(g, p[0], p[1], DO41, diodeBodyGeometry, mat);
+        break;
+      case "led":
+        g.add(buildLed(DIODE_MODELS["led-rojo"], p[0], p[1], false).group);
+        break;
+      case "capacitor":
+        g.add(buildCeramic(capModel(100e-9), p[0], p[1], true).group);
+        break;
+      case "bjt": {
+        const m = BJT_MODELS.BC547B;
+        const pins = {} as Record<BjtPin, THREE.Vector3>;
+        m.pinout.forEach((pin, i) => (pins[pin] = p[i]));
+        g.add(buildTo92(m, pins, false).group);
+        break;
+      }
+      case "pot":
+        g.add(buildPot(10e3, p[0], p[1], p[2], true).group);
+        break;
+      case "jumper":
+        g.add(buildJumperWire(p[0], p[1], "#ffffff", jumperArc(holes[0], holes[1])).wire);
+        break;
+    }
+    ghostify(g, this.ghostMat);
+    this.ghost.add(g);
+  }
+
   build(circuit: CircuitDef, live: LiveParts, hidden = false): void {
     this.hidden = hidden;
+    // se reconstruye en cada edición del armado libre: lo de antes se libera, si no la memoria de la GPU se acumula
+    disposeTree(this.parts);
     this.parts.clear();
     this.resistorObjs.clear();
     this.diodeObjs.clear();
@@ -409,57 +612,15 @@ export class Breadboard3D {
   }
 
   private makeResistorMeshes(group: THREE.Group, def: ResistorDef, spec: ResistorSpec, burned: boolean): void {
-    const dims = bodyDims(spec);
-    const tape = this.hidden && !burned;
-    const labels = tape ? tapeLabels(this.holeLocal(def.legs.b).sub(this.holeLocal(def.legs.a)).normalize()) : [];
-    this.makeAxial(group, def.legs.a, def.legs.b, dims, resistorBodyGeometry, (len) =>
-      new THREE.MeshStandardMaterial({ map: tape ? tapeTexture(spec, def.id, len, dims.dia / 2, labels) : bandTexture(spec, burned), roughness: tape ? 0.8 : 0.55 }),
-    );
-  }
-
-  /**
-   * Componente axial: cuerpo horizontal a un poco más de su radio sobre la placa y patas dobladas
-   * hacia los agujeros. La fracción axial 0 del cuerpo queda del lado del agujero `holeA`.
-   */
-  private makeAxial(
-    group: THREE.Group,
-    holeA: string,
-    holeB: string,
-    dims: { len: number; dia: number; lead: number },
-    geometry: (r: number, len: number) => THREE.BufferGeometry,
-    material: (len: number) => THREE.Material,
-  ): void {
-    const a = this.holeLocal(holeA, 0);
-    const b = this.holeLocal(holeB, 0);
-    const span = a.distanceTo(b) / MM;
-    const r = dims.dia / 2;
-    const h = (BB_H + r + 0.8) * MM; // altura del eje (la placa mide BB_H)
-    const dir = b.clone().sub(a).normalize();
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    const L = Math.min(dims.len, span - 2.4);
-    const body = new THREE.Mesh(geometry(r, L), material(L));
-    body.position.copy(mid).setY(h);
-    body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    group.add(body);
-
-    // patas de cobre estañado
-    const leadMat = std("#c9ccd1", 0.32, 0.9);
-    const endA = mid.clone().addScaledVector(dir, (-L / 2) * MM).setY(h);
-    const endB = mid.clone().addScaledVector(dir, (L / 2) * MM).setY(h);
-    const below = (BB_H - 3) * MM;
-    for (const [hole, end] of [
-      [a, endA],
-      [b, endB],
-    ] as const) {
-      const path = roundedPath([hole.clone().setY(below), hole.clone().setY(h), end], 0.9 * MM);
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 24, (dims.lead / 2) * MM, 8), leadMat);
-      group.add(tube);
+    const a = this.holeLocal(def.legs.a);
+    const b = this.holeLocal(def.legs.b);
+    if (!this.hidden || burned) {
+      buildResistor(group, a, b, spec, burned);
+      return;
     }
-    // zona de selección más gruesa e invisible
-    const hitPath = roundedPath([a.clone().setY((BB_H + 1) * MM), a.clone().setY(h), b.clone().setY(h), b.clone().setY((BB_H + 1) * MM)], 0.5 * MM);
-    const hit = new THREE.Mesh(new THREE.TubeGeometry(hitPath, 24, (r + 1.2) * MM, 8), new THREE.MeshBasicMaterial({ visible: false }));
-    group.add(hit);
-    shadows(group, true, false);
+    const dims = resistorDims(spec);
+    const labels = tapeLabels(b.clone().sub(a).normalize());
+    buildAxial(group, a, b, dims, resistorBodyGeometry, (len) => new THREE.MeshStandardMaterial({ map: tapeTexture(spec, def.id, len, dims.dia / 2, labels), roughness: 0.8 }));
   }
 
   private addDiode(def: DiodeDef, part: DiodePart): void {
@@ -475,6 +636,7 @@ export class Breadboard3D {
   }
 
   private makeDiodeMeshes(o: { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }, part: DiodePart): void {
+    disposeTree(o.group);
     o.group.clear();
     const burned = part.state === "quemado";
     const [ha, hk] = part.reversed ? [o.def.legs.k, o.def.legs.a] : [o.def.legs.a, o.def.legs.k];
@@ -484,15 +646,10 @@ export class Breadboard3D {
       o.group.add(o.led.group);
     } else if (part.model.zener) {
       o.led = null;
-      // DO-35 de vidrio: 3,8 × 1,9 mm, patas de 0,5 mm; la banda negra del lado del cátodo
-      const dims = { len: 3.8, dia: 1.9, lead: 0.5 };
-      const mark = `C${String(part.model.zener.vz).replace(".", "V")}`;
-      this.makeAxial(o.group, ha, hk, dims, diodeBodyGeometry, () => new THREE.MeshStandardMaterial({ map: zenerBodyTexture(burned, mark, this.hidden), transparent: true, roughness: 0.12, metalness: 0.05 }));
+      buildDo35(o.group, this.holeLocal(ha), this.holeLocal(hk), part.model.zener.vz, burned, this.hidden);
     } else {
       o.led = null;
-      // DO-41: cuerpo de 5,2 × 2,7 mm, patas de 0,8 mm; la banda queda del lado del cátodo
-      const dims = { len: 5.2, dia: 2.7, lead: 0.8 };
-      this.makeAxial(o.group, ha, hk, dims, diodeBodyGeometry, (len) => new THREE.MeshStandardMaterial({ map: diodeBodyTexture(burned, len, dims.dia / 2), roughness: 0.5 }));
+      buildDo41(o.group, this.holeLocal(ha), this.holeLocal(hk), burned);
     }
     shadows(o.group, true, false);
     o.group.traverse((m) => {
@@ -548,6 +705,7 @@ export class Breadboard3D {
   }
 
   private makeCapMeshes(o: { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }, part: CapacitorPart): void {
+    disposeTree(o.group);
     o.group.clear();
     const [hp, hn] = part.reversed ? [o.def.legs.b, o.def.legs.a] : [o.def.legs.a, o.def.legs.b];
     o.holes = [hp, hn];
@@ -592,6 +750,7 @@ export class Breadboard3D {
     return o.part.reversed ? { c: e, b, e: c } : { c, b, e };
   }
   private makeBjtMeshes(o: { group: THREE.Group; key: string; def: BjtDef; part: BjtPart }, part: BjtPart): void {
+    disposeTree(o.group);
     o.group.clear();
     const { c, b, e } = this.bjtLegs(o);
     const t = buildTo92(part.model, { c: this.holeLocal(c), b: this.holeLocal(b), e: this.holeLocal(e) }, part.state === "quemado");
@@ -628,6 +787,7 @@ export class Breadboard3D {
     return `${part.nominal}|${this.hidden}`;
   }
   private makePotMeshes(o: { group: THREE.Group; key: string; def: PotDef; knob: THREE.Group }, part: PotPart): void {
+    disposeTree(o.group);
     o.group.clear();
     const { a, w, b } = o.def.legs;
     const p = buildPot(part.nominal, this.holeLocal(a), this.holeLocal(w), this.holeLocal(b), this.hidden);
@@ -657,6 +817,7 @@ export class Breadboard3D {
     if (!o) return;
     const key = this.keyOf(part);
     if (key === o.key) return;
+    disposeTree(o.group);
     o.group.clear();
     this.makeResistorMeshes(o.group, o.def, part.spec, part.state === "quemado");
     tag(o.group, `resistor:${part.id}`);
@@ -676,24 +837,7 @@ export class Breadboard3D {
   }
 
   private addJumper(def: JumperDef): void {
-    const a = this.holeLocal(def.a);
-    const b = this.holeLocal(def.b);
-    const arc = (def.arc ?? 1.6) * MM;
-    const below = (BB_H - 3) * MM;
-    const lift = 1.5 * MM;
-    const pts = [a.clone().setY(below), a.clone().setY(BB_H * MM + lift + arc), b.clone().setY(BB_H * MM + lift + arc), b.clone().setY(below)];
-    const path = roundedPath(pts, 1.6 * MM + arc * 0.4);
-    const wire = new THREE.Group();
-    const ins = new THREE.Mesh(new THREE.TubeGeometry(path, 64, 0.6 * MM, 10), std(def.color, 0.45));
-    wire.add(ins);
-    // puntas peladas
-    const tinMat = std("#cfd2d6", 0.3, 0.9);
-    for (const h of [a, b]) {
-      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.33 * MM, 0.33 * MM, 5.5 * MM, 8), tinMat);
-      tip.position.copy(h).setY(BB_H * MM - 0.5 * MM);
-      wire.add(tip);
-    }
-    shadows(wire, true, false);
+    const { wire, ins, path } = buildJumperWire(this.holeLocal(def.a), this.holeLocal(def.b), def.color, def.arc ?? 1.6);
     const ghost = new THREE.Mesh(
       ins.geometry,
       new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.22, depthWrite: false }),

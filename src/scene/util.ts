@@ -92,6 +92,43 @@ export function tag(obj: THREE.Object3D, id: string): void {
   });
 }
 
+/** ¿Es un recurso cacheado que usan varias piezas (`userData.shared`)? `disposeTree` no lo libera. */
+const isShared = (r: { userData: Record<string, unknown> }): boolean => r.userData.shared === true;
+
+/** Libera un material y sus texturas (salvo lo marcado como compartido). */
+export function disposeMaterial(m: THREE.Material, done: Set<object> = new Set()): void {
+  if (done.has(m) || isShared(m)) return;
+  done.add(m);
+  for (const v of Object.values(m)) {
+    const t = v as THREE.Texture | null;
+    if (t?.isTexture && !done.has(t) && !isShared(t)) {
+      done.add(t);
+      t.dispose();
+    }
+  }
+  m.dispose();
+}
+
+/**
+ * Libera la geometría, los materiales y sus texturas de cada malla, puntos, línea o sprite del árbol, para
+ * reconstruirlo sin dejar memoria tomada en la GPU. Cada recurso se libera una vez. No toca lo marcado con
+ * `userData.shared` (cachés de módulo que usan varias piezas) ni la geometría de los sprites, que three.js
+ * comparte entre todos.
+ */
+export function disposeTree(obj: THREE.Object3D): void {
+  const done = new Set<object>();
+  obj.traverse((o) => {
+    const m = o as THREE.Mesh;
+    const sprite = (o as THREE.Sprite).isSprite === true;
+    if (!m.isMesh && !(o as THREE.Points).isPoints && !(o as THREE.Line).isLine && !sprite) return;
+    if (!sprite && !done.has(m.geometry) && !isShared(m.geometry)) {
+      done.add(m.geometry);
+      m.geometry.dispose();
+    }
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) disposeMaterial(mat, done);
+  });
+}
+
 export function shadows(obj: THREE.Object3D, cast = true, receive = true): void {
   obj.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {

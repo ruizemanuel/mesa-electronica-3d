@@ -47,7 +47,7 @@ export function ledLegPoints(depth = 3): { anode: P3[]; cathode: P3[] } {
 export const polylineLength = (pts: P3[]): number =>
   pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1], p[2] - pts[i][2]), 0);
 
-/** Textura radial compartida para los halos de luz. */
+/** Textura radial compartida para los halos de luz (`disposeTree` no la libera). */
 let haloTex: THREE.Texture | null = null;
 function haloTexture(): THREE.Texture {
   if (haloTex) return haloTex;
@@ -59,6 +59,7 @@ function haloTexture(): THREE.Texture {
   g.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
+  tex.userData.shared = true;
   haloTex = tex;
   return tex;
 }

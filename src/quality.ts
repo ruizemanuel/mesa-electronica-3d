@@ -155,20 +155,19 @@ export class ShadowInvalidator {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /** Llamar antes de renderizar (con las matrices del mundo actualizadas). */
+  /**
+   * Llamar antes de renderizar (con las matrices del mundo actualizadas). Lo oculto no cuenta, tampoco dentro de un
+   * grupo oculto (la bandeja, un puente quitado): mostrarlo u ocultarlo cambia la cuenta y regenera las sombras.
+   */
   check(): void {
     let h = 0;
     let i = 1;
     for (const root of this.roots) {
       root.updateMatrixWorld();
-      root.traverse((o) => {
+      root.traverseVisible((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || !m.castShadow) return;
         i++;
-        if (!m.visible) {
-          h += i * 7.7;
-          return;
-        }
         const e = m.matrixWorld.elements;
         h += i * (e[12] * 1.3 + e[13] * 1.7 + e[14] * 1.9 + e[0] * 0.31 + e[1] * 0.37 + e[2] * 0.41 + e[4] * 0.43 + e[8] * 0.47);
         h += m.geometry.id * 0.013;

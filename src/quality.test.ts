@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type * as THREE from "three";
-import { AdaptiveResolution, detectQuality, isLowEnd } from "./quality";
+import * as THREE from "three";
+import { AdaptiveResolution, ShadowInvalidator, detectQuality, isLowEnd } from "./quality";
 
 describe("detección de calidad", () => {
   const pc = { touch: false, cores: 8, memoryGB: 8 };
@@ -67,5 +67,34 @@ describe("resolución adaptativa", () => {
     const { a } = setup(2);
     a.setMax(1.5);
     expect(a.pixelRatio).toBe(1.5);
+  });
+});
+
+describe("sombras bajo demanda", () => {
+  it("mostrar u ocultar un grupo (la bandeja) regenera el mapa de sombras, aunque sus mallas no cambien", () => {
+    const renderer = { shadowMap: { autoUpdate: true, needsUpdate: false } };
+    const tray = new THREE.Group();
+    const part = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    part.castShadow = true;
+    tray.add(part);
+    const root = new THREE.Group();
+    root.add(tray);
+    const inv = new ShadowInvalidator(renderer as unknown as THREE.WebGLRenderer, [root]);
+    const changed = () => {
+      renderer.shadowMap.needsUpdate = false;
+      inv.check();
+      return renderer.shadowMap.needsUpdate;
+    };
+    expect(renderer.shadowMap.autoUpdate).toBe(false);
+    expect(changed()).toBe(true); // el primer cuadro
+    expect(changed()).toBe(false);
+    tray.visible = false;
+    expect(changed()).toBe(true);
+    expect(changed()).toBe(false);
+    tray.visible = true;
+    expect(changed()).toBe(true);
+    part.position.x = 0.01;
+    expect(changed()).toBe(true);
+    expect(changed()).toBe(false);
   });
 });

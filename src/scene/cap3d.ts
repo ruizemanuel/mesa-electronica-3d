@@ -11,7 +11,9 @@ import { MM, canvasTexture, roundedPath, std } from "./util";
  */
 
 const LIFT = 1.2; // separación entre la placa y la base del componente
+/** Material de todas las patas (capacitores, TO-92 y potenciómetros): compartido, `disposeTree` no lo libera. */
 const leadMat = std("#c9ccd1", 0.32, 0.9);
+leadMat.userData.shared = true;
 
 /** Funda del electrolítico: azul con la franja clara del negativo centrada en u = 0,25 (que mira a +X). */
 function sleeveTexture(marking: string, burst: boolean): THREE.CanvasTexture {
@@ -168,13 +170,15 @@ export function buildCeramic(m: CapModel, a: THREE.Vector3, b: THREE.Vector3, hi
   body.scale.set(r * MM, r * MM * 1.04, (t / 2) * MM);
   body.position.y = discY * MM;
   group.add(body);
-  // el código en las dos caras
-  const codeMat = new THREE.MeshBasicMaterial({ map: codeTexture(m.marking), transparent: true, depthWrite: false });
-  for (const s of hidden ? [] : [1, -1]) {
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.4 * MM, r * 1.4 * MM), codeMat);
-    decal.position.set(0, discY * MM, s * (t / 2 + 0.02) * MM);
-    if (s < 0) decal.rotation.y = Math.PI;
-    group.add(decal);
+  // el código en las dos caras (tapado, ni se dibuja)
+  if (!hidden) {
+    const codeMat = new THREE.MeshBasicMaterial({ map: codeTexture(m.marking), transparent: true, depthWrite: false });
+    for (const s of [1, -1]) {
+      const decal = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.4 * MM, r * 1.4 * MM), codeMat);
+      decal.position.set(0, discY * MM, s * (t / 2 + 0.02) * MM);
+      if (s < 0) decal.rotation.y = Math.PI;
+      group.add(decal);
+    }
   }
   // patas: salen del borde inferior del disco con la separación de fábrica (5,08 mm) y bajan a los agujeros
   const mid = a.clone().add(b).multiplyScalar(0.5);

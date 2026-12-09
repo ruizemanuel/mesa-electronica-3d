@@ -216,6 +216,7 @@ export class Panel {
         <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}" ${EXERCISE_CIRCUITS.includes(c.id) ? "" : 'disabled title="Este circuito es solo de práctica guiada"'}>Ejercicio</button></div>
         <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
+          .filter(([k]) => k !== "armado")
           .map(([k, v]) => `<button data-view="${k}">${v.name}</button>`)
           .join("")}</div>
       </section>

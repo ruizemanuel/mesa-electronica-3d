@@ -8,7 +8,8 @@ import { Cable, GroundClip3D, Probe3D, ScopeProbe3D, type Holdable } from "./sce
 import { Picker, type PickHit } from "./scene/picker";
 import { Psu3D } from "./scene/psu3d";
 import { Scope3D, type ScopeButton, type ScopeKnob } from "./scene/scope3d";
-import { MM, shadows, std } from "./scene/util";
+import { Tray3D } from "./scene/tray3d";
+import { MM, disposeTree, shadows, std } from "./scene/util";
 import { BENCH_TOP, VIEWS, createWorld, loadSimReady, swapToLiteModels } from "./scene/world";
 import { Bench, PROBE_IDS, type ProbeId, type ProbeTarget, type PsuPost } from "./sim/bench";
 import { formatCap } from "./sim/capacitor";
@@ -85,6 +86,15 @@ bb.group.position.set(-0.02, BENCH_TOP, 0.1);
 scene.add(bb.group);
 bb.build(bench.circuit, bench);
 
+// bandeja de piezas del armado libre (oculta fuera de él; en el teléfono no se arma, así que ni existe). Va adelante a
+// la derecha del protoboard: justo a la derecha la cruzarían los cables del generador y del multímetro, que van por
+// detrás, y más adelante quedan las puntas en reposo.
+const tray = IS_TOUCH ? null : new Tray3D();
+if (tray) {
+  tray.group.position.set(0.082, BENCH_TOP, 0.163);
+  scene.add(tray.group);
+}
+
 const probes: Record<ProbeId, Holdable> = {
   red: new Probe3D("red", "#c8261f"),
   black: new Probe3D("black", "#1b1b1b"),
@@ -107,30 +117,73 @@ const cables = {
 for (const c of Object.values(cables)) scene.add(c.mesh);
 
 // cables de la fuente al protoboard (terminan en un pin en los rieles)
+const UP = new V3(0, 1, 0);
 const PSU_PIN: Record<"psu+" | "psu-", string> = { "psu+": "RT+:2", "psu-": "RB-:2" };
-function makePin(color: string, hole: string, parent: THREE.Object3D = scene): THREE.Vector3 {
+/** Largo del pin con su funda: el cable entra por arriba, a esta distancia de la punta. */
+const PIN_TOP = 16.5 * MM;
+/** Pin con funda de la punta de un cable: la punta en el origen y la funda hacia +Y. */
+function pinGroup(color: string): THREE.Group {
   const g = new THREE.Group();
   const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * MM, 0.32 * MM, 9 * MM, 8), std("#cfd2d6", 0.3, 0.9));
   pin.position.y = -1 * MM;
   const boot = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * MM, 2.0 * MM, 13 * MM, 16), std(color, 0.5));
   boot.position.y = 10 * MM;
   g.add(pin, boot);
-  g.position.copy(bb.holeWorld(hole));
   shadows(g, true, false);
-  parent.add(g);
-  return g.position.clone().add(new V3(0, 16.5 * MM, 0));
+  return g;
+}
+function makePin(color: string, hole: string): THREE.Vector3 {
+  const g = pinGroup(color);
+  g.position.copy(bb.holeWorld(hole));
+  scene.add(g);
+  return g.position.clone().addScaledVector(UP, PIN_TOP);
 }
 const pinTop = { "psu+": makePin("#c62a22", PSU_PIN["psu+"]), "psu-": makePin("#1b1b1b", PSU_PIN["psu-"]) };
 
-// cable del generador: del BNC a dos pines en el protoboard (según el circuito)
+// cable del generador: del BNC a una pinza por cable, clavada en el protoboard o, si el circuito todavía no la usa
+// (armado libre), en reposo sobre la mesa delante del generador
 const genPins = new THREE.Group();
 scene.add(genPins);
-let genPinTop: { pos: THREE.Vector3; neg: THREE.Vector3 } | null = null;
+/** Cada pinza del generador (su grupo, para poder tomarla desde la escena) y por dónde y hacia dónde le entra el cable. */
+const genClips: Record<"pos" | "neg", { group: THREE.Group | null; end: THREE.Vector3; dir: THREE.Vector3 }> = {
+  pos: { group: null, end: new V3(), dir: new V3() },
+  neg: { group: null, end: new V3(), dir: new V3() },
+};
+/** Pinza sin colocar: acostada sobre la mesa unos centímetros delante del BNC, con la funda hacia el generador. */
+function genClipRest(which: "pos" | "neg"): { at: THREE.Vector3; dir: THREE.Vector3 } {
+  const bnc = fgen3d.bncWorld();
+  const fwd = bnc.dir.setY(0).normalize();
+  const side = fwd.clone().cross(UP);
+  const at = bnc.pos.addScaledVector(fwd, 0.085).addScaledVector(side, which === "pos" ? -0.011 : 0.011);
+  // un poco abiertas, como quedan al soltarlas; la funda (Ø 4 mm) apoyada en la mesa
+  const dir = fwd.negate().applyAxisAngle(UP, which === "pos" ? 0.22 : -0.22);
+  return { at: at.setY(BENCH_TOP + 2 * MM), dir };
+}
 function buildGenPins(): void {
+  disposeTree(genPins);
   genPins.clear();
   const g = bench.circuit.gen;
-  genPinTop = g?.pos && g.neg ? { pos: makePin("#c62a22", g.pos, genPins), neg: makePin("#1b1b1b", g.neg, genPins) } : null;
-  cables.genRed.mesh.visible = cables.genBlack.mesh.visible = !!genPinTop;
+  for (const which of ["pos", "neg"] as const) {
+    const clip = genClips[which];
+    clip.group = null;
+    if (!g) continue;
+    const pin = pinGroup(which === "pos" ? "#c62a22" : "#1b1b1b");
+    const hole = g[which];
+    if (hole) {
+      pin.position.copy(bb.holeWorld(hole));
+      clip.dir.copy(UP);
+    } else {
+      const rest = genClipRest(which);
+      pin.position.copy(rest.at);
+      pin.quaternion.setFromUnitVectors(UP, rest.dir);
+      clip.dir.copy(rest.dir);
+    }
+    clip.end.copy(pin.position).addScaledVector(clip.dir, PIN_TOP);
+    clip.group = pin;
+    genPins.add(pin);
+  }
+  cables.genRed.mesh.visible = !!genClips.pos.group;
+  cables.genBlack.mesh.visible = !!genClips.neg.group;
 }
 buildGenPins();
 
@@ -664,7 +717,7 @@ function pressGenButton(b: GenButton): void {
 /** Acumulador del arrastre de perillas de paso (osciloscopio y generador): un paso cada 12 px. */
 let knobDrag = 0;
 
-const picker = new Picker(camera, world.renderer.domElement, world.controls, [dmm3d.group, psu3d.group, scope3d.group, fgen3d.group, bb.group, ...PROBE_IDS.map((p) => probes[p].group)], {
+const picker = new Picker(camera, world.renderer.domElement, world.controls, [dmm3d.group, psu3d.group, scope3d.group, fgen3d.group, bb.group, ...PROBE_IDS.map((p) => probes[p].group), ...(tray ? [tray.group] : [])], {
   label(p) {
     const id = p.id;
     if (holding) {
@@ -907,7 +960,9 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
   },
   skip(id) {
     // con una punta en la mano, las puntas no se pueden tocar y taparían el agujero apuntado
-    return holding !== null && id.startsWith("probe:");
+    if (holding !== null && id.startsWith("probe:")) return true;
+    // el rayo de three.js también toca lo oculto: la bandeja, fuera del armado libre, no está
+    return id.startsWith("tray:") && !tray?.group.visible;
   },
   aimEmptyLabel() {
     return `<span class="k">Soltar acá devuelve la punta a la mesa</span>`;
@@ -1029,7 +1084,17 @@ const assetsReady = loadSimReady(scene, quality, (n, total, id) => {
 
 // ------------------------------------------------------------------ loop
 // sombras: solo se recalculan si se movió o cambió algo que proyecta sombra
-const shadowInvalidator = new ShadowInvalidator(world.renderer, [dmm3d.group, psu3d.group, scope3d.group, fgen3d.group, bb.group, genPins, ...PROBE_IDS.map((p) => probes[p].group), ...Object.values(cables).map((c) => c.mesh)]);
+const shadowInvalidator = new ShadowInvalidator(world.renderer, [
+  dmm3d.group,
+  psu3d.group,
+  scope3d.group,
+  fgen3d.group,
+  bb.group,
+  genPins,
+  ...PROBE_IDS.map((p) => probes[p].group),
+  ...Object.values(cables).map((c) => c.mesh),
+  ...(tray ? [tray.group] : []),
+]);
 let acc = 0;
 let uiTimer = 0;
 const SIM_DT = 0.02;
@@ -1079,10 +1144,10 @@ function stepFrame(dt: number): void {
   // el cablecito de masa sale del cuerpo de la punta CH1, a unos centímetros de la punta
   const gndFrom = (probes.ch1 as ScopeProbe3D).along(26);
   cables.sgnd.update(gndFrom, probes.ch1.dir, probes.sgnd.tail(), probes.sgnd.dir, 0.6, 0.008);
-  if (genPinTop) {
+  if (genClips.pos.group || genClips.neg.group) {
     const bnc = fgen3d.bncWorld();
-    cables.genRed.update(bnc.pos, bnc.dir, genPinTop.pos, new V3(0, 1, 0), 0.9, 0.012);
-    cables.genBlack.update(bnc.pos, bnc.dir, genPinTop.neg, new V3(0, 1, 0), 0.9, 0.012);
+    if (genClips.pos.group) cables.genRed.update(bnc.pos, bnc.dir, genClips.pos.end, genClips.pos.dir, 0.9, 0.012);
+    if (genClips.neg.group) cables.genBlack.update(bnc.pos, bnc.dir, genClips.neg.end, genClips.neg.dir, 0.9, 0.012);
   }
   for (const [post, cable] of [
     ["psu+", cables.psuRed],
@@ -1150,6 +1215,8 @@ if (import.meta.env.DEV || CAPTURE) {
     psu3d,
     scope3d,
     fgen3d,
+    tray,
+    VIEWS,
     THREE,
     quality,
     exercise: () => session,
