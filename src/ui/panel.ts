@@ -8,8 +8,10 @@ import { WAVES, WAVE_LABEL, formatFreq, type Wave } from "../sim/fgen";
 import { colorBands, eSeriesValues, formatSI, techOf, type PowerRating, type ResistorSpec } from "../sim/resistor";
 import { TDIVS, VDIVS, type Oscilloscope } from "../sim/scope";
 import { EXERCISE_CIRCUITS, setupText, type ExerciseSession } from "../sim/exercise";
+import { SHARED_ID } from "../sim/freebuild";
 import { POT_VALUES, potAW } from "../sim/pot";
 import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
+import { esc, tasksHtml } from "./esc";
 import { ExerciseView } from "./exerciseview";
 import { graticuleRect } from "./scopescreen";
 import { version } from "../../package.json";
@@ -143,6 +145,8 @@ export class Panel {
   /** Ejercicio en curso (valores tapados) o null en la práctica guiada. */
   private session: ExerciseSession | null = null;
   private exerciseUrl = "";
+  /** Práctico compartido abierto desde un link (el título viene del link: se escapa al armar el HTML). */
+  private shared: { title: string; hidden: boolean } | null = null;
   /** Tarjeta del diagrama de Bode (sus puntos sobreviven a los re-render). */
   private readonly bode: BodeCard;
 
@@ -167,8 +171,18 @@ export class Panel {
       this.showTruth = false;
     }
   }
+  /** Recuerda el práctico compartido (o lo olvida con null). Hay que llamar a render() después. */
+  setShared(info: { title: string; hidden: boolean } | null): void {
+    this.shared = info;
+    if (info?.hidden) {
+      // los valores tapados no se piden: ni los nominales ni la solución real
+      this.showTheory = false;
+      this.showTruth = false;
+    }
+  }
+  /** Si los valores de los componentes van tapados: en un ejercicio, o en el práctico compartido que se pidió tapado. */
   get hidden(): boolean {
-    return this.session !== null;
+    return this.session !== null || (this.shared?.hidden === true && this.bench.circuit.id === SHARED_ID);
   }
 
   /** Re-renderiza la estructura (al cambiar de circuito). */
@@ -178,7 +192,9 @@ export class Panel {
     const ex = this.session?.ex;
     const desc = ex
       ? `Los valores de los componentes están tapados: medilos con los instrumentos y respondé las consignas. ${setupText(ex)}`
-      : c.description;
+      : c.id === SHARED_ID
+        ? `<b>${esc(c.name)}</b><br>Práctico compartido. Los valores reales son los mismos para todos los que abren este link.`
+        : c.description;
     this.root.innerHTML = `
       <header class="brand">
         <div>
@@ -194,7 +210,9 @@ export class Panel {
           (g) => `<optgroup label="${g}">${CIRCUITS.filter((x) => x.group === g)
             .map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${x.name}</option>`)
             .join("")}</optgroup>`,
-        ).join("")}</select>
+        ).join("")}${
+          this.shared ? `<optgroup label="Armado libre"><option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(this.shared.title)}</option></optgroup>` : ""
+        }</select>
         <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}" ${EXERCISE_CIRCUITS.includes(c.id) ? "" : 'disabled title="Este circuito es solo de práctica guiada"'}>Ejercicio</button></div>
         <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
@@ -323,10 +341,14 @@ ${this.scopeHtml()}
       </section>`
           : `<section>
         <h2>Guía</h2>
-        <ol class="tasks">${c.tasks.map((t) => `<li>${t}</li>`).join("")}</ol>
-        <label class="check"><input type="checkbox" id="showTheory"> Ver valores teóricos (nominales, instrumento ideal)</label>
+        <ol class="tasks">${tasksHtml(c.tasks)}</ol>
+        ${
+          this.hidden
+            ? `<div id="theory" hidden></div>`
+            : `<label class="check"><input type="checkbox" id="showTheory"> Ver valores teóricos (nominales, instrumento ideal)</label>
         <label class="check"><input type="checkbox" id="showTruth"> Ver solución real del circuito (sin el multímetro)</label>
-        <div id="theory"></div>
+        <div id="theory"></div>`
+        }
       </section>`
       }
 
@@ -387,9 +409,9 @@ ${this.scopeHtml()}
     for (const id of ivIds) delete this.els[id]; // los del circuito anterior ya no están en la página
     if (ivAdd) {
       for (const id of ivIds) this.els[id] = $(id);
-      // en un ejercicio el valor de R está tapado: hay que medirlo
+      // con los valores tapados el valor de R no se muestra: hay que medirlo
       const r1 = partsOf(c, "resistor")[0]?.spec.nominal;
-      if (r1 && !ex) (this.els.ivR as HTMLInputElement).value = String(r1);
+      if (r1 && !this.hidden) (this.els.ivR as HTMLInputElement).value = String(r1);
       ivAdd.addEventListener("click", () => this.addIvPoint());
     }
     const ocAdd = this.root.querySelector("#ocAdd");
@@ -397,9 +419,9 @@ ${this.scopeHtml()}
     for (const id of ocIds) delete this.els[id];
     if (ocAdd) {
       for (const id of ocIds) this.els[id] = $(id);
-      // en un ejercicio los valores están tapados: hay que medirlos
+      // con los valores tapados no se muestran: hay que medirlos
       const nom = (id: string) => partsOf(c, "resistor").find((r) => r.id === id)?.spec.nominal;
-      if (!ex) {
+      if (!this.hidden) {
         (this.els.ocRc as HTMLInputElement).value = String(nom("RC") ?? "");
         (this.els.ocRb as HTMLInputElement).value = String(nom("RB") ?? "");
       }

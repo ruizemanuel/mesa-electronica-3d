@@ -14,6 +14,7 @@ import {
   type ExerciseSession,
   type Reference,
 } from "../sim/exercise";
+import { esc } from "./esc";
 
 export interface ExerciseViewActions {
   /** Otro ejercicio del mismo circuito (valores nuevos). */
@@ -21,7 +22,6 @@ export interface ExerciseViewActions {
   share(text: string): void;
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const ORD = ["1.er", "2.º", "3.er"];
 
 /**

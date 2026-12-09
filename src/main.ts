@@ -19,6 +19,8 @@ import type { Oscilloscope } from "./sim/scope";
 import { diodeLabel } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
+import { SHARED_ID, freeFromGuided, type FreeCircuit } from "./sim/freebuild";
+import { ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
 import { Panel } from "./ui/panel";
 import { installCapture } from "./capture";
 import { IS_TOUCH, TAP } from "./input";
@@ -202,18 +204,28 @@ function bjtPlacement(id: string): { c: string; b: string; e: string; front: boo
 // ------------------------------------------------------------------ ejercicios
 /** Ejercicio en curso: valores tapados y corrección automática (null en la práctica guiada). */
 let session: ExerciseSession | null = null;
+/** Práctico compartido abierto desde un link: sigue en memoria aunque se elija otro circuito del selector. */
+let shared: FreeCircuit | null = null;
+/** Si la mesa tapa los valores (cinta, carteles, panel): en un ejercicio o en un práctico compartido con los valores tapados. */
+function valuesHidden(): boolean {
+  return session !== null || (bench.circuit.id === SHARED_ID && shared?.hidden === true);
+}
 const randomSeed = () => 1000 + Math.floor(Math.random() * 9000);
 const exerciseUrl = (ex: Exercise) => `${location.origin}${location.pathname}?ejercicio=${exerciseKey(ex)}`;
 /** El link de la página lleva el ejercicio: al recargar o compartirlo, arma el mismo circuito. */
 function syncUrl(): void {
   const q = new URLSearchParams(location.search);
-  if (session) q.set("ejercicio", exerciseKey(session.ex));
-  else q.delete("ejercicio");
+  if (session) {
+    q.set("ejercicio", exerciseKey(session.ex));
+    // parseStartup da prioridad al práctico: con un ejercicio en curso el link no puede llevar los dos
+    q.delete("practico");
+    q.delete("armado");
+  } else q.delete("ejercicio");
   const qs = q.toString();
   history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
 }
 function rebuildBoard(): void {
-  bb.build(bench.circuit, bench, session !== null);
+  bb.build(bench.circuit, bench, valuesHidden());
   buildGenPins();
   setHolding(null);
 }
@@ -231,6 +243,19 @@ function exitExercise(): void {
   bench.loadCircuit(bench.circuit.id);
   rebuildBoard();
   panel.setExercise(null);
+  panel.render();
+  syncUrl();
+}
+/** Arma el práctico de un link con los instrumentos como venían (sus valores reales salen de la semilla del link). */
+function openShared(fc: FreeCircuit): void {
+  shared = fc;
+  if (session) {
+    session = null;
+    panel.setExercise(null);
+  }
+  bench.loadCircuit({ ...fc.def, id: SHARED_ID });
+  rebuildBoard();
+  panel.setShared({ title: fc.def.name, hidden: fc.hidden });
   panel.render();
   syncUrl();
 }
@@ -256,6 +281,10 @@ const panel = new Panel(
   bench,
   {
   loadCircuit(id) {
+    if (id === SHARED_ID && shared) {
+      openShared(shared);
+      return;
+    }
     if (session) {
       if (EXERCISE_CIRCUITS.includes(id)) {
         startExercise(id, randomSeed());
@@ -650,7 +679,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     if (id.startsWith("resistor:")) {
       const part = bench.parts.get(id.slice(9))!;
       const s = part.spec;
-      if (session)
+      if (valuesHidden())
         return `<b>${part.id}</b> · valor tapado con cinta<br><span class="k">${techOf(s) === "metal" ? "metal film" : "carbón"} · ${s.power} W</span>${part.state !== "ok" ? ` · <b>${part.state.toUpperCase()}</b>` : ""}`;
       const bands = colorBands(s.nominal, s.tolerance)
         .map((b) => b.name)
@@ -663,8 +692,8 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const m = part.model;
       const legs = m.led ? `Ánodo (pata larga) en ${ha} · cátodo (lado plano) en ${hk}` : `Ánodo en ${ha} · cátodo (banda) en ${hk}`;
       const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
-      const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
-      const label = diodeLabel(part.type, !!session);
+      const temp = valuesHidden() ? "" : `${part.tempC.toFixed(0)} °C · `;
+      const label = diodeLabel(part.type, valuesHidden());
       const rating = m.led ? " 5 mm" : m.zener ? " · 500 mW" : " · 1 A / 1000 V";
       return `<b>${part.id}</b> ${label}${rating}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}`;
     }
@@ -675,21 +704,21 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const order = m.pinout.map((x) => x.toUpperCase()).join("-");
       const front = flatFaceFront(m.pinout, { c: hc, b: hb, e: he });
       const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>dado vuelta</b>" : "";
-      const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
+      const temp = valuesHidden() ? "" : `${part.tempC.toFixed(0)} °C · `;
       return `<b>${part.id}</b> ${m.name} · NPN TO-92${state}<br><span class="k">C en ${hc} · B en ${hb} · E en ${he} · cara plana ${front ? "hacia vos" : "para atrás"} · mirando la cara plana: ${order}</span><br>${temp}máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
     }
     if (id.startsWith("pot:")) {
       const part = bench.pots.get(id.slice(4))!;
       const [ha, hw, hb] = bb.potHoles(part.id) ?? ["", "", ""];
-      const value = session ? "valor tapado" : `${formatSI(part.nominal, "Ω")} lineal`;
+      const value = valuesHidden() ? "valor tapado" : `${formatSI(part.nominal, "Ω")} lineal`;
       return `<b>${part.id}</b> potenciómetro ${value} · cursor al ${Math.round(part.pos * 100)} %<br><span class="k">Extremos en ${ha} y ${hb} · cursor en ${hw}</span><br><span class="k">${KNOB_HELP}</span>`;
     }
     if (id.startsWith("cap:")) {
       const part = bench.caps.get(id.slice(4))!;
       const [hp, hn] = bb.capHoles(part.id) ?? ["", ""];
-      const kind = part.polarized ? `electrolítico ${part.model.vMax} V · + en ${hp}, − (franja) en ${hn}` : `cerámico${session ? "" : ` «${part.model.marking}»`} · 50 V`;
+      const kind = part.polarized ? `electrolítico ${part.model.vMax} V · + en ${hp}, − (franja) en ${hn}` : `cerámico${valuesHidden() ? "" : ` «${part.model.marking}»`} · 50 V`;
       const state = part.state === "inflado" ? " · <b>INFLADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
-      if (session) return `<b>${part.id}</b> · valor tapado${state}<br><span class="k">${kind}</span>`;
+      if (valuesHidden()) return `<b>${part.id}</b> · valor tapado${state}<br><span class="k">${kind}</span>`;
       return `<b>${part.id}</b> ${formatCap(part.nominal)} ±${part.model.tolerance * 100} %${state}<br><span class="k">${kind}</span><br>${part.tempC.toFixed(0)} °C`;
     }
     if (id.startsWith("scope:btn:")) return SCOPE_BTN[id.slice(10) as ScopeButton];
@@ -959,11 +988,20 @@ function computeHint(): string {
   return t(`Anotá las lecturas en el cuaderno${IS_TOUCH ? "" : " (<kbd>Espacio</kbd>)"} para calcular la potencia.`);
 }
 
-// el link de un ejercicio (?ejercicio=serie-4821) lo abre directamente
+// el link de un ejercicio (?ejercicio=serie-4821) o de un práctico (?practico=…) lo abre directamente
 {
-  const key = new URLSearchParams(location.search).get("ejercicio");
-  const ex = key && !CAPTURE ? parseExerciseKey(key) : null;
-  if (ex) startExercise(ex.circuit, ex.seed);
+  const start = CAPTURE ? null : parseStartup(location.search, IS_TOUCH);
+  if (start?.kind === "ejercicio") {
+    const ex = parseExerciseKey(start.key);
+    if (ex) startExercise(ex.circuit, ex.seed);
+  } else if (start) {
+    // `armado` abre como práctico hasta que exista el modo de edición
+    const broken = (e: unknown) => toast(e instanceof ShareError ? e.message : "El link del práctico está roto o es de una versión más nueva de la mesa.", "bad");
+    // el aviso espera a que se vaya la pantalla de carga, que lo taparía; la mesa por defecto queda armada
+    decodeCircuit(start.payload)
+      .then(openShared)
+      .catch((e: unknown) => void assetsReady.then(() => broken(e), () => broken(e)));
+  }
 }
 
 // ------------------------------------------------------------------ carga de assets
@@ -1102,4 +1140,24 @@ if (CAPTURE) {
 }
 
 // para depurar desde la consola
-if (import.meta.env.DEV || CAPTURE) Object.assign(window, { bench, world, bb, panel, dmm3d, psu3d, scope3d, fgen3d, THREE, quality, exercise: () => session });
+if (import.meta.env.DEV || CAPTURE) {
+  Object.assign(window, {
+    bench,
+    world,
+    bb,
+    panel,
+    dmm3d,
+    psu3d,
+    scope3d,
+    fgen3d,
+    THREE,
+    quality,
+    exercise: () => session,
+    /** El link de práctico de la mesa que se ve ahora (valores con semilla 1234), para probar sin el botón de compartir. */
+    async shareCurrent(): Promise<string> {
+      const link = `${location.origin}${location.pathname}?practico=${await encodeCircuit(freeFromGuided(bench, 1234))}`;
+      console.log(link);
+      return link;
+    },
+  });
+}
