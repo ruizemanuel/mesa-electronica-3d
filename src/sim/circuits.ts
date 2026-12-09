@@ -1,4 +1,4 @@
-import type { BjtType } from "./bjt";
+import type { BjtPin, BjtType } from "./bjt";
 import type { DiodeType } from "./diode";
 import type { Wave } from "./fgen";
 import type { ResistorSpec } from "./resistor";
@@ -102,6 +102,13 @@ export const SAMPLE_ORDER: readonly PartKind[] = ["resistor", "diode", "capacito
 /** Las piezas de un tipo, en el orden de la lista. */
 export function partsOf<K extends PartKind>(def: Pick<CircuitDef, "parts">, kind: K): PartOf<K>[] {
   return def.parts.filter((p): p is PartOf<K> => p.kind === kind);
+}
+/**
+ * ¿La cara plana del TO-92 mira hacia el alumno? Pasa cuando la pata que va primera en el pinout del modelo
+ * (mirando la cara plana, de izquierda a derecha) está en una columna menor que la que va tercera.
+ */
+export function flatFaceFront(pinout: readonly BjtPin[], holes: { c: string; b: string; e: string }): boolean {
+  return parseInt(holes[pinout[0]], 10) < parseInt(holes[pinout[2]], 10);
 }
 /** Agujeros de todas las patas de la pieza, en el orden de los pines de su tipo. */
 export function legHoles(p: PartDef): string[] {
@@ -512,7 +519,7 @@ export const CIRCUITS: CircuitDef[] = [
       "Medí Ic quitando J1 y Ib quitando J3 (borna mA, en serie): ≈ 9,5 mA y ≈ 0,44 mA. Ic/Ib da ≈ 22, mucho menos que el β del BC547B (200 a 450): en saturación la corriente la fija lo que hay en el colector (RC y el LED), no el transistor.",
       "Quitá J3: sin corriente de base el transistor se corta y el LED se apaga. Medí Vce: ahora casi toda la tensión de la fuente queda entre colector y emisor.",
       "Volvé a poner J3 y probá RB de 220 kΩ y de 470 kΩ: con poca corriente de base el transistor sale de saturación, Vce sube y el LED brilla menos. Regla práctica para una llave: Ib de por lo menos Ic/10.",
-      "Cambiá el transistor por un 2N2222A en el panel: su pinout es E-B-C, así que para que el colector siga en la tira 13 queda puesto al revés (con la cara plana para atrás).",
+      "Cambiá el transistor por un 2N2222A en el panel. Queda en los mismos agujeros y con la cara plana para el mismo lado, pero su pinout es E-B-C: el colector quedó en la tira 15 y el emisor en la 13. El LED brilla mucho menos (≈ 2,7 mA): el transistor trabaja en activa inversa, con un β de ≈ 6. Dalo vuelta (botón «Dar vuelta»): con la cara plana para atrás, el colector vuelve a la tira 13 y el LED prende como antes.",
     ],
   },
   {
@@ -552,7 +559,7 @@ export const CIRCUITS: CircuitDef[] = [
     tasks: [
       "Encendé la fuente (12 V) y medí el punto de reposo, sin señal: la base queda a ≈ 2,1 V por el divisor R1-R2 (J3 la une a la tira 20), el emisor ≈ 0,65 V más abajo (≈ 1,45 V: IE ≈ 1,45 mA por RE) y el colector a 12 V − 1,45 mA · 4,7 kΩ ≈ 5,2 V.",
       "Encendé el generador (senoidal de 0,5 Vpp a 1 kHz). CH1 (amarillo) es la entrada y CH2 (celeste) el colector, en acoplamiento AC: la salida es ≈ 4,5 veces más grande e invertida (cuando la entrada sube, la salida baja).",
-      "La ganancia es ≈ RC / (RE + re), con re = 25 mV / IE ≈ 18 Ω: 4,7 kΩ / 1018 Ω ≈ 4,6, y un poco menos con los valores reales. Casi no depende de β: por eso da lo mismo con cualquier BC547B, o con un 2N2222A.",
+      "La ganancia es ≈ RC / (RE + re), con re = 25 mV / IE ≈ 18 Ω: 4,7 kΩ / 1018 Ω ≈ 4,6, y un poco menos con los valores reales. Casi no depende de β: por eso da lo mismo con cualquier BC547B, o con un 2N2222A, si después de cambiarlo lo das vuelta para que el colector siga en la tira 14.",
       "Subí la amplitud de a poco: arriba de ≈ 1,3 Vpp se achata la parte de abajo de la salida (el transistor satura: Vce no baja de ≈ 0,2 V); arriba de ≈ 2,5 Vpp se recorta también arriba (corte: el colector no pasa de 12 V).",
       "C1 deja pasar la señal pero no la continua: sin él, el generador (50 Ω a masa) le sacaría la polarización a la base. Bajá la frecuencia a 20 Hz: la ganancia cae a menos de la mitad porque C1 ya no es un corto (fc ≈ 1/(2π · 8 kΩ · 470 nF) ≈ 40 Hz).",
     ],

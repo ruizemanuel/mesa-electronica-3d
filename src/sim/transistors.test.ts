@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
-import { CIRCUITS, netOfHole, type CircuitDef } from "./circuits";
+import { BJT_MODELS } from "./bjt";
+import { CIRCUITS, flatFaceFront, netOfHole, partsOf, type CircuitDef } from "./circuits";
 import { VT_25, type Solution } from "./mna";
 import { POT_TOLERANCE, POT_VALUES, potAW } from "./pot";
 
@@ -231,5 +232,89 @@ describe("Circuitos guía nuevos", () => {
     expect(Math.abs(p.r25 / 100e3 - 1)).toBeLessThanOrEqual(POT_TOLERANCE);
     const out = vab(op(b), "15j", "RB-:16");
     expect(out).toBeCloseTo((5 * p.rWB) / p.r25, 3);
+  });
+});
+
+describe("Dar vuelta el TO-92", () => {
+  const q1 = (b: Bench) => partsOf(b.circuit, "bjt").find((x) => x.id === "Q1")!;
+  /** Corriente del LED1 de «llave» en la solución real, con la fuente encendida. */
+  const ledCurrent = (b: Bench) => {
+    b.psu.output = true;
+    return b.truth().diodes.find((d) => d.id === "LED1")!.i;
+  };
+
+  it("dado vuelta, el BC547B de «llave» da lo mismo que el netlist con C y E intercambiados a mano", () => {
+    const b = load("llave");
+    b.flipBjt("Q1");
+    // referencia: el mismo circuito, con Q1 armado a mano con el colector en la tira 15 y el emisor en la 13
+    const base = def("llave");
+    const swapped: CircuitDef = { ...base, parts: base.parts.map((p) => (p.kind === "bjt" && p.id === "Q1" ? { ...p, legs: { c: "15f", b: "14f", e: "13f" } } : p)) };
+    const b2 = new Bench();
+    b2.reseedParts(7);
+    b2.loadCircuit(swapped);
+    b2.scope.running = false;
+    const s = op(b);
+    const s2 = op(b2);
+    for (let col = 12; col <= 18; col++) {
+      for (const row of ["a", "f"]) {
+        const hole = `${col}${row}`;
+        expect(vab(s, hole, "RB-:2")).toBeCloseTo(vab(s2, hole, "RB-:2"), 6);
+      }
+    }
+    expect(ledCurrent(b)).toBeCloseTo(ledCurrent(b2), 9);
+  });
+
+  it("dado vuelta en «llave», el LED conduce ≈ βR·Ib (activa inversa)", () => {
+    const up = load("llave");
+    const iUp = ledCurrent(up);
+    expect(iUp).toBeGreaterThan(8.5e-3); // al derecho: ≈ 9,5 mA
+
+    const b = load("llave");
+    b.flipBjt("Q1");
+    const sol = op(b);
+    const iLed = Math.abs(ledCurrent(b));
+    const expected = BJT_MODELS.BC547B.spice.br! * Math.abs(sol.ibQ("Q1"));
+    expect(Math.abs(iLed / expected - 1)).toBeLessThan(0.25);
+    expect(iLed).toBeLessThan(0.4 * iUp);
+  });
+
+  it("cambiar BC547B por 2N2222A conserva la orientación física: C y E cambian de tira", () => {
+    const b = load("llave");
+    expect(b.bjtHoles(q1(b))).toEqual({ c: "13f", b: "14f", e: "15f" });
+    b.setBjt("Q1", "2N2222A");
+    const holes = b.bjtHoles(q1(b));
+    expect(holes).toEqual({ c: "15f", b: "14f", e: "13f" });
+    // la cara plana no se movió: la pata E del pinout E-B-C queda en la columna menor
+    expect(flatFaceFront(BJT_MODELS["2N2222A"].pinout, holes)).toBe(true);
+    // el colector quedó en la tira de RB-: el LED brilla mucho menos, en activa inversa (βR del 2N2222A)
+    const sol = op(b);
+    const iLed = Math.abs(ledCurrent(b));
+    const expected = BJT_MODELS["2N2222A"].spice.br! * Math.abs(sol.ibQ("Q1"));
+    expect(Math.abs(iLed / expected - 1)).toBeLessThan(0.25);
+    expect(iLed).toBeLessThan(0.4 * ledCurrent(load("llave")));
+    // y al volver a BC547B, la orientación sigue conservada
+    b.setBjt("Q1", "BC547B");
+    expect(b.bjtHoles(q1(b))).toEqual({ c: "13f", b: "14f", e: "15f" });
+    expect(flatFaceFront(BJT_MODELS.BC547B.pinout, b.bjtHoles(q1(b)))).toBe(true);
+  });
+
+  it("dar vuelta dos veces vuelve al original, y reemplazar no cambia la orientación", () => {
+    const b = load("llave");
+    const q = b.bjts.get("Q1")!;
+    expect(q.reversed).toBe(false);
+    b.flipBjt("Q1");
+    expect(q.reversed).toBe(true);
+    b.flipBjt("Q1");
+    expect(q.reversed).toBe(false);
+    b.flipBjt("Q1");
+    b.setBjt("Q1");
+    expect(q.reversed).toBe(true);
+  });
+
+  it("flatFaceFront: la cara plana mira al alumno cuando la pata del pinout[0] está en la columna menor", () => {
+    expect(flatFaceFront(["c", "b", "e"], { c: "13f", b: "14f", e: "15f" })).toBe(true);
+    expect(flatFaceFront(["c", "b", "e"], { c: "15f", b: "14f", e: "13f" })).toBe(false);
+    expect(flatFaceFront(["e", "b", "c"], { c: "13f", b: "14f", e: "15f" })).toBe(false);
+    expect(flatFaceFront(["e", "b", "c"], { c: "15f", b: "14f", e: "13f" })).toBe(true);
   });
 });

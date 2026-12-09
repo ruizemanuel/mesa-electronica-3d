@@ -357,7 +357,8 @@ function bjtPoint(b: Bench, id: string): { vc: number; vb: number; ve: number; i
   const { sol } = b.solveAt(-1, { withDmm: false });
   b.psu.output = on;
   const v = (h: string) => sol.vab(netOfHole(h), "RB-");
-  return { vc: v(q.legs.c), vb: v(q.legs.b), ve: v(q.legs.e), ic: sol.icQ(id), ib: sol.ibQ(id), p: sol.pQ(id) };
+  const h = b.bjtHoles(q);
+  return { vc: v(h.c), vb: v(h.b), ve: v(h.e), ic: sol.icQ(id), ib: sol.ibQ(id), p: sol.pQ(id) };
 }
 
 interface Template {
@@ -1660,7 +1661,10 @@ export function benchNotes(live: Bench): string[] {
     if (c.state === "inflado") out.push(`${c.id} está inflado (abierto): reemplazalo.`);
     else if (c.reversed) out.push(`${c.id} está al revés.`);
   }
-  for (const q of live.bjts.values()) if (q.state === "quemado") out.push(`${q.id} está quemado: reemplazalo y volvé a medir.`);
+  for (const q of live.bjts.values()) {
+    if (q.state === "quemado") out.push(`${q.id} está quemado: reemplazalo y volvé a medir.`);
+    else if (q.reversed) out.push(`${q.id} está dado vuelta: C y E quedaron cambiados de tira.`);
+  }
   if (live.dmm.fuseMa.blown) out.push("El fusible de mA está quemado: el multímetro marca 0 en esa borna. Cambialo.");
   return out;
 }

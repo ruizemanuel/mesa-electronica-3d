@@ -239,7 +239,7 @@ export class Breadboard3D {
   private readonly resistorObjs = new Map<string, { group: THREE.Group; key: string; def: ResistorDef }>();
   private readonly diodeObjs = new Map<string, { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }>();
   private readonly capObjs = new Map<string, { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }>();
-  private readonly bjtObjs = new Map<string, { group: THREE.Group; key: string; def: BjtDef }>();
+  private readonly bjtObjs = new Map<string, { group: THREE.Group; key: string; def: BjtDef; part: BjtPart }>();
   private readonly potObjs = new Map<string, { group: THREE.Group; key: string; def: PotDef; knob: THREE.Group }>();
   /** Modo ejercicio: valores tapados (resistores con cinta, capacitores sin su código). */
   private hidden = false;
@@ -578,32 +578,39 @@ export class Breadboard3D {
   }
 
   private addBjt(def: BjtDef, part: BjtPart): void {
-    const o = { group: new THREE.Group(), key: "", def };
+    const o = { group: new THREE.Group(), key: "", def, part };
     this.bjtObjs.set(def.id, o);
     this.makeBjtMeshes(o, part);
     this.parts.add(o.group);
   }
   private bjtKey(part: BjtPart): string {
-    return `${part.type}|${part.state}`;
+    return `${part.type}|${part.reversed}|${part.state}`;
   }
-  private makeBjtMeshes(o: { group: THREE.Group; key: string; def: BjtDef }, part: BjtPart): void {
-    o.group.clear();
+  /** Agujeros efectivos: con la pieza dada vuelta, el colector y el emisor se cambian. */
+  private bjtLegs(o: { def: BjtDef; part: BjtPart }): { c: string; b: string; e: string } {
     const { c, b, e } = o.def.legs;
+    return o.part.reversed ? { c: e, b, e: c } : { c, b, e };
+  }
+  private makeBjtMeshes(o: { group: THREE.Group; key: string; def: BjtDef; part: BjtPart }, part: BjtPart): void {
+    o.group.clear();
+    const { c, b, e } = this.bjtLegs(o);
     const t = buildTo92(part.model, { c: this.holeLocal(c), b: this.holeLocal(b), e: this.holeLocal(e) }, part.state === "quemado");
     o.group.add(t.group);
     shadows(o.group, true, false);
     tag(o.group, `bjt:${part.id}`);
     o.key = this.bjtKey(part);
   }
-  /** Reconstruye un transistor si cambió de tipo o se quemó. */
+  /** Reconstruye un transistor si cambió de tipo, de orientación o se quemó. */
   syncBjt(part: BjtPart): void {
     const o = this.bjtObjs.get(part.id);
     if (o && o.key !== this.bjtKey(part)) this.makeBjtMeshes(o, part);
   }
-  /** Agujeros [colector, base, emisor]. */
+  /** Agujeros [colector, base, emisor] según la orientación actual. */
   bjtHoles(id: string): [string, string, string] | null {
     const o = this.bjtObjs.get(id);
-    return o ? [o.def.legs.c, o.def.legs.b, o.def.legs.e] : null;
+    if (!o) return null;
+    const { c, b, e } = this.bjtLegs(o);
+    return [c, b, e];
   }
   bjtCenterWorld(id: string): THREE.Vector3 | null {
     const o = this.bjtObjs.get(id);

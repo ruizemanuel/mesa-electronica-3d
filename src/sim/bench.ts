@@ -1,6 +1,6 @@
-import { BjtPart, type BjtType } from "./bjt";
+import { BJT_MODELS, BjtPart, type BjtType } from "./bjt";
 import { CapacitorPart, REVERSE_LEAK } from "./capacitor";
-import { CIRCUITS, SAMPLE_ORDER, netOfHole, partsOf, type CapacitorDef, type CircuitDef, type DiodeDef, type PartDef } from "./circuits";
+import { CIRCUITS, SAMPLE_ORDER, netOfHole, partsOf, type BjtDef, type CapacitorDef, type CircuitDef, type DiodeDef, type PartDef } from "./circuits";
 import { DiodePart, diodeParams, zenerParams, type DiodeType } from "./diode";
 import { Multimeter, NODE, type DmmWindow } from "./dmm";
 import { FunctionGenerator } from "./fgen";
@@ -342,9 +342,22 @@ export class Bench {
     if (s) this.capState.set(id, { v: -s.v, i: 0 });
     this.guess.delete(`${id}:rev`);
   }
-  /** Coloca un transistor nuevo (otra muestra del lote), opcionalmente de otro tipo. */
+  /**
+   * Coloca un transistor nuevo (otra muestra del lote), opcionalmente de otro tipo. Va en los mismos agujeros
+   * y con la cara plana para el mismo lado: si el otro tipo tiene el pinout al revés (C-B-E ↔ E-B-C), el colector
+   * y el emisor quedan cambiados de tira.
+   */
   setBjt(id: string, type?: BjtType): void {
-    this.bjts.get(id)?.renew(type);
+    const q = this.bjts.get(id);
+    if (!q) return;
+    if (type && BJT_MODELS[q.type].pinout[0] !== BJT_MODELS[type].pinout[0]) q.flip();
+    q.renew(type);
+    this.guess.delete(`${id}:be`);
+    this.guess.delete(`${id}:bc`);
+  }
+  /** Saca el transistor y lo vuelve a poner dado vuelta (el colector y el emisor cambian de tira). */
+  flipBjt(id: string): void {
+    this.bjts.get(id)?.flip();
     this.guess.delete(`${id}:be`);
     this.guess.delete(`${id}:bc`);
   }
@@ -367,6 +380,12 @@ export class Bench {
     const part = this.diodes.get(def.id);
     const { a, k } = def.legs;
     return part?.reversed ? { a: k, k: a } : { a, k };
+  }
+  /** Agujeros donde quedaron el colector, la base y el emisor (según la orientación actual: dado vuelta, C y E se cambian). */
+  bjtHoles(def: BjtDef): { c: string; b: string; e: string } {
+    const part = this.bjts.get(def.id);
+    const { c, b, e } = def.legs;
+    return part?.reversed ? { c: e, b, e: c } : { c, b, e };
   }
   /** Agujeros de la pata + y de la pata − del capacitor (según la orientación actual). */
   capHoles(def: CapacitorDef): { p: string; n: string } {
@@ -455,7 +474,8 @@ export class Bench {
       if (q.kind !== "bjt") continue;
       const part = this.bjts.get(q.id)!;
       if (!ideal && part.state === "quemado") continue; // abierto
-      net.q(q.id, netOfHole(q.legs.c), netOfHole(q.legs.b), netOfHole(q.legs.e), ideal ? part.model.spice : part.params());
+      const h = this.bjtHoles(q);
+      net.q(q.id, netOfHole(h.c), netOfHole(h.b), netOfHole(h.e), ideal ? part.model.spice : part.params());
     }
     for (const p of parts) {
       if (p.kind !== "pot") continue;
@@ -827,8 +847,9 @@ export class Bench {
   private bjtReadingsFrom(sol: Solution): BjtReading[] {
     return partsOf(this.circuit, "bjt").map((q) => {
       const v = (a: string, z: string) => sol.vab(netOfHole(a), netOfHole(z));
+      const h = this.bjtHoles(q);
       const on = sol.hasBjt(q.id); // quemado: abierto
-      return { id: q.id, vbe: v(q.legs.b, q.legs.e), vce: v(q.legs.c, q.legs.e), ic: on ? sol.icQ(q.id) : 0, ib: on ? sol.ibQ(q.id) : 0, p: on ? sol.pQ(q.id) : 0 };
+      return { id: q.id, vbe: v(h.b, h.e), vce: v(h.c, h.e), ic: on ? sol.icQ(q.id) : 0, ib: on ? sol.ibQ(q.id) : 0, p: on ? sol.pQ(q.id) : 0 };
     });
   }
   private potReadingsFrom(sol: Solution): PotReading[] {

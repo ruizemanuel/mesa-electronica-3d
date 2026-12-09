@@ -98,7 +98,7 @@ Capacitores y señales:
 
 Transistores:
 
-- **Transistor como llave de un LED**: un BC547B con RB en la base. Saturado, Vce ≈ 0,06 V y Ic/Ib ≈ 22, muy por debajo de su β: la corriente la fija el colector. Quitando el puente de la base se corta; con RB de 220 o 470 kΩ sale de saturación y el LED brilla menos. Con un 2N2222A (pinout E-B-C) queda puesto al revés.
+- **Transistor como llave de un LED**: un BC547B con RB en la base. Saturado, Vce ≈ 0,06 V y Ic/Ib ≈ 22, muy por debajo de su β: la corriente la fija el colector. Quitando el puente de la base se corta; con RB de 220 o 470 kΩ sale de saturación y el LED brilla menos. Si lo cambiás por un 2N2222A (pinout E-B-C) en los mismos agujeros, el colector y el emisor quedan cambiados de tira y el LED brilla mucho menos (activa inversa) hasta que lo das vuelta.
 - **Amplificador emisor común**: polarización con divisor, RC = 4,7 kΩ y RE = 1 kΩ, y la senoidal del generador entrando por un capacitor de 470 nF. La salida es ≈ 4,5 veces más grande e invertida (RC / (RE + re), casi sin depender de β); arriba de ≈ 1,3 Vpp se recorta abajo (saturación) y arriba de ≈ 2,5 Vpp también arriba (corte). A 20 Hz la ganancia cae por el capacitor de entrada.
 - **Curvas de salida**: P1 fija Ib y P2, la resistencia de colector (y con ella Vce). Con Vce, Ic e Ib anotados en el cuaderno, la tarjeta **Curvas de salida** arma hasta tres curvas, con la del modelo nominal superpuesta: región activa, saturación y efecto Early. A 80 mW el transistor se calienta ≈ 20 °C y β sube mientras medís.
 

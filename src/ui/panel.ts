@@ -47,8 +47,10 @@ export interface PanelActions {
   flipCap(id: string): void;
   dischargeCap(id: string): void;
   replaceCap(id: string): void;
-  /** Otro transistor en el mismo lugar: de otro tipo, u otra muestra del mismo. */
+  /** Otro transistor en el mismo lugar y con la cara plana para el mismo lado: de otro tipo, u otra muestra del mismo. */
   setBjt(id: string, type: BjtType): void;
+  /** Lo saca y lo vuelve a poner dado vuelta (el colector y el emisor cambian de tira). */
+  flipBjt(id: string): void;
   replaceBjt(id: string): void;
   /** Posición del cursor del potenciómetro (0 a 1) y su valor nominal. */
   setPot(id: string, pos: number): void;
@@ -644,22 +646,31 @@ ${this.scopeHtml()}
     for (const q of partsOf(this.bench.circuit, "bjt")) {
       const part = this.bench.bjts.get(q.id)!;
       const row = h("div", { class: "part bjt", "data-qid": q.id });
-      const where = `<span class="small">C ${q.legs.c} · B ${q.legs.b} · E ${q.legs.e}</span>`;
+      const holes = this.bench.bjtHoles(q);
+      const where = `<span class="small">C ${holes.c} · B ${holes.b} · E ${holes.e}</span>`;
       if (this.hidden) {
         row.innerHTML = `
         <div class="rhead"><b>${q.id}</b><span class="qsym" title="NPN TO-92"></span><span class="small">${part.model.name} · NPN</span><span class="rstate" data-state></span></div>
-        <div class="rinfo">${where}<button class="ghost small" data-replace hidden>Reemplazar</button></div>
+        <div class="rinfo">${where}<span><button class="ghost small" data-flip>Dar vuelta</button> <button class="ghost small" data-replace hidden>Reemplazar</button></span></div>
         <div class="rinfo"><span data-temp></span></div>`;
       } else {
         row.innerHTML = `
         <div class="rhead"><b>${q.id}</b><span class="qsym" title="NPN TO-92"></span>${where}<span class="rstate" data-state></span></div>
-        <div class="dctl"><select data-k="type" aria-label="Tipo de ${q.id}">${BJT_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${t} · NPN · patas ${pinout(t)}</option>`).join("")}</select></div>
+        <div class="dctl">
+          <select data-k="type" aria-label="Tipo de ${q.id}">${BJT_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${t} · NPN · patas ${pinout(t)}</option>`).join("")}</select>
+          <button class="ghost small" data-flip>Dar vuelta</button>
+        </div>
         <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace>Reemplazar</button></div>`;
         row.querySelector("select")!.addEventListener("change", (e) => {
           this.act.setBjt(q.id, (e.target as HTMLSelectElement).value as BjtType);
           this.renderBjts();
         });
       }
+      row.querySelector("[data-flip]")!.addEventListener("click", () => {
+        this.act.flipBjt(q.id);
+        this.renderBjts(); // los agujeros del renglón cambiaron
+        wrap.querySelector<HTMLElement>(`[data-qid="${q.id}"] [data-flip]`)?.focus();
+      });
       row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceBjt(q.id));
       if (q.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);

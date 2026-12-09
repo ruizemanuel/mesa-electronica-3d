@@ -100,6 +100,8 @@ export type BjtState = "ok" | "quemado";
  */
 export class BjtPart {
   type: BjtType;
+  /** Dado vuelta: el colector y el emisor intercambiados respecto de los agujeros previstos (la cara plana mira para el otro lado). */
+  reversed = false;
   tempC = AMBIENT_C;
   state: BjtState = "ok";
   /** β de esta muestra respecto del típico (factor) y corrimiento de su Vbe (V). */
@@ -125,7 +127,7 @@ export class BjtPart {
     return BJT_MODELS[this.type];
   }
 
-  /** Coloca uno nuevo (otra muestra del lote), opcionalmente de otro tipo. */
+  /** Coloca uno nuevo (otra muestra del lote), opcionalmente de otro tipo. Mantiene la orientación. */
   renew(type: BjtType = this.type): void {
     this.type = type;
     this.betaScale = Math.exp(this.rng.gaussTrunc(this.model.betaSigma, 2));
@@ -136,6 +138,11 @@ export class BjtPart {
     this.ib = 0;
     this.power = 0;
     this.peak = 0;
+  }
+
+  /** Lo saca y lo vuelve a poner dado vuelta (el colector y el emisor cambian de agujero). */
+  flip(): void {
+    this.reversed = !this.reversed;
   }
 
   /**

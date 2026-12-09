@@ -12,7 +12,7 @@ import { MM, shadows, std } from "./scene/util";
 import { BENCH_TOP, VIEWS, createWorld, loadSimReady, swapToLiteModels } from "./scene/world";
 import { Bench, PROBE_IDS, type ProbeId, type ProbeTarget, type PsuPost } from "./sim/bench";
 import { formatCap } from "./sim/capacitor";
-import { netOfHole } from "./sim/circuits";
+import { flatFaceFront, netOfHole, partsOf } from "./sim/circuits";
 import { DIAL_LABEL, type Jack } from "./sim/dmm";
 import { WAVE_LABEL, formatFreq } from "./sim/fgen";
 import type { Oscilloscope } from "./sim/scope";
@@ -190,6 +190,13 @@ function placeProbe(c: ProbeId, t: ProbeTarget): void {
 function scopeDo(fn: (s: Oscilloscope) => void): void {
   fn(bench.scope);
   audio.click();
+}
+
+/** Dónde quedaron el colector, la base y el emisor de un transistor, y si la cara plana mira hacia el alumno. */
+function bjtPlacement(id: string): { c: string; b: string; e: string; front: boolean } {
+  const def = partsOf(bench.circuit, "bjt").find((q) => q.id === id)!;
+  const holes = bench.bjtHoles(def);
+  return { ...holes, front: flatFaceFront(bench.bjts.get(id)!.model.pinout, holes) };
 }
 
 // ------------------------------------------------------------------ ejercicios
@@ -376,7 +383,15 @@ const panel = new Panel(
     bench.setBjt(id, type);
     bench.refreshDmm();
     const order = bench.bjts.get(id)!.model.pinout.map((x) => x.toUpperCase()).join("-");
-    toast(`${id} cambiado por un ${type}: mirando la cara plana, sus patas son ${order}. Las de la placa no se mueven (C, B y E siguen en las mismas tiras), así que puede quedar con la cara plana para el otro lado.`, "info");
+    const { c, e } = bjtPlacement(id);
+    toast(`${id} cambiado por un ${type} en los mismos agujeros, con la cara plana para el mismo lado. Su pinout es ${order}: ahora C está en ${c} y E en ${e}.`, "info");
+  },
+  flipBjt(id) {
+    bench.flipBjt(id);
+    bench.refreshDmm();
+    audio.click();
+    const { c, b, e, front } = bjtPlacement(id);
+    toast(`${id} dado vuelta: la cara plana quedó ${front ? "hacia vos" : "para atrás"}. Ahora C está en ${c}, B en ${b} y E en ${e}.`, "info");
   },
   replaceBjt(id) {
     bench.setBjt(id);
@@ -658,9 +673,10 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const [hc, hb, he] = bb.bjtHoles(part.id) ?? ["", "", ""];
       const m = part.model;
       const order = m.pinout.map((x) => x.toUpperCase()).join("-");
-      const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : "";
+      const front = flatFaceFront(m.pinout, { c: hc, b: hb, e: he });
+      const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>dado vuelta</b>" : "";
       const temp = session ? "" : `${part.tempC.toFixed(0)} °C · `;
-      return `<b>${part.id}</b> ${m.name} · NPN TO-92${state}<br><span class="k">C en ${hc} · B en ${hb} · E en ${he} · mirando la cara plana: ${order}</span><br>${temp}máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
+      return `<b>${part.id}</b> ${m.name} · NPN TO-92${state}<br><span class="k">C en ${hc} · B en ${hb} · E en ${he} · cara plana ${front ? "hacia vos" : "para atrás"} · mirando la cara plana: ${order}</span><br>${temp}máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
     }
     if (id.startsWith("pot:")) {
       const part = bench.pots.get(id.slice(4))!;
