@@ -118,6 +118,17 @@ input[type="number"] {
   width: 84px;
   font-family: var(--mono);
 }
+textarea {
+  width: 100%;
+  min-height: 5.5em;
+  resize: vertical;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 9px;
+  font: inherit;
+}
 button {
   font: inherit;
   color: var(--text);
@@ -138,6 +149,7 @@ button:hover {
 #panel button:focus-visible,
 #panel select:focus-visible,
 #panel input:focus-visible,
+#panel textarea:focus-visible,
 #panel summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -758,6 +770,59 @@ table.theory td span {
 }
 #copyFree {
   margin-top: 8px;
+}
+/* la sección «Armado»: título, consignas, botones y los dos links */
+.free-gap {
+  margin-top: 10px;
+}
+.free-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0;
+}
+.free-actions .primary {
+  grid-column: 1 / -1;
+}
+.free-links {
+  margin-top: 12px;
+}
+.free-links input[readonly] {
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+.free-linkbtns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+a.btn {
+  font-size: 11.5px;
+  color: var(--text);
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px 8px;
+}
+a.btn:hover {
+  border-color: #3c424b;
+  background: #252930;
+}
+#panel a.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.free-help {
+  margin: 12px 0 0;
+}
+/* el botón de un aviso (por ejemplo «Volver a…»): el contenedor de avisos no recibe clics, el botón sí */
+.toast button.toast-act {
+  pointer-events: auto;
+  margin-left: 8px;
+  padding: 2px 10px;
+  font-size: 12px;
 }
 /* el valor tapado: la cinta de papel que pone el docente */
 .tape {

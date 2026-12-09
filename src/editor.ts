@@ -17,8 +17,10 @@ import {
   removeItem,
   replacePart,
   setGenClip,
+  setMeta,
   setPartValue,
   snapshot,
+  stripName,
   threeLegHoles,
   type FreeCircuit,
   type PartValue,
@@ -61,7 +63,7 @@ export function holeLabel(hole: string): string {
     const pos = net.endsWith("+") ? "+" : "−";
     return `Riel <b>${pos}</b> ${net[1] === "T" ? "superior" : "inferior"}`;
   }
-  return `Agujero <b>${hole}</b> · tira ${net[0] === "T" ? `${hole.replace(/\D/g, "")}a–e` : `${hole.replace(/\D/g, "")}f–j`}`;
+  return `Agujero <b>${hole}</b> · tira ${stripName(hole)}`;
 }
 
 /** Forma del fantasma de una pieza ya colocada (el LED tiene la suya; el zener usa la del diodo). */
@@ -132,6 +134,10 @@ export class Editor {
   get undoDepth(): number {
     return this.undoStack.length;
   }
+  /** ¿Hace algo `undo`? Sí con pasos apilados o con una pieza o una pinza tomada de la mesa (la devuelve a su lugar). */
+  get canUndo(): boolean {
+    return this.undoStack.length > 0 || (this.hold !== null && this.hold.kind !== "bin");
+  }
 
   /** Arma el circuito libre desde cero en el banco (instrumentos incluidos), muestra la bandeja y avisa. */
   start(fc: FreeCircuit): void {
@@ -192,6 +198,26 @@ export class Editor {
     }
     const prev = this.undoStack.pop();
     if (prev) this.setFc(prev);
+  }
+
+  /**
+   * Título, consignas y si los valores van tapados al compartir. No son una edición del protoboard: no apilan deshacer
+   * ni reconstruyen la mesa, y valen para todo lo que se guardó para volver (si no, Ctrl+Z devolvería el título de
+   * antes). Por eso se cambian en el lugar, en el circuito, en la pila y en lo tomado de la mesa: así los objetos
+   * siguen siendo los mismos y `discard` sigue reconociendo una pinza en reposo (`before === fc`).
+   */
+  setMeta(m: { title?: string; tasks?: string[]; hidden?: boolean }): void {
+    const fc = this.fc;
+    if (!this.on || !fc) return;
+    const next = setMeta(fc, m);
+    const put = (to: FreeCircuit): void => {
+      to.def.name = next.def.name;
+      to.def.tasks = [...next.def.tasks];
+      to.hidden = next.hidden;
+    };
+    put(fc);
+    for (const prev of this.undoStack) put(prev);
+    if (this.hold && this.hold.kind !== "bin") put(this.hold.before);
   }
 
   /** Toma una pieza de un compartimento de la bandeja (no cambia el circuito). */

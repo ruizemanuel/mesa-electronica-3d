@@ -376,3 +376,99 @@ describe("Editor: el cursor de los potes", () => {
     }
   });
 });
+
+describe("Editor: título, consignas y tapado", () => {
+  it("setMeta los cambia en el circuito sin apilar deshacer ni reconstruir la mesa", () => {
+    const { ed, bb, changed } = setup();
+    const fc = ed.fc!;
+    const builds = bb.build.mock.calls.length;
+    const avisos = changed.mock.calls.length;
+    ed.setMeta({ title: "Divisor", tasks: ["Medí R1.", "Medí R2."], hidden: true });
+    expect(ed.fc).toBe(fc);
+    expect(fc.def.name).toBe("Divisor");
+    expect(fc.def.tasks).toEqual(["Medí R1.", "Medí R2."]);
+    expect(fc.hidden).toBe(true);
+    expect(ed.undoDepth).toBe(0);
+    expect(bb.build.mock.calls.length).toBe(builds);
+    expect(changed.mock.calls.length).toBe(avisos);
+    // lo que no se pasa queda como estaba
+    ed.setMeta({ title: "Otro" });
+    expect(fc.def.tasks).toEqual(["Medí R1.", "Medí R2."]);
+    expect(fc.hidden).toBe(true);
+  });
+
+  it("deshacer no devuelve el título, las consignas ni el tapado de antes", () => {
+    const { ed, bench } = setup();
+    put(ed, "resistor", "5a", "9a");
+    ed.setMeta({ title: "Divisor", tasks: ["Medí R1."], hidden: true });
+    put(ed, "resistor", "12a", "16a");
+    ed.undo();
+    ed.undo();
+    expect(part(ed, "R1")).toBeUndefined();
+    expect(ed.fc!.def.name).toBe("Divisor");
+    expect(ed.fc!.def.tasks).toEqual(["Medí R1."]);
+    expect(ed.fc!.hidden).toBe(true);
+    // el banco ve el mismo título (es el mismo objeto)
+    expect(bench.circuit.name).toBe("Divisor");
+  });
+
+  it("tampoco lo devuelve cancelar lo que se tenía tomado de la mesa", () => {
+    const { ed } = setup();
+    put(ed, "resistor", "5a", "9a");
+    ed.pickPlaced("R1");
+    ed.setMeta({ title: "Mientras muevo", tasks: ["Una."] });
+    ed.cancel();
+    expect(part(ed, "R1")).toBeDefined();
+    expect(ed.fc!.def.name).toBe("Mientras muevo");
+    expect(ed.fc!.def.tasks).toEqual(["Una."]);
+    // soltarla en otro lugar tampoco
+    ed.pickPlaced("R1");
+    ed.setMeta({ title: "Otra vez" });
+    ed.click("6a");
+    ed.click("10a");
+    expect(part(ed, "R1")?.legs).toEqual({ a: "6a", b: "10a" });
+    expect(ed.fc!.def.name).toBe("Otra vez");
+    ed.undo();
+    expect(part(ed, "R1")?.legs).toEqual({ a: "5a", b: "9a" });
+    expect(ed.fc!.def.name).toBe("Otra vez");
+  });
+
+  it("con una pinza en la mano, cambiar el título no hace que descartarla apile un paso falso", () => {
+    const { ed } = setup();
+    ed.pickGen("pos");
+    ed.setMeta({ title: "Con pinza" });
+    ed.discard();
+    expect(ed.undoDepth).toBe(0);
+    expect(ed.fc!.def.name).toBe("Con pinza");
+  });
+
+  it("sin editar no hace nada (fuera del armado libre no hay circuito)", () => {
+    const { ed } = setup();
+    ed.stop();
+    expect(() => ed.setMeta({ title: "x" })).not.toThrow();
+  });
+});
+
+describe("Editor: canUndo", () => {
+  it("hay algo para deshacer con pasos apilados o con una pieza tomada de la mesa", () => {
+    const { ed } = setup();
+    expect(ed.canUndo).toBe(false);
+    put(ed, "resistor", "5a", "9a");
+    expect(ed.canUndo).toBe(true);
+    ed.undo();
+    expect(ed.canUndo).toBe(false);
+    // un circuito con piezas pero sin pasos: tomar una pieza de la mesa se puede deshacer (Ctrl+Z la devuelve)
+    put(ed, "resistor", "5a", "9a");
+    ed.stop();
+    ed.start(structuredClone(ed.fc!));
+    expect(ed.undoDepth).toBe(0);
+    expect(ed.canUndo).toBe(false);
+    ed.pickPlaced("R1");
+    expect(ed.canUndo).toBe(true);
+    ed.cancel();
+    expect(ed.canUndo).toBe(false);
+    // una pieza de la bandeja no cuenta
+    ed.pickBin("led");
+    expect(ed.canUndo).toBe(false);
+  });
+});

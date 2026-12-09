@@ -20,8 +20,11 @@ import type { Oscilloscope } from "./sim/scope";
 import { diodeLabel } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
-import { FREE_ID, SHARED_ID, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
+import { FREE_ID, SHARED_ID, clearBoard, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
+import { freeHint } from "./sim/freehint";
 import { ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
+import { esc, titleOr } from "./ui/esc";
+import { FREE_TITLE } from "./ui/freepanel";
 import { Panel, type FreeInfo } from "./ui/panel";
 import { Editor, holeLabel } from "./editor";
 import { installCapture } from "./capture";
@@ -222,13 +225,24 @@ function probePose(c: ProbeId, t: ProbeTarget, hover = false): { tip: THREE.Vect
 
 // ------------------------------------------------------------------ UI
 const toasts = document.getElementById("toasts")!;
-function toast(html: string, kind: "info" | "bad" | "ok" = "info"): void {
+/**
+ * Aviso que se va solo. Con `action` suma un botón (el texto se escapa acá) que corre `run` y cierra el aviso, y `ms`
+ * es cuánto dura: tiene que dar tiempo a leer y decidir.
+ */
+function toast(html: string, kind: "info" | "bad" | "ok" = "info", opts: { ms?: number; action?: { label: string; run: () => void } } = {}): void {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
-  el.innerHTML = html;
+  el.innerHTML = opts.action ? `${html} <button class="toast-act">${esc(opts.action.label)}</button>` : html;
+  const { action } = opts;
+  if (action)
+    el.querySelector(".toast-act")!.addEventListener("click", () => {
+      el.remove();
+      action.run();
+    });
   toasts.appendChild(el);
-  setTimeout(() => el.classList.add("out"), 4200);
-  setTimeout(() => el.remove(), 4800);
+  const ms = opts.ms ?? 4200;
+  setTimeout(() => el.classList.add("out"), ms);
+  setTimeout(() => el.remove(), ms + 600);
 }
 
 let holding: ProbeId | null = null;
@@ -310,24 +324,55 @@ function writeUrl(param: [string, string] | null): void {
   const qs = q.toString();
   history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
 }
-async function writeFreeUrl(seq: number): Promise<void> {
-  if (!editor?.fc) return;
-  // con algo tomado de la mesa, el link es el del circuito como estaba
+/** El circuito libre como está en la mesa, con los instrumentos; con algo tomado de la mesa, como estaba antes de tomarlo. */
+function freeAsBuilt(): FreeCircuit | null {
+  if (!editor?.fc) return null;
   const h = editor.hold;
-  const fc = h && h.kind !== "bin" ? h.before : editor.fc;
-  let payload: string;
+  return snapshot(bench, h && h.kind !== "bin" ? h.before : editor.fc);
+}
+/** El link del circuito y los dos que salen de él: el que se comparte (`?practico=`) y el de seguir editando (`?armado=`). Tira si no valida. */
+async function freeLinksOf(fc: FreeCircuit): Promise<{ payload: string; links: typeof freeLinks }> {
+  const payload = await encodeCircuit(fc);
+  const base = `${location.origin}${location.pathname}`;
+  return { payload, links: { shareUrl: `${base}?practico=${payload}`, editUrl: `${base}?armado=${payload}` } };
+}
+const NO_LINKS = { shareUrl: "", editUrl: "" };
+async function writeFreeUrl(seq: number): Promise<void> {
+  const fc = freeAsBuilt();
+  if (!fc) return;
+  let made: Awaited<ReturnType<typeof freeLinksOf>> | null = null;
   try {
-    payload = await encodeCircuit(snapshot(bench, fc));
+    made = await freeLinksOf(fc);
   } catch (e) {
-    // un circuito que no valida no da link: queda la URL anterior (el motivo no se muestra)
+    // un circuito que no valida no da link: queda la URL anterior y el panel no muestra links (el motivo, solo al compartir)
     if (import.meta.env.DEV) console.warn("armado libre sin link:", e);
+  }
+  if (seq !== urlSeq || !editor?.active || !editor.fc) return;
+  if (made) writeUrl(["armado", made.payload]);
+  freeLinks = made?.links ?? NO_LINKS;
+  panel.setFree(freeInfo(editor.fc));
+}
+/** «Compartir»: arma los dos links del circuito como está ahora y copia el de compartir. Si no valida, avisa por qué (es del autor) y no muestra links. */
+async function shareFree(): Promise<void> {
+  const fc = freeAsBuilt();
+  if (!fc) return;
+  let made: Awaited<ReturnType<typeof freeLinksOf>>;
+  try {
+    made = await freeLinksOf(fc);
+  } catch (e) {
+    // el motivo describe el circuito del que arma (un tope pasado, por ejemplo) y lo ayuda a corregirlo; es texto de la
+    // app, pero se escapa igual. Del lado que abre un link, en cambio, el motivo no se muestra nunca.
+    if (editor?.active && editor.fc) {
+      freeLinks = NO_LINKS;
+      panel.setFree(freeInfo(editor.fc));
+    }
+    toast(`<b>No se pudo armar el link.</b> ${esc(e instanceof Error ? e.message : String(e))}`, "bad");
     return;
   }
-  if (seq !== urlSeq || !editor.active) return;
-  writeUrl(["armado", payload]);
-  const base = `${location.origin}${location.pathname}`;
-  freeLinks = { shareUrl: `${base}?practico=${payload}`, editUrl: `${base}?armado=${payload}` };
-  panel.setFree(freeInfo(editor.fc!));
+  if (!editor?.active || !editor.fc) return;
+  freeLinks = made.links;
+  panel.setFree(freeInfo(editor.fc));
+  await shareText(made.links.shareUrl, "link");
 }
 /** Algo de la mesa cambió (instrumentos, puntas, puentes, cursores): en el armado libre la URL lo guarda. */
 function freeTouched(): void {
@@ -356,6 +401,15 @@ function enterFree(fc: FreeCircuit): void {
   setHolding(null);
   editor.start(fc);
   world.goTo(VIEWS.armado);
+}
+/** El circuito libre que reemplazó la última «Editar una copia» (una sola ranura): el aviso de la copia trae un botón para volver a él. */
+let prevFree: FreeCircuit | null = null;
+function restoreFree(fc: FreeCircuit): void {
+  // el botón vale una sola vez, y solo para el reemplazo más reciente
+  if (prevFree !== fc) return;
+  prevFree = null;
+  enterFree(fc);
+  toast(`Volviste a «${esc(titleOr(fc.def.name, FREE_TITLE))}».`, "info");
 }
 /** Sale del armado libre antes de armar otra cosa (el circuito libre queda en memoria para volver). */
 function leaveFree(): void {
@@ -403,8 +457,12 @@ function openShared(fc: FreeCircuit, link: string): void {
   panel.render();
   syncUrl();
 }
-/** En el celular, la hoja de compartir del sistema; si no, al portapapeles. */
-async function shareText(text: string): Promise<void> {
+const COPIED = {
+  resumen: { done: "Resumen copiado: pegalo donde quieras.", fail: "No pude copiarlo: abrí «Ver el resumen» y copialo a mano." },
+  link: { done: "Link para compartir copiado: pegalo donde quieras.", fail: "No pude copiarlo: elegilo en el campo de la sección «Armado» y copialo a mano." },
+};
+/** En el celular, la hoja de compartir del sistema; si no, al portapapeles. `what` dice qué se copia, para el aviso. */
+async function shareText(text: string, what: keyof typeof COPIED = "resumen"): Promise<void> {
   if (IS_TOUCH && typeof navigator.share === "function") {
     try {
       await navigator.share({ title: "Mesa de electrónica 3D", text });
@@ -415,9 +473,9 @@ async function shareText(text: string): Promise<void> {
   }
   try {
     await navigator.clipboard.writeText(text);
-    toast("Resumen copiado: pegalo donde quieras.", "ok");
+    toast(COPIED[what].done, "ok");
   } catch {
-    toast("No pude copiarlo: abrí «Ver el resumen» y copialo a mano.", "info");
+    toast(COPIED[what].fail, "info");
   }
 }
 
@@ -456,24 +514,74 @@ const panel = new Panel(
   newExercise() {
     if (session) startExercise(session.ex.circuit, randomSeed());
   },
-  share(text) {
-    void shareText(text);
+  share(text, what) {
+    void shareText(text, what);
   },
   copyToFree() {
     if (!editor || session) return;
+    // lo que la copia reemplaza se guarda un rato (sin ventana que frene la mesa): el aviso trae un botón para volver
     const old = editor.fc;
-    if (old && old.def.parts.length + old.def.jumpers.length > 0 && !confirm(`La copia reemplaza a «${old.def.name}» en el armado libre. ¿Seguimos?`)) return;
+    prevFree = old && old.def.parts.length + old.def.jumpers.length > 0 ? old : null;
+    const replaced = prevFree;
     const fromShared = bench.circuit.id === SHARED_ID ? shared : null;
     const fc = fromShared ? copyOfShared(fromShared, freeSeed()) : freeFromGuided(bench, freeSeed());
     enterFree(fc);
-    toast(
-      !fromShared
-        ? "Copia lista para editar. Sus valores reales son otros: cada pieza es otra muestra del lote."
-        : fromShared.hidden
-          ? "Copia lista para editar, con los valores a la vista. Los valores reales son otros: se sortearon de nuevo."
-          : "Copia lista para editar, con los mismos valores reales del práctico.",
-      "ok",
-    );
+    const what = !fromShared
+      ? "Copia lista para editar. Sus valores reales son otros: cada pieza es otra muestra del lote."
+      : fromShared.hidden
+        ? "Copia lista para editar, con los valores a la vista. Los valores reales son otros: se sortearon de nuevo."
+        : "Copia lista para editar, con los mismos valores reales del práctico.";
+    if (!replaced) {
+      toast(what, "ok");
+      return;
+    }
+    const name = titleOr(replaced.def.name, FREE_TITLE);
+    toast(`${what}<br>Reemplazó a «${esc(name)}» en el armado libre.`, "ok", { ms: 12000, action: { label: `Volver a «${name}»`, run: () => restoreFree(replaced) } });
+  },
+  setFreeMeta(m) {
+    if (!editor?.active) return;
+    // no es una edición del protoboard: no se rearma nada ni el panel (el campo que se escribe no se pierde); la URL, con la demora de siempre
+    editor.setMeta(m);
+    panel.setFree(freeInfo(editor.fc!));
+    freeTouched();
+  },
+  shareFree() {
+    void shareFree();
+  },
+  undoFree() {
+    if (!editor?.active) return;
+    if (!editor.canUndo) {
+      toast("No hay nada para deshacer.", "info");
+      return;
+    }
+    audio.click();
+    editor.undo();
+    syncHoldClass();
+  },
+  clearFree() {
+    if (!editor?.active) return;
+    const before = editor.fc;
+    editor.edit(clearBoard);
+    if (editor.fc === before) toast("El protoboard ya está vacío.", "info");
+    else {
+      audio.click();
+      toast("Protoboard vacío. <kbd>Ctrl</kbd>+<kbd>Z</kbd> lo trae de vuelta.", "ok");
+    }
+    syncHoldClass();
+  },
+  removePart(id) {
+    if (!editor?.active) return;
+    audio.click();
+    editor.remove(id);
+  },
+  pickGenClip(which) {
+    if (!editor?.active) return;
+    audio.unlock();
+    // con una punta del multímetro en la mano, los clics de la mesa serían de ella
+    setHolding(null);
+    editor.pickGen(which);
+    audio.click();
+    syncHoldClass();
   },
   view(name) {
     world.goTo(VIEWS[name]);
@@ -740,8 +848,12 @@ function holeUnderRay(maxMM = 1.3): string | null {
 /** Agujero apuntado con algo del armado libre en la mano: el que está bajo el cursor (detrás de las piezas, incluso). */
 function editHole(p: PickHit | null): string | null {
   // sobre un instrumento no hay agujero; 1,8 mm cubre todo el protoboard (la mitad de la diagonal entre agujeros)
-  if (p && p.id !== "breadboard" && !/^(resistor|diode|cap|bjt|pot|jumper):/.test(p.id)) return null;
+  if (onInstrument(p)) return null;
   return holeUnderRay(1.8);
+}
+/** ¿Apunta a un instrumento? (a algo que no es el protoboard ni una pieza o un puente puestos en él) */
+function onInstrument(p: PickHit | null): boolean {
+  return p !== null && p.id !== "breadboard" && !/^(resistor|diode|cap|bjt|pot|jumper):/.test(p.id);
 }
 /** El último agujero que vio `move`: el cartel que se pide enseguida es el del mismo puntero. */
 let editHoleNow: string | null = null;
@@ -759,7 +871,9 @@ function trayDropLabel(): string {
   const h = editor!.hold!;
   if (h.kind === "bin") return `<span class="k">Clic: devolverla a la bandeja</span>`;
   if (h.kind === "gen") return `<span class="k">Clic: dejar la pinza sin colocar</span>`;
-  return `<span class="k">Clic: descartar ${h.id} (sale del circuito; <kbd>Ctrl</kbd>+<kbd>Z</kbd> la trae)</span>`;
+  // un puente es «lo» y una pieza, «la»
+  const jumper = h.before.def.jumpers.some((j) => j.id === h.id);
+  return `<span class="k">Clic: descartar ${h.id} (sale del circuito; <kbd>Ctrl</kbd>+<kbd>Z</kbd> ${jumper ? "lo" : "la"} trae)</span>`;
 }
 /** Carteles propios del armado libre sin nada en la mano (null: el de siempre). */
 function freeLabel(p: PickHit): string | null {
@@ -783,6 +897,8 @@ function freeClick(p: PickHit | null): boolean {
   const e = editor!;
   if (e.hold) {
     if (p && (TRAY_PICK.has(p.id) || p.id === "tray:body")) e.discard();
+    // un clic en un instrumento no es un error de colocación: no avisa y lo que se tiene en la mano sigue ahí
+    else if (onInstrument(p)) return true;
     else e.click(editHole(p));
     if (!e.hold) audio.click();
     syncHoldClass();
@@ -1246,6 +1362,16 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------ pistas contextuales
+/** La pista del circuito libre, calculada solo cuando cambia el circuito (cada edición da un objeto nuevo): no aloca en el resto de los ciclos. */
+let hintFc: FreeCircuit | null = null;
+let hintText: string | null = null;
+function freeHintOf(fc: FreeCircuit): string | null {
+  if (fc !== hintFc) {
+    hintFc = fc;
+    hintText = freeHint(fc.def);
+  }
+  return hintText;
+}
 function computeHint(): string {
   const b = bench;
   const d = b.dmm;
@@ -1259,6 +1385,11 @@ function computeHint(): string {
         ? `Sosteniendo <b>${HOLD_NAME[holding]}</b>: apoyá el dedo sobre la mesa y arrastrá. La mira va un poco más arriba del dedo; al soltar, se apoya donde está la mira. Soltar en un lugar vacío la devuelve a la mesa.`
         : `Sosteniendo <b>${HOLD_NAME[holding]}</b>: hacé clic en un agujero del protoboard, en la pata de un componente o en un borne de la fuente. <kbd>Esc</kbd> cancela.`,
     );
+  // las pistas del protoboard son solo de quien arma: un práctico compartido no las muestra (delatarían las fallas puestas a propósito)
+  if (editor?.active && editor.fc) {
+    const hint = freeHintOf(editor.fc);
+    if (hint) return t(esc(hint));
+  }
   if (b.groundLoop())
     return w(
       "<b>Lazo de masa</b>: la pinza de masa del osciloscopio y la del generador van las dos a la tierra del enchufe. Al apoyarla en otro nodo, ese nodo queda en corto con la masa del generador. Usá un solo punto de masa (el riel −) y medí las diferencias con dos canales.",

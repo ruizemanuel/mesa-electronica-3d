@@ -11,8 +11,9 @@ import { EXERCISE_CIRCUITS, setupText, type ExerciseSession } from "../sim/exerc
 import { FREE_ID, SHARED_ID } from "../sim/freebuild";
 import { POT_VALUES, potAW } from "../sim/pot";
 import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
-import { esc, tasksHtml } from "./esc";
+import { esc, tasksHtml, titleOr } from "./esc";
 import { ExerciseView } from "./exerciseview";
+import { FREE_TITLE, SHARED_TITLE, bindFreeSection, freeSectionHtml, syncFreeLinks, type FreeInfo } from "./freepanel";
 import { graticuleRect } from "./scopescreen";
 import { version } from "../../package.json";
 
@@ -22,6 +23,8 @@ import { IS_TOUCH } from "../input";
 import { DIODE_LABEL, IV_MAX_SERIES, diodeLabel, diodeOptionLabel, ivChartSvg, ivLegend, ivSeries, type IvPoint } from "./ivcurve";
 import { BodeCard } from "./bodecard";
 import { OC_MAX_SERIES, ocChartSvg, ocJoins, ocLegend, ocSeries, type OcPoint } from "./outcurves";
+
+export type { FreeInfo } from "./freepanel";
 
 export interface PanelActions {
   loadCircuit(id: string): void;
@@ -61,18 +64,21 @@ export interface PanelActions {
   setMode(mode: "practice" | "exercise"): void;
   /** Otro ejercicio del mismo circuito. */
   newExercise(): void;
-  share(text: string): void;
+  /** Copia un texto (el resumen de un ejercicio o un link) al portapapeles, o abre la hoja de compartir del celular. */
+  share(text: string, what?: "resumen" | "link"): void;
   /** «Editar una copia»: pasa el circuito guía o el práctico a un armado libre nuevo. */
   copyToFree(): void;
-}
-
-/** El circuito libre en curso, para el selector y la sección «Armado» (los links salen de la URL ya sincronizada). */
-export interface FreeInfo {
-  title: string;
-  tasks: string[];
-  hidden: boolean;
-  shareUrl: string;
-  editUrl: string;
+  /** Armado libre: título, consignas o tapado de los valores. Se guardan en el circuito y en la URL; el panel no se rearma. */
+  setFreeMeta(m: { title?: string; tasks?: string[]; hidden?: boolean }): void;
+  /** Arma los dos links (el de compartir y el de seguir editando) y copia el de compartir. */
+  shareFree(): void;
+  undoFree(): void;
+  /** Saca todo del protoboard (se puede deshacer). */
+  clearFree(): void;
+  /** Saca una pieza del protoboard. */
+  removePart(id: string): void;
+  /** Toma una pinza del generador para clavarla en el protoboard. */
+  pickGenClip(which: "pos" | "neg"): void;
 }
 
 interface Note {
@@ -193,9 +199,24 @@ export class Panel {
       this.showTruth = false;
     }
   }
-  /** Recuerda el armado libre en curso (o lo olvida con null). Hay que llamar a render() para ver el título en el selector. */
+  /**
+   * Recuerda el armado libre en curso (o lo olvida con null) y pone al día, en el lugar, lo que se ve de él: el título
+   * en el selector y en la descripción, y los links. No rearma el panel: el que escribe el título o las consignas no
+   * puede perder el campo ni el cursor en cada tecla. Los campos de texto, en cambio, los arma `render()`.
+   */
   setFree(info: FreeInfo | null): void {
     this.free = info;
+    if (!info) return;
+    const title = titleOr(info.title, FREE_TITLE);
+    const opt = this.root.querySelector<HTMLOptionElement>(`#circuit option[value="${FREE_ID}"]`);
+    if (opt && opt.textContent !== title) opt.textContent = title;
+    const name = this.root.querySelector<HTMLElement>("#descName");
+    if (name && this.bench.circuit.id === FREE_ID && name.textContent !== title) name.textContent = title;
+    syncFreeLinks(this.root, info);
+  }
+  /** ¿Se ve el Armado libre? Solo en escritorio y con el circuito libre en la mesa (el que quedó en memoria no cuenta). */
+  private get inFree(): boolean {
+    return !IS_TOUCH && this.free !== null && this.bench.circuit.id === FREE_ID;
   }
   /** Si los valores de los componentes van tapados: en un ejercicio, o en el práctico compartido que se pidió tapado. */
   get hidden(): boolean {
@@ -210,16 +231,17 @@ export class Panel {
     const desc = ex
       ? `Los valores de los componentes están tapados: medilos con los instrumentos y respondé las consignas. ${setupText(ex)}`
       : c.id === SHARED_ID
-        ? `<b>${esc(c.name)}</b><br>Práctico compartido. Los valores reales son los mismos para todos los que abren este link.`
+        ? `<b>${esc(titleOr(c.name, SHARED_TITLE))}</b><br>Práctico compartido. Los valores reales son los mismos para todos los que abren este link.`
         : c.id === FREE_ID
-          ? `<b>${esc(c.name || "Mi circuito")}</b><br>Armado libre: tomá una pieza de la bandeja y clavala pata por pata en el protoboard. Un clic en una pieza colocada la toma para moverla; <kbd>Supr</kbd> la descarta y <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.`
+          ? `<b id="descName">${esc(titleOr(this.free?.title ?? c.name, FREE_TITLE))}</b><br>Armado libre: tomá una pieza de la bandeja y clavala pata por pata en el protoboard. El título, las consignas y el link para compartir están en la sección «Armado», más abajo.`
           : c.description;
     // el grupo «Armado libre»: el circuito libre (en el teléfono no se arma) y el práctico abierto desde un link
     const freeOpts = [
-      ...(IS_TOUCH ? [] : [`<option value="${FREE_ID}" ${c.id === FREE_ID ? "selected" : ""}>${esc(this.free ? this.free.title || "Mi circuito" : "Protoboard vacío")}</option>`]),
-      ...(this.shared ? [`<option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(this.shared.title)}</option>`] : []),
+      ...(IS_TOUCH ? [] : [`<option value="${FREE_ID}" ${c.id === FREE_ID ? "selected" : ""}>${esc(this.free ? titleOr(this.free.title, FREE_TITLE) : "Protoboard vacío")}</option>`]),
+      ...(this.shared ? [`<option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(titleOr(this.shared.title, SHARED_TITLE))}</option>`] : []),
     ].join("");
     const canCopy = !IS_TOUCH && !ex && c.id !== FREE_ID;
+    const inFree = this.inFree;
     this.root.innerHTML = `
       <header class="brand">
         <div>
@@ -240,7 +262,7 @@ export class Panel {
         ${canCopy ? `<button id="copyFree" class="ghost" title="Pasa este circuito al armado libre: mover, agregar y quitar piezas">Editar una copia</button>` : ""}
         <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
-          .filter(([k]) => k !== "armado")
+          .filter(([k]) => k !== "armado" || inFree)
           .map(([k, v]) => `<button data-view="${k}">${v.name}</button>`)
           .join("")}</div>
       </section>
@@ -283,6 +305,7 @@ ${ex ? `<section class="exercise" id="exercise" aria-label="Ejercicio"></section
 ${c.gen ? this.genHtml() : ""}
 ${this.scopeHtml()}
 
+${inFree ? freeSectionHtml(this.free!) : ""}
       <section>
         <h2>Componentes</h2>
         <div id="resistors"></div>
@@ -454,6 +477,10 @@ ${this.scopeHtml()}
       ocAdd.addEventListener("click", () => this.addOcPoint());
     }
 
+    if (inFree) {
+      bindFreeSection(this.root, this.act);
+      syncFreeLinks(this.root, this.free!);
+    }
     this.bindGen();
     this.bindScope();
     this.renderResistors();
@@ -487,13 +514,22 @@ ${this.scopeHtml()}
           <label>Offset <input id="genOff" type="number" min="-10" max="10" step="0.1"> V</label>
         </div>
         <button id="genOutput" class="output">OUTPUT</button>
+        ${
+          this.inFree
+            ? `<div class="row probes">
+          <button data-genclip="pos" class="probe red">Tomar pinza roja</button>
+          <button data-genclip="neg" class="probe black">Tomar pinza negra</button>
+        </div>
+        <div class="row small" id="genClipWhere"></div>`
+            : ""
+        }
         <p class="small muted">Salida de 50 Ω; la amplitud es la de circuito abierto. La masa del BNC va a la tierra del enchufe, igual que la del osciloscopio.</p>
       </section>`;
   }
 
   private bindGen(): void {
     const r = this.root;
-    for (const id of ["genReadout", "genFreq", "genVpp", "genOff", "genOutput"]) {
+    for (const id of ["genReadout", "genFreq", "genVpp", "genOff", "genOutput", "genClipWhere"]) {
       const el = r.querySelector<HTMLElement>(`#${id}`);
       if (el) this.els[id] = el;
       else delete this.els[id];
@@ -509,6 +545,13 @@ ${this.scopeHtml()}
     num("genVpp", "vpp");
     num("genOff", "offset");
     this.els.genOutput.addEventListener("click", () => this.act.setGen({ output: !this.bench.gen.output }));
+    r.querySelectorAll<HTMLButtonElement>("[data-genclip]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        this.act.pickGenClip(btn.dataset.genclip as "pos");
+        // si la pinza estaba clavada el panel se rearmó sin ella: el foco vuelve al botón nuevo
+        r.querySelector<HTMLElement>(`[data-genclip="${btn.dataset.genclip}"]`)?.focus();
+      }),
+    );
   }
 
   // ---------------------------------------------------------------- osciloscopio
@@ -708,7 +751,7 @@ ${this.scopeHtml()}
           <select data-k="type" aria-label="Tipo de ${q.id}">${BJT_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${t} · NPN · patas ${pinout(t)}</option>`).join("")}</select>
           <button class="ghost small" data-flip>Dar vuelta</button>
         </div>
-        <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace>Reemplazar</button></div>`;
+        <div class="rinfo"><span data-temp></span><span><button class="ghost small" data-replace>Reemplazar</button>${this.removeBtn(q.id)}</span></div>`;
         row.querySelector("select")!.addEventListener("change", (e) => {
           this.act.setBjt(q.id, (e.target as HTMLSelectElement).value as BjtType);
           this.renderBjts();
@@ -720,6 +763,7 @@ ${this.scopeHtml()}
         wrap.querySelector<HTMLElement>(`[data-qid="${q.id}"] [data-flip]`)?.focus();
       });
       row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceBjt(q.id));
+      this.bindRemove(row, q.id);
       if (q.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
     }
@@ -736,13 +780,14 @@ ${this.scopeHtml()}
         : `<select data-k="nominal" aria-label="Valor de ${p.id}">${POT_VALUES.map((v) => `<option value="${v}" ${v === part.nominal ? "selected" : ""}>${formatSI(v, "Ω")} lineal</option>`).join("")}</select>`;
       row.innerHTML = `
         <div class="rhead"><b>${p.id}</b><span class="psym" title="Potenciómetro"></span><span class="small">extremos ${p.legs.a} y ${p.legs.b} · cursor ${p.legs.w}</span></div>
-        <div class="dctl">${value}${this.hidden ? "" : `<button class="ghost small" data-replace>Reemplazar</button>`}</div>
+        <div class="dctl">${value}${this.hidden ? "" : `<span><button class="ghost small" data-replace>Reemplazar</button>${this.removeBtn(p.id)}</span>`}</div>
         <label class="potctl"><span>Cursor</span><input type="range" min="0" max="100" step="0.1" value="${(Math.round(part.pos * 1000) / 10).toFixed(1)}" data-pos aria-label="Cursor de ${p.id}: 0 % junto a ${p.legs.a}, 100 % junto a ${p.legs.b}"><span class="mono" data-pct>${pct(part.pos)}</span></label>`;
       row.querySelector("select")?.addEventListener("change", (e) => {
         this.act.setPotNominal(p.id, Number((e.target as HTMLSelectElement).value));
         this.renderPots();
       });
       row.querySelector("[data-replace]")?.addEventListener("click", () => this.act.setPotNominal(p.id));
+      this.bindRemove(row, p.id);
       const inp = row.querySelector<HTMLInputElement>("[data-pos]")!;
       inp.addEventListener("input", () => {
         this.act.setPot(p.id, inp.valueAsNumber / 100);
@@ -779,7 +824,7 @@ ${this.scopeHtml()}
           <select data-k="nominal">${CAP_VALUES.map((v) => `<option value="${v}" ${Math.abs(v - part.nominal) < v * 1e-6 ? "selected" : ""}>${formatCap(v)} · ${kindOf(v) === "ceramico" ? "cerámico" : "electrolítico"}</option>`).join("")}</select>
           ${part.polarized ? `<button class="ghost small" data-flip>Dar vuelta</button>` : ""}
         </div>
-        <div class="rinfo"><span data-temp></span><span><button class="ghost small" data-dis title="Un corto con el destornillador">Descargar</button> <button class="ghost small" data-replace>Reemplazar</button></span></div>`;
+        <div class="rinfo"><span data-temp></span><span><button class="ghost small" data-dis title="Un corto con el destornillador">Descargar</button> <button class="ghost small" data-replace>Reemplazar</button>${this.removeBtn(c.id)}</span></div>`;
       row.querySelector("select")!.addEventListener("change", (e) => {
         this.act.setCap(c.id, Number((e.target as HTMLSelectElement).value));
         this.renderCaps();
@@ -787,6 +832,7 @@ ${this.scopeHtml()}
       row.querySelector("[data-flip]")?.addEventListener("click", () => this.act.flipCap(c.id));
       row.querySelector("[data-dis]")!.addEventListener("click", () => this.act.dischargeCap(c.id));
       row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceCap(c.id));
+      this.bindRemove(row, c.id);
       if (c.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
     }
@@ -816,13 +862,14 @@ ${this.scopeHtml()}
           <select data-k="type">${DIODE_TYPES.map((t) => `<option value="${t}" ${t === part.type ? "selected" : ""}>${diodeOptionLabel(t)}</option>`).join("")}</select>
           <button class="ghost small" data-flip>Dar vuelta</button>
         </div>
-        <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace>Reemplazar</button></div>`;
+        <div class="rinfo"><span data-temp></span><span><button class="ghost small" data-replace>Reemplazar</button>${this.removeBtn(d.id)}</span></div>`;
       row.querySelector("select")!.addEventListener("change", (e) => {
         this.act.setDiode(d.id, (e.target as HTMLSelectElement).value as DiodeType);
         this.renderDiodes();
       });
       row.querySelector("[data-flip]")!.addEventListener("click", () => this.act.flipDiode(d.id));
       row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceDiode(d.id));
+      this.bindRemove(row, d.id);
       if (d.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
     }
@@ -855,7 +902,7 @@ ${this.scopeHtml()}
           <select data-k="tolerance"><option value="0.05" ${s.tolerance === 0.05 ? "selected" : ""}>±5 % carbón</option><option value="0.01" ${s.tolerance === 0.01 ? "selected" : ""}>±1 % metal film</option></select>
           <select data-k="power">${POWERS.map((p) => `<option value="${p}" ${p === s.power ? "selected" : ""}>${POWER_LABEL[p]}</option>`).join("")}</select>
         </div>
-        <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace>Reemplazar</button></div>`;
+        <div class="rinfo"><span data-temp></span><span><button class="ghost small" data-replace>Reemplazar</button>${this.removeBtn(r.id)}</span></div>`;
       const read = (): ResistorSpec => ({
         nominal: Number((row.querySelector('[data-k="nominal"]') as HTMLSelectElement).value),
         tolerance: Number((row.querySelector('[data-k="tolerance"]') as HTMLSelectElement).value) as 0.05 | 0.01,
@@ -868,9 +915,25 @@ ${this.scopeHtml()}
         }),
       );
       row.querySelector("[data-replace]")!.addEventListener("click", () => this.act.replaceResistor(r.id));
+      this.bindRemove(row, r.id);
       if (r.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
     }
+  }
+
+  /** En el Armado libre cada pieza se puede sacar desde el panel (también sin mouse): el botón «Quitar», con un espacio antes. */
+  private removeBtn(id: string): string {
+    return this.inFree ? ` <button class="ghost small" data-remove aria-label="Quitar ${esc(id)} del protoboard" title="Sacar ${esc(id)} del protoboard (Ctrl+Z la trae)">Quitar</button>` : "";
+  }
+  private bindRemove(row: HTMLElement, id: string): void {
+    row.querySelector<HTMLButtonElement>("[data-remove]")?.addEventListener("click", (e) => {
+      const all = [...this.root.querySelectorAll<HTMLElement>("[data-remove]")];
+      const at = all.indexOf(e.currentTarget as HTMLElement);
+      this.act.removePart(id);
+      // el panel se rearmó sin esa pieza: el foco pasa a la que quedó en su lugar (o, sin piezas, a «Deshacer»)
+      const rest = this.root.querySelectorAll<HTMLElement>("[data-remove]");
+      (rest[Math.min(at, rest.length - 1)] ?? this.root.querySelector<HTMLElement>("#freeUndo"))?.focus();
+    });
   }
 
   /** Resalta un componente en el panel. */
@@ -1307,6 +1370,14 @@ ${this.scopeHtml()}
       const txt = pct(part.pos);
       if (out.textContent !== txt) out.textContent = txt;
     });
+    if (this.els.genClipWhere) {
+      const clip = (hole?: string) => (hole ? b.describeTarget({ kind: "hole", hole }) : "sin colocar");
+      const where = `<span class="dot red"></span> pinza roja: ${clip(b.circuit.gen?.pos)} &nbsp; <span class="dot black"></span> pinza negra: ${clip(b.circuit.gen?.neg)}`;
+      if (this.els.genClipWhere.dataset.k !== where) {
+        this.els.genClipWhere.dataset.k = where;
+        this.els.genClipWhere.innerHTML = where;
+      }
+    }
     if (this.els.genOutput) {
       const g = b.gen;
       this.els.genReadout.innerHTML = `<span class="w">${WAVE_LABEL[g.wave]}</span> <span class="mono f">${formatFreq(g.freq)}</span> <span class="mono">${formatSI(g.vpp, "Vpp", 3)}</span> <small>offset ${formatSI(g.offset, "V", 3)}</small>`;

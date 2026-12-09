@@ -9,6 +9,7 @@ import {
   addJumper,
   addPart,
   checkPlacement,
+  clearBoard,
   copyOfShared,
   defaultPart,
   emptyFree,
@@ -28,7 +29,9 @@ import {
   setMeta,
   setPartValue,
   shortedParts,
+  shortedStrips,
   snapshot,
+  stripName,
   threeLegHoles,
   type FreeCircuit,
 } from "./freebuild";
@@ -539,6 +542,97 @@ describe("Pistas", () => {
     expect(shortedParts(fc.def)).toEqual(["Q1", "R1"]);
     // ningún circuito guía tiene una pieza en corto
     for (const c of CIRCUITS) expect(shortedParts(c), c.id).toEqual([]);
+  });
+});
+
+describe("Nombre de la tira y piezas en corto", () => {
+  it("stripName: las filas a–e y f–j de una columna son tiras distintas, y los rieles se nombran por polo y lado", () => {
+    expect(stripName("14a")).toBe("14a–e");
+    expect(stripName("14e")).toBe("14a–e");
+    expect(stripName("14f")).toBe("14f–j");
+    expect(stripName("14j")).toBe("14f–j");
+    expect(stripName("3c")).toBe("3a–e");
+    expect(stripName("30h")).toBe("30f–j");
+    expect(stripName("RT+:5")).toBe("riel + superior");
+    expect(stripName("RT-:5")).toBe("riel − superior");
+    expect(stripName("RB+:9")).toBe("riel + inferior");
+    expect(stripName("RB-:9")).toBe("riel − inferior");
+    expect(() => stripName("zz")).toThrow("Agujero inválido: zz");
+  });
+
+  it("shortedStrips: da el id, la tira y si la pieza tiene tres patas", () => {
+    let fc = emptyFree(1);
+    fc = addPart(fc, resistor("R1", "14a", "14c"));
+    fc = addPart(fc, resistor("R2", "20f", "20h"));
+    fc = addPart(fc, resistor("R3", "RT+:3", "RT+:4"));
+    fc = addPart(fc, resistor("R4", "25a", "26a")); // columnas distintas: no está en corto
+    expect(shortedStrips(fc.def)).toEqual([
+      { id: "R1", strip: "14a–e", threeLeg: false },
+      { id: "R2", strip: "20f–j", threeLeg: false },
+      { id: "R3", strip: "riel + superior", threeLeg: false },
+    ]);
+  });
+
+  it("shortedStrips: en un TO-92 o un pote nombra la tira que repiten dos patas", () => {
+    let fc = emptyFree(1);
+    fc = addPart(fc, { kind: "bjt", id: "Q1", legs: { c: "14f", b: "14g", e: "16f" }, type: "BC547B", sample: 1 });
+    fc = addPart(fc, pot("P1", "20a", "20b", "22a"));
+    fc = addPart(fc, { kind: "bjt", id: "Q2", legs: { c: "5f", b: "6f", e: "7f" }, type: "BC547B", sample: 2 });
+    expect(shortedStrips(fc.def)).toEqual([
+      { id: "Q1", strip: "14f–j", threeLeg: true },
+      { id: "P1", strip: "20a–e", threeLeg: true },
+    ]);
+    // la que se nombra es la primera tira repetida, siguiendo el orden de las patas
+    const raro = addPart(emptyFree(1), { kind: "bjt", id: "Q1", legs: { c: "9a", b: "10a", e: "9b" }, type: "BC547B", sample: 1 });
+    expect(shortedStrips(raro.def)).toEqual([{ id: "Q1", strip: "9a–e", threeLeg: true }]);
+  });
+
+  it("shortedParts da los mismos ids que shortedStrips, en el mismo orden", () => {
+    let fc = emptyFree(1);
+    fc = addPart(fc, resistor("R1", "14a", "14c"));
+    fc = addPart(fc, pot("P1", "20a", "20b", "22a"));
+    expect(shortedParts(fc.def)).toEqual(shortedStrips(fc.def).map((s) => s.id));
+    for (const c of CIRCUITS) expect(shortedStrips(c), c.id).toEqual([]);
+  });
+});
+
+describe("Vaciar el protoboard", () => {
+  it("clearBoard saca piezas, puentes y pinzas del generador, y conserva todo lo demás", () => {
+    let fc = copyOf("llave", 55);
+    fc = setMeta(fc, { title: "Mi llave", tasks: ["Medí Vce."], hidden: true });
+    fc = setGenClip(fc, "pos", "26a");
+    fc = setGenClip(fc, "neg", "RB-:27");
+    const antes = structuredClone(fc);
+    const v = clearBoard(fc);
+    expect(v.def.parts).toEqual([]);
+    expect(v.def.jumpers).toEqual([]);
+    // el generador queda como estaba, sin las pinzas
+    const { pos, neg, ...resto } = fc.def.gen!;
+    expect([pos, neg]).toEqual(["26a", "RB-:27"]);
+    expect(v.def.gen).toEqual(resto);
+    // el título, las consignas, lo tapado, la semilla, la fuente y la cuenta de muestras siguen
+    expect(v.def.name).toBe("Mi llave");
+    expect(v.def.tasks).toEqual(["Medí Vce."]);
+    expect(v.hidden).toBe(true);
+    expect(v.def.seed).toBe(55);
+    expect(v.def.vset).toBe(fc.def.vset);
+    expect(v.def.scope).toEqual(fc.def.scope);
+    expect(v.nextSample).toBe(fc.nextSample);
+    expect(v.def.id).toBe(FREE_ID);
+    expect(overlaps(v.def)).toEqual([]);
+    // no toca el original
+    expect(fc).toEqual(antes);
+  });
+
+  it("un protoboard que ya está vacío devuelve el mismo objeto (no hay nada que deshacer)", () => {
+    const fc = emptyFree(1);
+    expect(clearBoard(fc)).toBe(fc);
+    // con una sola pinza puesta ya no está vacío
+    const pinza = setGenClip(fc, "neg", "RB-:3");
+    const v = clearBoard(pinza);
+    expect(v).not.toBe(pinza);
+    expect(v.def.gen && "neg" in v.def.gen).toBe(false);
+    expect(clearBoard(v)).toBe(v);
   });
 });
 

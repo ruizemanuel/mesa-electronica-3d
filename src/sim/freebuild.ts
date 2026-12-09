@@ -173,6 +173,15 @@ export function threeLegHoles(first: string): [string, string, string] | null {
   return [first, `${col + 1}${m[2]}`, `${col + 2}${m[2]}`];
 }
 
+/** Nombre de la tira o del riel de un agujero, como lo dice el cartel: «25a–e», «25f–j» o «riel + superior». */
+export function stripName(hole: string): string {
+  const m = HOLE_RE.exec(hole);
+  if (m) return `${m[1]}${"abcde".includes(m[2]) ? "a–e" : "f–j"}`;
+  const r = RAIL_RE.exec(hole);
+  if (r) return `riel ${r[1][2] === "+" ? "+" : "−"} ${r[1][1] === "T" ? "superior" : "inferior"}`;
+  throw new Error(`Agujero inválido: ${hole}`);
+}
+
 // ------------------------------------------------------------------ validación
 
 /** ¿Quedan las dos patas de una pieza más lejos de lo que llegan (`LIMITS.span`, en agujeros)? Los agujeros tienen que ser válidos. */
@@ -498,6 +507,25 @@ export function setMeta(fc: FreeCircuit, m: { title?: string; tasks?: string[]; 
   return next;
 }
 
+/**
+ * Protoboard vacío: sin piezas, puentes ni pinzas del generador (las pinzas quedan sin colocar). Conserva el título, las
+ * consignas, lo tapado, la semilla, la cuenta de muestras (solo crece), la fuente y los instrumentos. Si no hay nada
+ * que sacar devuelve `fc` mismo, para que el que llama se saltee el paso de deshacer.
+ */
+export function clearBoard(fc: FreeCircuit): FreeCircuit {
+  const gen = fc.def.gen;
+  const clips = gen !== undefined && (gen.pos !== undefined || gen.neg !== undefined);
+  if (fc.def.parts.length === 0 && fc.def.jumpers.length === 0 && !clips) return fc;
+  const next = clone(fc);
+  next.def.parts = [];
+  next.def.jumpers = [];
+  if (next.def.gen) {
+    delete next.def.gen.pos;
+    delete next.def.gen.neg;
+  }
+  return next;
+}
+
 // ------------------------------------------------------------------ puentes
 
 const isRail = (hole: string): boolean => hole.startsWith("R");
@@ -547,14 +575,36 @@ export function floatingRails(def: CircuitDef): RailName[] {
   return (["RT-", "RB+"] as const).filter((rail) => touched.has(rail) && !live.has(find(rail)));
 }
 
-/** Piezas con dos patas en la misma tira (o en el mismo riel): el protoboard las une y la pieza queda en corto. */
+/** Una pieza con dos patas en la misma tira (o en el mismo riel): su id, el nombre de esa tira y si tiene tres patas (TO-92, pote). */
+export interface ShortedStrip {
+  id: string;
+  strip: string;
+  threeLeg: boolean;
+}
+
+/**
+ * Piezas con dos patas en la misma tira (o en el mismo riel): el protoboard las une y la pieza queda en corto. De cada
+ * una da la primera tira que se repite, siguiendo el orden de las patas.
+ */
+export function shortedStrips(def: CircuitDef): ShortedStrip[] {
+  const out: ShortedStrip[] = [];
+  for (const p of def.parts) {
+    const holes = legHoles(p);
+    const seen = new Set<string>();
+    const dup = holes.find((h) => {
+      const net = netOfHole(h);
+      if (seen.has(net)) return true;
+      seen.add(net);
+      return false;
+    });
+    if (dup !== undefined) out.push({ id: p.id, strip: stripName(dup), threeLeg: holes.length === 3 });
+  }
+  return out;
+}
+
+/** Los ids de las piezas en corto (ver `shortedStrips`). */
 export function shortedParts(def: CircuitDef): string[] {
-  return def.parts
-    .filter((p) => {
-      const nets = legHoles(p).map(netOfHole);
-      return new Set(nets).size < nets.length;
-    })
-    .map((p) => p.id);
+  return shortedStrips(def).map((s) => s.id);
 }
 
 // ------------------------------------------------------------------ copias y estado de la mesa
