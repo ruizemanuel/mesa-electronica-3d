@@ -124,6 +124,43 @@ const fmt = (x: number, unit: string, digits = 3) => {
   return `${Number((x / s).toPrecision(digits)).toString().replace(".", ",")} ${p}${unit}`;
 };
 
+/** Las piezas físicas que puede tener el banco. */
+type Part = ResistorPart | DiodePart | CapacitorPart | BjtPart | PotPart;
+
+/**
+ * Identidad de una pieza para `editCircuit`: `clase|id|muestra|valor`. El valor es el nominal, la tolerancia y la
+ * potencia en el resistor; el tipo en el diodo y el TO-92; el nominal en el capacitor y el pote. Donde están las
+ * patas y la posición del cursor no cuentan: mover una pieza no la cambia. Dos piezas con la misma clave tienen los
+ * mismos valores reales, porque salen del mismo sorteo (ver `pieceRng`).
+ */
+export function partKey(p: PartDef): string {
+  let value: string;
+  switch (p.kind) {
+    case "resistor":
+      value = `${p.spec.nominal}/${p.spec.tolerance}/${p.spec.power}`;
+      break;
+    case "diode":
+    case "bjt":
+      value = p.type;
+      break;
+    case "capacitor":
+    case "pot":
+      value = String(p.nominal);
+      break;
+  }
+  return `${p.kind}|${p.id}|${p.sample ?? 0}|${value}`;
+}
+
+/**
+ * Generador de los valores reales de una pieza de un circuito libre: sale de la semilla del circuito, el id y la
+ * muestra, así que no depende de las otras piezas ni del orden de la lista. ES PARTE DEL FORMATO DE LOS LINKS: no
+ * cambiar la cadena ni el orden en que cada pieza consume los sorteos (lo fija freebench.test.ts).
+ */
+const pieceRng = (p: PartDef, seed: number | undefined): Rng => new Rng(hashSeed(`${p.id}:${p.sample ?? 0}`, seed));
+
+/** Cuántas piezas sueltas recuerda `editCircuit` para devolverlas si vuelven (las más viejas se olvidan primero). */
+const RETIRED_MAX = 100;
+
 export class Bench {
   readonly psu: BenchSupply;
   readonly dmm: Multimeter;
@@ -159,6 +196,10 @@ export class Bench {
   /** Estado de los capacitores (tensión y corriente), que sobrevive entre cuadros. */
   private capState = new Map<string, CapState>();
   private lastSig = "";
+  /** Clave (ver `partKey`) de la pieza que hay en el banco para cada id. */
+  private readonly partKeys = new Map<string, string>();
+  /** Piezas que salieron del circuito con `editCircuit`, por clave: si vuelven (mover, deshacer) se reusan con su estado. */
+  private readonly retired = new Map<string, Part>();
   private lastGenRev = -1;
   private tCarry = 0;
   private lastTaus: number[] = [];
@@ -192,8 +233,15 @@ export class Bench {
     this.caps.clear();
     this.bjts.clear();
     this.pots.clear();
-    // las muestras se sortean por tipo, no en el orden de la lista (ver SAMPLE_ORDER)
-    for (const kind of SAMPLE_ORDER) for (const p of partsOf(def, kind)) this.samplePart(p);
+    this.partKeys.clear();
+    this.retired.clear();
+    if (def.seed !== undefined) {
+      // circuito libre: cada pieza se sortea por separado (ver `pieceRng`)
+      for (const p of def.parts) this.samplePart(p, pieceRng(p, def.seed));
+    } else {
+      // circuitos guía y ejercicios: las muestras se sortean por tipo, no en el orden de la lista (ver SAMPLE_ORDER)
+      for (const kind of SAMPLE_ORDER) for (const p of partsOf(def, kind)) this.samplePart(p, this.rngParts);
+    }
     this.capState.clear();
     this.guess.clear();
     this.jumperPresent.clear();
@@ -234,28 +282,107 @@ export class Bench {
     this.dmmWin = this.emptyWindow();
   }
 
-  /** Saca del sorteo la muestra de una pieza (sus valores reales) y la pone en el banco. */
-  private samplePart(p: PartDef): void {
+  /** Saca del generador la muestra de una pieza (sus valores reales) y la pone en el banco. */
+  private samplePart(p: PartDef, rng: Rng): void {
     switch (p.kind) {
       case "resistor":
-        this.parts.set(p.id, new ResistorPart(p.id, { ...p.spec }, this.rngParts));
+        this.parts.set(p.id, new ResistorPart(p.id, { ...p.spec }, rng));
         break;
       case "diode":
-        this.diodes.set(p.id, new DiodePart(p.id, p.type, this.rngParts));
+        this.diodes.set(p.id, new DiodePart(p.id, p.type, rng));
         break;
       case "capacitor":
-        this.caps.set(p.id, new CapacitorPart(p.id, p.nominal, this.rngParts));
+        this.caps.set(p.id, new CapacitorPart(p.id, p.nominal, rng));
         break;
       case "bjt":
-        this.bjts.set(p.id, new BjtPart(p.id, p.type, this.rngParts));
+        this.bjts.set(p.id, new BjtPart(p.id, p.type, rng));
         break;
       case "pot": {
-        const pot = new PotPart(p.id, p.nominal, this.rngParts);
+        const pot = new PotPart(p.id, p.nominal, rng);
         pot.pos = p.pos ?? 0.5;
         this.pots.set(p.id, pot);
         break;
       }
     }
+    this.partKeys.set(p.id, partKey(p));
+  }
+
+  /** Pone en el banco una pieza ya sorteada (la que volvió del caché de `retired`). */
+  private restorePart(p: PartDef, part: Part): void {
+    switch (p.kind) {
+      case "resistor":
+        this.parts.set(p.id, part as ResistorPart);
+        break;
+      case "diode":
+        this.diodes.set(p.id, part as DiodePart);
+        break;
+      case "capacitor":
+        this.caps.set(p.id, part as CapacitorPart);
+        break;
+      case "bjt":
+        this.bjts.set(p.id, part as BjtPart);
+        break;
+      case "pot":
+        this.pots.set(p.id, part as PotPart);
+        break;
+    }
+    this.partKeys.set(p.id, partKey(p));
+  }
+
+  /** Saca una pieza del banco (por id) y la devuelve; los ids son únicos entre todas las clases. */
+  private removePart(id: string): Part | undefined {
+    const part = this.parts.get(id) ?? this.diodes.get(id) ?? this.caps.get(id) ?? this.bjts.get(id) ?? this.pots.get(id);
+    this.parts.delete(id);
+    this.diodes.delete(id);
+    this.caps.delete(id);
+    this.bjts.delete(id);
+    this.pots.delete(id);
+    this.partKeys.delete(id);
+    this.power.delete(id);
+    return part;
+  }
+
+  /**
+   * Acepta un circuito libre editado SIN reiniciar la mesa (a diferencia de `loadCircuit`): la fuente, el generador,
+   * el osciloscopio, el multímetro y las puntas quedan como estaban. Las piezas cuya `partKey` no cambió siguen siendo
+   * los mismos objetos, con su temperatura y su estado; las que salen van a un caché (`retired`) y, si vuelven con la
+   * misma clave (mover una pieza, deshacer), se reusan; las nuevas salen del sorteo por pieza, con su `guess` y su
+   * `capState` en blanco. Se llama una vez por edición, no por cuadro.
+   */
+  editCircuit(def: CircuitDef): void {
+    const wanted = new Map<string, string>();
+    for (const p of def.parts) wanted.set(p.id, partKey(p));
+    // las que salen o cambian de clave
+    for (const [id, key] of this.partKeys) {
+      if (wanted.get(id) === key) continue;
+      const part = this.removePart(id);
+      if (!part) continue;
+      this.retired.delete(key); // si ya estaba, que quede como la más reciente
+      this.retired.set(key, part);
+      if (this.retired.size > RETIRED_MAX) this.retired.delete(this.retired.keys().next().value!);
+    }
+    // las que entran: del caché si vuelven, del sorteo si son nuevas
+    for (const p of def.parts) {
+      const key = wanted.get(p.id)!;
+      if (this.partKeys.get(p.id) === key) continue;
+      const back = this.retired.get(key);
+      if (back) {
+        this.retired.delete(key);
+        this.restorePart(p, back);
+      } else {
+        this.samplePart(p, pieceRng(p, def.seed));
+        this.capState.delete(p.id);
+        for (const k of [p.id, `${p.id}:rev`, `${p.id}:bv`, `${p.id}:be`, `${p.id}:bc`]) this.guess.delete(k);
+      }
+    }
+    // los puentes: los que ya estaban conservan si están puestos; los nuevos, lo que diga el circuito
+    const jumpers = new Set<string>();
+    for (const j of def.jumpers) jumpers.add(j.id);
+    for (const id of this.jumperPresent.keys()) if (!jumpers.has(id)) this.jumperPresent.delete(id);
+    for (const j of def.jumpers) if (!this.jumperPresent.has(j.id)) this.jumperPresent.set(j.id, j.present ?? true);
+    this.circuit = def;
+    this.sol = null;
+    this.lastSig = "";
   }
 
   /** Reinicia el sorteo de las muestras de componentes (el mismo ejercicio da los mismos valores reales). */
