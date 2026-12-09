@@ -1385,11 +1385,6 @@ function computeHint(): string {
         ? `Sosteniendo <b>${HOLD_NAME[holding]}</b>: apoyá el dedo sobre la mesa y arrastrá. La mira va un poco más arriba del dedo; al soltar, se apoya donde está la mira. Soltar en un lugar vacío la devuelve a la mesa.`
         : `Sosteniendo <b>${HOLD_NAME[holding]}</b>: hacé clic en un agujero del protoboard, en la pata de un componente o en un borne de la fuente. <kbd>Esc</kbd> cancela.`,
     );
-  // las pistas del protoboard son solo de quien arma: un práctico compartido no las muestra (delatarían las fallas puestas a propósito)
-  if (editor?.active && editor.fc) {
-    const hint = freeHintOf(editor.fc);
-    if (hint) return t(esc(hint));
-  }
   if (b.groundLoop())
     return w(
       "<b>Lazo de masa</b>: la pinza de masa del osciloscopio y la del generador van las dos a la tierra del enchufe. Al apoyarla en otro nodo, ese nodo queda en corto con la masa del generador. Usá un solo punto de masa (el riel −) y medí las diferencias con dos canales.",
@@ -1398,13 +1393,19 @@ function computeHint(): string {
   if (swollen) return w(`<b>${swollen.id}</b> está inflado (abierto). Reemplazalo en el panel de componentes.`);
   const hotCap = [...b.caps.values()].find((c) => c.reversed && c.tempC > 40);
   if (hotCap) return w(`<b>${hotCap.id}</b> está al revés y se calienta (${hotCap.tempC.toFixed(0)} °C): la fuga inversa lo hace conducir como un diodo. Dalo vuelta.`);
-  if (gen && !b.gen.output) return t(`La salida del generador está apagada: presioná <b>OUTPUT</b> en el generador (o en el panel).`);
   if (d.leadAlert) return w("<b>LEAd</b>: la punta roja está en una borna de corriente pero la llave no está en ese modo. Así el multímetro es un <b>cortocircuito</b> entre las puntas.");
   if ((d.dial === "mA" && d.fuseMa.blown) || (d.dial === "A" && d.fuseA.blown)) return w("El fusible de esa borna está quemado: el multímetro va a marcar 0. Cambialo en el panel.");
   const hot = [...b.diodes.values()].find((p) => p.state === "ok" && p.model.led && p.current > p.model.ifMax);
   if (hot) return w(`<b>${hot.id}</b> conduce ${formatSI(hot.current, "A", 2)} y su máximo es ${formatSI(hot.model.ifMax, "A")}: se está calentando (${hot.tempC.toFixed(0)} °C).`);
   const burnt = [...b.diodes.values()].find((p) => p.state === "quemado");
   if (burnt) return w(`<b>${burnt.id}</b> está quemado (abierto). Reemplazalo en el panel de componentes.`);
+  // las pistas del protoboard van después de los avisos de lo que pasa en el circuito (lazo de masa, calor, humo, un fusible, el LEAd):
+  // un riel suelto no puede esconder un LED que se quema. Son solo de quien arma: un práctico compartido no las muestra (delatarían las fallas puestas a propósito)
+  if (editor?.active && editor.fc) {
+    const hint = freeHintOf(editor.fc);
+    if (hint) return t(esc(hint));
+  }
+  if (gen && !b.gen.output) return t(`La salida del generador está apagada: presioná <b>OUTPUT</b> en el generador (o en el panel).`);
   if ((d.dial === "mA" || d.dial === "A") && d.red === "VOhm") return t(`Para medir corriente pasá la punta roja a la borna <b>${d.dial === "A" ? "10A" : "mA"}</b>.`);
   if ((d.dial === "mA" || d.dial === "A") && !b.jumperRemoved())
     return t(`El amperímetro va en <b>serie</b>: quitá un puente (${TAP.toLowerCase()} sobre él) y apoyá las puntas en los dos agujeros que quedaron sueltos.`);

@@ -1,5 +1,6 @@
 import { TAP } from "../input";
-import { LIMITS } from "../sim/freebuild";
+import { partsOf, type CircuitDef } from "../sim/circuits";
+import { FREE_ID, LIMITS, SHARED_ID } from "../sim/freebuild";
 import { esc, parseTasks } from "./esc";
 import type { PanelActions } from "./panel";
 
@@ -19,6 +20,17 @@ export interface FreeInfo {
 
 /** Lo que la sección «Armado» le pide al resto de la mesa. */
 export type FreeActions = Pick<PanelActions, "setFreeMeta" | "shareFree" | "undoFree" | "clearFree" | "share">;
+
+/**
+ * ¿Lleva el cuaderno la tarjeta «Curvas de salida»? En los guiados, solo si el circuito la pide (`analysis: "curves"`).
+ * En los libres (el armado y el práctico abierto desde un link) no depende de un circuito en particular: sirve en cuanto
+ * hay un transistor, y se calcula con el primero. Con cada edición se rearma el panel, así que aparece, desaparece y
+ * sigue al transistor cuando se agrega, se quita o se reemplaza.
+ */
+export function showsOutputCurves(c: Pick<CircuitDef, "id" | "analysis" | "parts">): boolean {
+  if (c.id === FREE_ID || c.id === SHARED_ID) return partsOf(c, "bjt").length > 0;
+  return c.analysis === "curves";
+}
 
 const KEYS = `<kbd>Esc</kbd> cancela · <kbd>Supr</kbd> descarta · <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace`;
 

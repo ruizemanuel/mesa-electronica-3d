@@ -13,7 +13,7 @@ import { POT_VALUES, potAW } from "../sim/pot";
 import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
 import { esc, tasksHtml, titleOr } from "./esc";
 import { ExerciseView } from "./exerciseview";
-import { FREE_TITLE, SHARED_TITLE, bindFreeSection, freeSectionHtml, syncFreeLinks, type FreeInfo } from "./freepanel";
+import { FREE_TITLE, SHARED_TITLE, bindFreeSection, freeSectionHtml, showsOutputCurves, syncFreeLinks, type FreeInfo } from "./freepanel";
 import { graticuleRect } from "./scopescreen";
 import { version } from "../../package.json";
 
@@ -351,7 +351,7 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
         }
         ${c.analysis === "lowpass" ? this.bode.html() : ""}
         ${
-          c.analysis === "curves"
+          showsOutputCurves(c)
             ? `<div class="calc iv oc">
           <h3>Curvas de salida</h3>
           <div class="iv-pick">
