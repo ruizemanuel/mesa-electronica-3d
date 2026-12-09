@@ -11,7 +11,7 @@ El entorno (mesa, lámpara, herramientas, taza, silla) usa assets **OpenUSD de [
 ```bash
 pnpm install
 pnpm dev          # http://127.0.0.1:5173
-pnpm test         # tests de la física (MNA, transitorio, AC, diodos, capacitores, instrumentos, térmica, fusibles) y de la corrección de ejercicios
+pnpm test         # tests de la física (MNA, transitorio, AC, diodos, capacitores, instrumentos, térmica, fusibles) y de la corrección de ejercicios, del armado libre y de los links de prácticos
 pnpm build
 ```
 
@@ -121,6 +121,15 @@ Cada circuito guía (salvo el divisor con potenciómetro) tiene un **modo Ejerci
 
 Hay tests que cierran el lazo: arman cada ejercicio en el banco, miden como un alumno con el multímetro y el osciloscopio de la app (cursores en la carga del RC, barrido de frecuencia del pasabajos, ripple en AC) y verifican que la corrección acepta esas lecturas; y otros contra soluciones a mano (divisor con la carga del voltímetro, τ = C·(R + 50 Ω), fc con CH1 como referencia).
 
+## Armado libre y prácticos compartidos
+
+Además de los circuitos guía, en la PC se puede **armar un circuito propio** en el protoboard, escribirle un título y las consignas, y **compartirlo por link** como práctico.
+
+- **Cómo se arma.** Se entra desde el selector de circuito («Protoboard vacío») o con **Editar una copia** desde cualquier circuito guía. Aparece una **bandeja** con resistores, LED, diodos, capacitores, transistores, potenciómetros y puentes. Se toma una pieza y se clava pata por pata (el cartel dice qué agujero y qué tira), se tiran puentes de agujero a agujero y se apoyan las pinzas del generador y las puntas del osciloscopio. Se mide todo el tiempo, como en un circuito guía. `Ctrl+Z` deshace; un clic sobre una pieza la levanta para moverla, y el panel permite quitarla, cambiarle el valor, darla vuelta o reemplazarla por otra muestra. Cada pieza sortea sus valores reales (dentro de la tolerancia) por separado, así que agregar o quitar una no cambia los de las otras. El panel avisa de un riel sin conectar y de una pieza en corto.
+- **Cómo se comparte.** En la sección «Armado» del panel se escriben el título y las consignas y se toca **Compartir**: copia un link `?practico=` y muestra otro, `?armado=`, para seguir editando. El circuito entero viaja en el link (comprimido con `CompressionStream`, sin servidor; hasta 60 piezas y puentes): quien lo abre ve las mismas piezas con los mismos valores reales, las consignas en la Guía y la fuente, el generador y el osciloscopio como los dejaste, con las salidas apagadas. Se mide, se quitan puentes y se cambian o reemplazan piezas como en un circuito guía; en la PC, **Editar una copia** lo pasa al armado libre.
+- **Tapar los valores.** La casilla «Tapar los valores al compartir» pone en el práctico la cinta de papel del modo Ejercicio y oculta los valores en el panel y en los carteles, para que haya que medirlos. No hay corrección automática, y no es una protección: el link lleva los valores, y quien armó el circuito los ve en su mesa.
+- **En el celular no se arma.** No hay bandeja, ni sección «Armado», ni «Editar una copia»: los dos links (`?practico=` y `?armado=`) abren como práctico, que se mide igual.
+
 ## Accesibilidad
 
 Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo, cursores, modo) son grupos de radio: `role="radiogroup"` con su nombre, cada opción `role="radio"` con `aria-checked`, foco itinerante y flechas para elegir (Inicio y Fin van a los extremos). Los botones que se prenden y apagan (CH1, CH2, OUTPUT, STOP, los puentes, el sonido) llevan `aria-pressed`, los de símbolos (▲ ▼ ◀ ▶ ↗ ↘) tienen nombre, y el foco del teclado se ve. En el celular, el teclado achica la página (`interactive-widget=resizes-content`) para que el campo que se edita quede a la vista.
@@ -137,9 +146,10 @@ Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo
 ## Estructura
 
 ```
-src/sim/      física pura y testeada (mna, transient, ac, resistor, diode, capacitor, bjt, pot, psu, dmm, fgen, scope, circuits, bench, exercise)
-src/scene/    three.js: mundo, protoboard, LED y diodos, capacitores, transistores, zener y potes, multímetro, fuente, osciloscopio, generador, puntas/cables, picking
-src/ui/       panel lateral, ejercicios, accesibilidad, curva I-V, curvas de salida y pantalla del osciloscopio
+src/sim/      física pura y testeada (mna, transient, ac, resistor, diode, capacitor, bjt, pot, psu, dmm, fgen, scope, circuits, bench, exercise, freebuild, freehint, share)
+src/scene/    three.js: mundo, protoboard, LED y diodos, capacitores, transistores, zener y potes, multímetro, fuente, osciloscopio, generador, puntas/cables, picking, bandeja de piezas y fantasmas del armado
+src/ui/       panel lateral, ejercicios, accesibilidad, curva I-V, curvas de salida, panel del armado y pantalla del osciloscopio
+src/editor.ts editor del armado libre: lo que se tiene en la mano, los clics sobre el protoboard y deshacer
 tools/        descarga y conversión de assets SimReady
 ```
 
