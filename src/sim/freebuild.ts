@@ -2,10 +2,13 @@ import type { Bench, ProbeTarget } from "./bench";
 import { BJT_MODELS, BJT_TYPES, type BjtType } from "./bjt";
 import { kindOf } from "./capacitor";
 import {
+  BB_COLS,
+  RAILS,
   WIRE,
   isValidHole,
   legHoles,
   netOfHole,
+  railHasCol,
   type CircuitDef,
   type GenDef,
   type JumperDef,
@@ -58,7 +61,6 @@ export const ID_RE = /^[A-Za-z][A-Za-z0-9]{0,5}$/;
 
 const HOLE_RE = /^(\d+)([a-j])$/;
 const RAIL_RE = /^(R[TB][+-]):(\d+)$/;
-const ROWS = "abcdefghij";
 /** Posición de cada fila en pasos de 2,54 mm desde la fila a (hay 3 pasos de hueco entre e y f). */
 const ROW_Y: Record<string, number> = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 7, g: 8, h: 9, i: 10, j: 11 };
 const RAIL_Y: Record<string, number> = { "RT-": -3.5, "RT+": -2.5, "RB-": 13.5, "RB+": 14.5 };
@@ -72,22 +74,66 @@ export function holePitch(hole: string): { x: number; y: number } {
   throw new Error(`Agujero inválido: ${hole}`);
 }
 
+const PITCH_MM = 2.54;
 /**
- * Agujeros que ocupa una pieza: sus patas y, el potenciómetro, los de las tres filas anteriores (en el orden
- * a–j) en cada una de sus columnas, que es donde el cuerpo se extiende hacia atrás (ver `buildPot`).
- * Con las patas en las filas a, b o c el cuerpo no cabe: las filas que faltan se devuelven como agujeros que no
- * existen ("14-1": una fila antes de la a), así `checkPlacement` lo rechaza con «Fuera del protoboard.» y el
- * pote solo entra de la fila d para abajo.
+ * Cuerpo del potenciómetro, en mm: ancho, profundidad hacia atrás de las patas, alto y cuánto sobresale por
+ * delante de ellas. TIENEN QUE COINCIDIR con `POT` (w, d, h, front) de src/scene/semis3d.ts, que es lo que dibuja
+ * `buildPot`; no se importa de ahí para que src/sim no dependa de three.js. El alto no entra en la huella.
+ */
+const POT_BODY = { w: 9.8, d: 9.6, h: 5.2, front: 0.9 } as const;
+/** Todos los agujeros de una columna: las diez filas y los cuatro rieles (si la columna tiene agujero de riel). */
+const columnHoles = (col: number): string[] => [
+  ...Object.keys(ROW_Y).map((row) => `${col}${row}`),
+  ...(railHasCol(col) ? RAILS.map((rail) => `${rail}:${col}`) : []),
+];
+
+/**
+ * Agujeros que tapa el cuerpo de un potenciómetro (sin contar sus patas): los que existen y cuyo centro cae dentro de
+ * la caja que dibuja `buildPot`. La caja está centrada entre las patas a y b, mide `POT_BODY.w` a lo ancho y va de
+ * `front` por delante de las patas a `d − front` por detrás. Con la pata a en la columna menor (lo normal) "detrás" es
+ * hacia las filas de arriba; con a en la columna mayor el pote está girado 180° y el cuerpo va hacia las de abajo.
+ * Lo que cae fuera del protoboard no ocupa nada, así que el pote entra en cualquier fila.
+ */
+function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
+  const legs = legHoles(p);
+  const pa = holePitch(p.legs.a);
+  const pb = holePitch(p.legs.b);
+  // marco como el de `rowFrame`: derecha = de a hacia b; adelante (normal) = derecha × arriba
+  let rx = pb.x - pa.x;
+  let ry = pb.y - pa.y;
+  const len = Math.hypot(rx, ry);
+  if (len < 1e-6) [rx, ry] = [1, 0];
+  else [rx, ry] = [rx / len, ry / len];
+  const nx = -ry;
+  const ny = rx;
+  const mx = (pa.x + pb.x) / 2;
+  const my = (pa.y + pb.y) / 2;
+  const half = POT_BODY.w / 2 / PITCH_MM;
+  const front = POT_BODY.front / PITCH_MM;
+  const back = (POT_BODY.front - POT_BODY.d) / PITCH_MM;
+  const out: string[] = [];
+  const reach = Math.ceil(Math.hypot(half, back)) + 1;
+  for (let col = Math.max(1, Math.round(mx) - reach); col <= Math.min(BB_COLS, Math.round(mx) + reach); col++) {
+    for (const h of columnHoles(col)) {
+      if (legs.includes(h)) continue;
+      const q = holePitch(h);
+      const dx = q.x - mx;
+      const dy = q.y - my;
+      const u = dx * rx + dy * ry;
+      const v = dx * nx + dy * ny;
+      if (Math.abs(u) < half && v > back && v < front) out.push(h);
+    }
+  }
+  return out;
+}
+
+/**
+ * Agujeros que ocupa una pieza: sus patas y, el potenciómetro, los que tapa su cuerpo (ver `potBodyHoles`: con las
+ * patas en f, los de la fila e de sus tres columnas).
  */
 export function footprint(p: PartDef): string[] {
   const out = legHoles(p);
-  if (p.kind !== "pot") return out;
-  for (const leg of legHoles(p)) {
-    const m = HOLE_RE.exec(leg);
-    if (!m) continue;
-    const row = ROWS.indexOf(m[2]);
-    for (let k = 1; k <= 3; k++) out.push(row - k >= 0 ? `${m[1]}${ROWS[row - k]}` : `${m[1]}-${k - row}`);
-  }
+  if (p.kind === "pot") out.push(...potBodyHoles(p));
   return out;
 }
 

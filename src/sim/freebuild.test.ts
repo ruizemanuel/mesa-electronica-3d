@@ -80,29 +80,61 @@ describe("Geometría del protoboard", () => {
     for (const c of CIRCUITS) expect(overlaps(c), c.id).toEqual([]);
   });
 
-  it("pote con patas en 14f–16f: ocupa además e, d y c de las columnas 14 a 16", () => {
+  it("pote con patas en 14f–16f: solo tapa e en las columnas 14 a 16 (6 agujeros)", () => {
+    // el cuerpo (9,8 × 9,6 mm, de 0,9 mm delante a 8,7 mm detrás de las patas) llega hasta 3,4 pasos hacia atrás:
+    // desde f (y = 7) alcanza e (y = 4) pero no d (y = 3)
     const fp = footprint(pot("P1", "14f", "15f", "16f"));
-    expect(fp).toHaveLength(12);
-    expect(fp).toContain("14c");
+    expect(fp).toHaveLength(6);
     expect(fp).toContain("16e");
-    expect([...fp].sort()).toEqual(COLS([14, 15, 16], ["c", "d", "e", "f"]));
-    // abajo: las tres filas anteriores a j son i, h y g
-    expect([...footprint(pot("P2", "10j", "11j", "12j"))].sort()).toEqual(COLS([10, 11, 12], ["g", "h", "i", "j"]));
+    expect(fp).not.toContain("14d");
+    expect([...fp].sort()).toEqual(COLS([14, 15, 16], ["e", "f"]));
+    // abajo: desde j (y = 11) alcanza i, h y g, y las columnas son solo las tres de las patas
+    const abajo = footprint(pot("P2", "10j", "11j", "12j"));
+    expect(abajo).toHaveLength(12);
+    expect([...abajo].sort()).toEqual(COLS([10, 11, 12], ["g", "h", "i", "j"]));
   });
 
-  it("pote con patas en la fila b: Fuera del protoboard.", () => {
-    // el cuerpo se extiende tres filas hacia atrás: con las patas en a, b o c se saldría del protoboard
+  it("la huella del pote es el cuerpo de buildPot en cada fila, con las patas en las columnas 14 a 16", () => {
+    // a mano, con los y de las filas (a 0, b 1, c 2, d 3, e 4, f 7, g 8, h 9, i 10, j 11, RT+ −2,5, RT− −3,5, RB− 13,5)
+    // y el cuerpo en [y − 3,425; y + 0,354]: lo que tapa cada fila, sin contar las patas
+    const tapa: Record<string, string[]> = {
+      a: ["RT+"], // RT− (−3,5) queda 0,07 pasos afuera
+      b: ["a"], // RT+ (−2,5) queda 0,07 pasos afuera
+      c: ["a", "b"],
+      d: ["a", "b", "c"],
+      e: ["b", "c", "d"],
+      f: ["e"],
+      g: ["f"],
+      h: ["f", "g"],
+      i: ["f", "g", "h"],
+      j: ["g", "h", "i"],
+    };
+    for (const [row, cubre] of Object.entries(tapa)) {
+      const esperado = [14, 15, 16].flatMap((c) => [`${c}${row}`, ...cubre.map((r) => (r === "RT+" ? `RT+:${c}` : `${c}${r}`))]).sort();
+      const fp = footprint(pot("P1", `14${row}`, `15${row}`, `16${row}`));
+      expect([...fp].sort(), `patas en ${row}`).toEqual(esperado);
+      expect(fp.every(isValidHole), `patas en ${row}`).toBe(true);
+    }
+  });
+
+  it("la huella del pote solo cuenta los agujeros que existen, y sigue al cuerpo si el pote está dado vuelta", () => {
+    // en la columna 7 no hay agujeros de riel: el cuerpo tapa RT+:6 y RT+:8
+    expect([...footprint(pot("P1", "6a", "7a", "8a"))].sort()).toEqual(["6a", "7a", "8a", "RT+:6", "RT+:8"].sort());
+    // con a en la columna mayor el pote está girado 180°: el cuerpo se extiende hacia las filas de abajo
+    expect([...footprint(pot("P1", "16j", "15j", "14j"))].sort()).toEqual(["14j", "15j", "16j", "RB-:14", "RB-:15", "RB-:16"].sort());
+    expect([...footprint(pot("P1", "16a", "15a", "14a"))].sort()).toEqual(COLS([14, 15, 16], ["a", "b", "c", "d"]));
+  });
+
+  it("pote con patas en la fila b: se acepta", () => {
     const fc = emptyFree(1);
     const p = defaultPart(fc, "pot", ["14b", "15b", "16b"]);
-    expect(footprint(p).some((h) => !isValidHole(h))).toBe(true);
-    expect(checkPlacement(fc.def, footprint(p))).toBe("Fuera del protoboard.");
-    expect(() => addPart(fc, p)).toThrow("Fuera del protoboard.");
-    for (const row of ["a", "c"]) expect(checkPlacement(fc.def, footprint(pot("P1", `14${row}`, `15${row}`, `16${row}`))), row).toBe("Fuera del protoboard.");
-    // desde la fila d entra (a, b y c quedan detrás), y en la mitad de abajo también
-    for (const row of ["d", "e", "f", "g", "h", "i", "j"]) {
-      expect(checkPlacement(fc.def, footprint(pot("P1", `14${row}`, `15${row}`, `16${row}`))), row).toBeNull();
-    }
-    expect(addPart(fc, defaultPart(fc, "pot", ["14d", "15d", "16d"])).def.parts).toHaveLength(1);
+    expect([...footprint(p)].sort()).toEqual(COLS([14, 15, 16], ["a", "b"]));
+    expect(checkPlacement(fc.def, footprint(p))).toBeNull();
+    const con = addPart(fc, p);
+    expect(con.def.parts).toHaveLength(1);
+    // y su cuerpo ocupa la fila a: no entra otra pieza ahí
+    expect(checkPlacement(con.def, ["15a", "20a"])).toBe("El agujero 15a ya está ocupado por P1.");
+    expect(checkPlacement(con.def, ["RT+:15", "20a"])).toBeNull();
   });
 
   it("footprint de las demás piezas son sus patas", () => {
@@ -127,8 +159,9 @@ describe("Geometría del protoboard", () => {
     expect(o.get("RB-:28")).toBe("gen-");
     expect(o.get("20a")).toBeUndefined();
     const p = occupancy(CIRCUITS.find((c) => c.id === "pote")!);
-    expect(p.get("15d")).toBe("P1");
+    expect(p.get("15e")).toBe("P1");
     expect(p.get("16e")).toBe("P1");
+    expect(p.has("15d")).toBe(false);
   });
 
   it("overlaps marca los agujeros usados dos veces", () => {
@@ -164,7 +197,7 @@ describe("checkPlacement", () => {
     const rect = CIRCUITS.find((c) => c.id === "rectificador")!;
     expect(checkPlacement(rect, ["12a"])).toBe("El agujero 12a ya está ocupado por gen+.");
     const pote = CIRCUITS.find((c) => c.id === "pote")!;
-    expect(checkPlacement(pote, ["15c"])).toBe("El agujero 15c ya está ocupado por P1.");
+    expect(checkPlacement(pote, ["15e"])).toBe("El agujero 15e ya está ocupado por P1.");
   });
 
   it("con ignore, el ítem que se mueve no se ocupa a sí mismo ni cuenta para el tope", () => {
