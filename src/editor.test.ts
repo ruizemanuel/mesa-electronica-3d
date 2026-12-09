@@ -302,3 +302,77 @@ describe("Editor: pinzas del generador", () => {
     expect(ed.undoDepth).toBe(1);
   });
 });
+
+describe("Editor: el cursor de los potes", () => {
+  /** Un pote en 20j–22j con el cursor llevado al 30 % desde la mesa (como la rueda o el panel: no pasa por el editor). */
+  function withPot() {
+    const s = setup();
+    put(s.ed, "pot", "20j");
+    s.bench.setPot("P1", 0.3);
+    return s;
+  }
+
+  it("cambiar el valor de un pote no le mueve el cursor", () => {
+    const { ed, bench } = withPot();
+    ed.setValue("P1", { nominal: 100e3 });
+    expect(bench.pots.get("P1")!.nominal).toBe(100e3);
+    expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
+    expect(part(ed, "P1")).toMatchObject({ nominal: 100e3, pos: 0.3 });
+  });
+
+  it("reemplazarlo por otra muestra tampoco", () => {
+    const { ed, bench } = withPot();
+    const before = bench.pots.get("P1");
+    ed.replace("P1");
+    expect(bench.pots.get("P1")).not.toBe(before);
+    expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
+  });
+
+  it("un setValue sin cambios sigue sin apilar aunque el cursor se haya movido", () => {
+    const { ed, bb } = withPot();
+    const fc = ed.fc;
+    const builds = bb.build.mock.calls.length;
+    ed.setValue("P1", { nominal: 10e3 });
+    expect(ed.fc).toBe(fc);
+    expect(ed.undoDepth).toBe(1);
+    expect(bb.build).toHaveBeenCalledTimes(builds);
+  });
+
+  it("deshacer un cambio de valor deja el cursor donde está ahora", () => {
+    const { ed, bench } = withPot();
+    ed.setValue("P1", { nominal: 100e3 });
+    bench.setPot("P1", 0.8);
+    ed.undo();
+    expect(bench.pots.get("P1")!.nominal).toBe(10e3);
+    expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.8);
+  });
+
+  it("moverlo, soltarlo, cancelarlo o deshacer su borrado no le mueve el cursor", () => {
+    const { ed, bench } = withPot();
+    ed.pickPlaced("P1");
+    ed.cancel();
+    expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
+    ed.pickPlaced("P1");
+    ed.click("20c");
+    expect(part(ed, "P1")?.legs).toEqual({ a: "20c", w: "21c", b: "22c" });
+    expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
+    ed.remove("P1");
+    ed.undo();
+    expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
+  });
+
+  it("lo que se apila para deshacer lleva el cursor como estaba en la mesa", () => {
+    const { ed } = withPot();
+    // otra pieza nueva, una pieza movida y una pinza del generador: cada paso de deshacer guarda el cursor
+    put(ed, "resistor", "5a", "9a");
+    ed.pickPlaced("R1");
+    ed.click("5b");
+    ed.click("9b");
+    ed.pickGen("pos");
+    ed.click("12a");
+    for (let k = 0; k < 3; k++) {
+      ed.undo();
+      expect(part(ed, "P1")).toMatchObject({ pos: 0.3 });
+    }
+  });
+});

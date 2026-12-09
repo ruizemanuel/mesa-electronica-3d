@@ -915,6 +915,7 @@ function pressScopeButton(b: ScopeButton): void {
   }
   scope3d.pressButton(b);
   audio.click();
+  freeTouched();
 }
 function pressGenButton(b: GenButton): void {
   const g = bench.gen;
@@ -928,6 +929,7 @@ function pressGenButton(b: GenButton): void {
   fgen3d.pressButton(b);
   bench.refreshDmm();
   audio.click();
+  freeTouched();
 }
 /** Acumulador del arrastre de perillas de paso (osciloscopio y generador): un paso cada 12 px. */
 let knobDrag = 0;

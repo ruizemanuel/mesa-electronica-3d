@@ -113,6 +113,8 @@ export class Editor {
   hold: Hold | null = null;
   private on = false;
   private readonly undoStack: FreeCircuit[] = [];
+  /** Cursor de cada pote antes de una edición (se reusa: `setFc` lo devuelve a los potes que siguen). */
+  private readonly cursors = new Map<string, number>();
   // lo calculado para el agujero apuntado: se rehace solo si cambian el agujero, lo que hay en la mano o el circuito
   private seenHole: string | null = null;
   private seenHold: Hold | null = null;
@@ -166,11 +168,19 @@ export class Editor {
     this.setFc(next);
   }
 
-  /** Una edición calculada sobre el circuito: con algo tomado de la mesa, primero lo devuelve a su lugar (como Esc). */
+  /**
+   * Una edición calculada sobre el circuito: con algo tomado de la mesa, primero lo devuelve a su lugar (como Esc).
+   * `fn` recibe el circuito con el cursor de cada pote donde está en la mesa (una pieza nueva sale con él) y devuelve
+   * ese mismo objeto si no cambia nada.
+   */
   edit(fn: (fc: FreeCircuit) => FreeCircuit): void {
     if (!this.on || !this.fc) return;
     if (this.hold && this.hold.kind !== "bin") this.cancel();
-    this.apply(fn(this.fc));
+    const base = this.withLive(this.fc, false);
+    const next = fn(base);
+    if (next === base) return;
+    this.push(this.withLive(base));
+    this.setFc(next);
   }
 
   /** Deshace la última edición. Con una pieza o una pinza tomada de la mesa, solo la devuelve a su lugar. */
@@ -243,7 +253,7 @@ export class Editor {
     }
     this.hold = null;
     this.clearGhost();
-    this.push(h.kind === "bin" ? this.withLive(fc) : h.before);
+    this.push(this.withLive(h.kind === "bin" ? fc : h.before));
     this.setFc(next);
   }
 
@@ -263,7 +273,7 @@ export class Editor {
     this.hold = null;
     this.clearGhost();
     if (h.kind === "bin" || h.before === this.fc) return;
-    this.push(h.before);
+    this.push(this.withLive(h.before));
     this.host.changed(this.fc!);
   }
 
@@ -306,7 +316,15 @@ export class Editor {
     if (next === this.fc) return;
     this.fc = next;
     const b = this.host.bench;
+    // el cursor es de la mesa (rueda o panel), como un puente quitado: un pote que sigue en el circuito lo conserva
+    // aunque `editCircuit` lo cambie por otro objeto (otro valor, otra muestra, o el de antes al deshacer)
+    this.cursors.clear();
+    for (const [id, pot] of b.pots) this.cursors.set(id, pot.pos);
     b.editCircuit(next.def);
+    for (const [id, pot] of b.pots) {
+      const pos = this.cursors.get(id);
+      if (pos !== undefined) pot.pos = pos;
+    }
     // editCircuit no reinicia la ventana del multímetro: sin esto la lectura quedaría vieja
     b.refreshDmm();
     this.host.bb.build(b.circuit, b, this.host.hidden());
@@ -314,22 +332,29 @@ export class Editor {
   }
 
   /**
-   * El circuito con los puentes puestos o quitados como están en el banco (eso se cambia desde el panel y no pasa por
-   * el circuito). Lo que se apila o se guarda para volver tiene que llevarlo, si no un puente quitado volvería puesto.
+   * El circuito con el cursor de cada pote y (si `jumpers`) los puentes puestos o quitados como están en el banco: eso
+   * se cambia desde el panel o la rueda y no pasa por el circuito. Lo que se apila o se guarda para volver tiene que
+   * llevarlo, si no un puente quitado volvería puesto. La base de una edición lleva solo los cursores: los puentes del
+   * circuito siguen diciendo cómo se armó (las pistas comparan contra eso). Sin diferencias devuelve `fc` mismo.
    */
-  private withLive(fc: FreeCircuit): FreeCircuit {
-    const live = this.host.bench.jumperPresent;
-    const differs = (j: JumperDef) => {
-      const now = live.get(j.id);
-      return now !== undefined && now !== (j.present ?? true);
+  private withLive(fc: FreeCircuit, jumpers = true): FreeCircuit {
+    const b = this.host.bench;
+    const jumperDiffers = (j: JumperDef) => {
+      const now = b.jumperPresent.get(j.id);
+      return jumpers && now !== undefined && now !== (j.present ?? true);
     };
-    if (!fc.def.jumpers.some(differs)) return fc;
+    const cursorDiffers = (p: PartDef) => {
+      const pot = p.kind === "pot" ? b.pots.get(p.id) : undefined;
+      return pot !== undefined && p.kind === "pot" && pot.pos !== (p.pos ?? 0.5);
+    };
+    if (!fc.def.jumpers.some(jumperDiffers) && !fc.def.parts.some(cursorDiffers)) return fc;
     const next = structuredClone(fc);
     for (const j of next.def.jumpers) {
-      if (!differs(j)) continue;
-      if (live.get(j.id)) delete j.present;
+      if (!jumperDiffers(j)) continue;
+      if (b.jumperPresent.get(j.id)) delete j.present;
       else j.present = false;
     }
+    for (const p of next.def.parts) if (p.kind === "pot" && cursorDiffers(p)) p.pos = b.pots.get(p.id)!.pos;
     return next;
   }
 
