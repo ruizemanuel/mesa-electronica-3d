@@ -33,6 +33,7 @@ import {
   snapshot,
   stripName,
   threeLegHoles,
+  validateFree,
   type FreeCircuit,
 } from "./freebuild";
 
@@ -194,6 +195,24 @@ describe("checkPlacement", () => {
     const lleno = full();
     expect(lleno.def.jumpers).toHaveLength(LIMITS.items);
     expect(checkPlacement(lleno.def, ["1e", "1f"])).toBe("Llegaste al máximo de 60 piezas y puentes.");
+  });
+
+  it("los agujeros de los pines de la fuente (RT+:2 y RB−:2) están ocupados por la fuente", () => {
+    // los cables de la fuente terminan en un pin clavado ahí (PSU_PIN en main.ts): ni una pata ni un puente entran
+    const fc = emptyFree(1);
+    expect(checkPlacement(fc.def, ["RT+:2", "5a"], undefined, { jumper: true })).toBe("El agujero RT+:2 ya está ocupado por la fuente.");
+    expect(checkPlacement(fc.def, ["5j", "RB-:2"])).toBe("El agujero RB-:2 ya está ocupado por la fuente.");
+    expect(checkPlacement(fc.def, ["RB-:2"], "gen-")).toBe("El agujero RB-:2 ya está ocupado por la fuente.");
+    expect(occupancy(fc.def).get("RT+:2")).toBe("la fuente");
+    expect(occupancy(fc.def).get("RB-:2")).toBe("la fuente");
+    expect(() => addJumper(fc, "RT+:2", "2a")).toThrow("El agujero RT+:2 ya está ocupado por la fuente.");
+    expect(() => setGenClip(fc, "neg", "RB-:2")).toThrow("ocupado por la fuente");
+    // los otros agujeros de esos rieles siguen libres, y un link con una pata en el pin no valida
+    expect(checkPlacement(fc.def, ["RT+:3", "3a"], undefined, { jumper: true })).toBeNull();
+    const linked: FreeCircuit = { ...fc, def: { ...fc.def, jumpers: [{ id: "J1", a: "RT+:2", b: "2a", color: WIRE.red }] } };
+    expect(validateFree(linked)).toBe("El agujero RT+:2 está ocupado por más de una pieza.");
+    // ningún circuito guía usa esos agujeros: sus copias siguen validando (los links ?ejercicio= no pasan por acá)
+    for (const c of CIRCUITS) expect(overlaps(c), c.id).toEqual([]);
   });
 
   it("la pinza del generador y la huella del pote también ocupan", () => {

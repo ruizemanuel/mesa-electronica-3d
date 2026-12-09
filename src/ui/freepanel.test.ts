@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CIRCUITS, type BjtDef, type PartDef, type ResistorDef } from "../sim/circuits";
 import { FREE_ID, SHARED_ID, addPart, emptyFree, removeItem, replacePart, setPartValue } from "../sim/freebuild";
-import { freeSectionHtml, showsOutputCurves, type FreeInfo } from "./freepanel";
+import { binDefaultLabel, freeSectionHtml, showsOutputCurves, type FreeInfo } from "./freepanel";
 
 /** Lo contrario de `esc`: lo que el navegador lee de un atributo o de un textarea escapado. */
 const unesc = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
@@ -94,5 +94,17 @@ describe("showsOutputCurves: la tarjeta «Curvas de salida» del cuaderno", () =
     // el guiado de las curvas tiene transistor; que lo tenga otro guiado sin ese análisis no la prende
     expect(CIRCUITS.some((c) => c.analysis === "curves")).toBe(true);
     expect(CIRCUITS.some((c) => c.analysis !== "curves" && c.parts.some((p) => p.kind === "bjt"))).toBe(true);
+  });
+});
+
+describe("binDefaultLabel: el cartel de cada compartimento sale de la pieza que da", () => {
+  it("dice los valores con que sale la pieza (los de defaultPart)", () => {
+    expect(binDefaultLabel("resistor")).toBe("1 kΩ ±5 % · ¼ W");
+    expect(binDefaultLabel("led")).toBe("LED rojo de 5 mm");
+    expect(binDefaultLabel("diode")).toBe("1N4007 (después puede pasar a zener)");
+    expect(binDefaultLabel("capacitor")).toBe("100 nF cerámico");
+    expect(binDefaultLabel("bjt")).toBe("BC547B · NPN TO-92");
+    expect(binDefaultLabel("pot")).toBe("10 kΩ lineal");
+    expect(binDefaultLabel("jumper")).toBe("cable puente");
   });
 });

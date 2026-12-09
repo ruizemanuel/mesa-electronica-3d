@@ -1,11 +1,11 @@
 import type { Bench, ProbeId } from "../sim/bench";
-import { BJT_MODELS, BJT_TYPES, outputCurve, type BjtType } from "../sim/bjt";
+import { BJT_MODELS, BJT_TYPES, bjtRegion, outputCurve, type BjtType } from "../sim/bjt";
 import { CAP_VALUES, formatCap, kindOf } from "../sim/capacitor";
 import { CIRCUITS, partsOf, type CapacitorDef, type CircuitGroup, type DiodeDef } from "../sim/circuits";
 import { DIODE_TYPES, type DiodeType } from "../sim/diode";
 import { DIAL_FUNCTIONS, DIAL_LABEL, type Dial, type Jack } from "../sim/dmm";
 import { WAVES, WAVE_LABEL, formatFreq, type Wave } from "../sim/fgen";
-import { colorBands, eSeriesValues, formatSI, techOf, type PowerRating, type ResistorSpec } from "../sim/resistor";
+import { POWER_LABEL, colorBands, eSeriesValues, formatSI, techOf, type PowerRating, type ResistorSpec } from "../sim/resistor";
 import { TDIVS, VDIVS, type Oscilloscope } from "../sim/scope";
 import { EXERCISE_CIRCUITS, setupText, type ExerciseSession } from "../sim/exercise";
 import { FREE_ID, SHARED_ID } from "../sim/freebuild";
@@ -110,7 +110,6 @@ const tiny = (x: number, eps: number) => (Math.abs(x) < eps ? 0 : Math.abs(x));
 const pct = (pos: number) => `${(Math.round(pos * 1000) / 10).toFixed(1).replace(".", ",")} %`;
 const fmtDiv = (v: number, unit: string) => formatSI(v, unit, 3).replace(" ", "\u00a0");
 const POWERS: PowerRating[] = [0.25, 0.5, 1, 2];
-const POWER_LABEL: Record<number, string> = { 0.25: "¼ W", 0.5: "½ W", 1: "1 W", 2: "2 W" };
 
 const MOUSE_HELP = `
           <li><b>Rotar</b>: arrastrar · <b>Desplazar</b>: botón derecho · <b>Zoom</b>: rueda</li>
@@ -241,6 +240,8 @@ export class Panel {
       ...(this.shared ? [`<option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(titleOr(this.shared.title, SHARED_TITLE))}</option>`] : []),
     ].join("");
     const canCopy = !IS_TOUCH && !ex && c.id !== FREE_ID;
+    // el armado libre y el práctico compartido no tienen modo: no son circuitos guía ni hay ejercicio para ellos
+    const hasMode = c.id !== FREE_ID && c.id !== SHARED_ID;
     const inFree = this.inFree;
     this.root.innerHTML = `
       <header class="brand">
@@ -258,7 +259,7 @@ export class Panel {
             .map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${x.name}</option>`)
             .join("")}</optgroup>`,
         ).join("")}${freeOpts ? `<optgroup label="Armado libre">${freeOpts}</optgroup>` : ""}</select>
-        <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}" ${EXERCISE_CIRCUITS.includes(c.id) ? "" : 'disabled title="Este circuito es solo de práctica guiada"'}>Ejercicio</button></div>
+        ${hasMode ? `<div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}" ${EXERCISE_CIRCUITS.includes(c.id) ? "" : 'disabled title="Este circuito es solo de práctica guiada"'}>Ejercicio</button></div>` : ""}
         ${canCopy ? `<button id="copyFree" class="ghost" title="Pasa este circuito al armado libre: mover, agregar y quitar piezas">Editar una copia</button>` : ""}
         <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
@@ -389,7 +390,7 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
       </section>`
           : `<section>
         <h2>Guía</h2>
-        <ol class="tasks">${tasksHtml(c.tasks)}</ol>
+        ${c.id === FREE_ID ? "" : `<ol class="tasks">${tasksHtml(c.tasks)}</ol>`}
         ${
           this.hidden
             ? `<div id="theory" hidden></div>`
@@ -1221,15 +1222,13 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
       })
       .join("");
     const cell = (a: string, z: string) => `${this.showTheory ? `<span>${a}</span>` : ""}${this.showTruth ? `<span class="truth">${z}</span>` : ""}`;
-    // región de trabajo de libro: corte sin corriente, saturación con Vce por debajo de ≈ 0,3 V
-    const region = (r: { vce: number; ic: number }) => (Math.abs(r.ic) < 1e-6 ? "en corte" : r.vce < 0.3 ? "saturado" : "activo");
     const bjtRows = partsOf(b.circuit, "bjt")
       .map((q) => {
         const t = th.bjts.find((x) => x.id === q.id)!;
         const s = tr.bjts.find((x) => x.id === q.id)!;
         const part = b.bjts.get(q.id)!;
         return `<tr><td><b>${q.id}</b> <small>C-E</small></td>
-          <td>${cell(`${part.model.name} · ${region(t)}`, part.state === "quemado" ? "abierto" : region(s))}</td>
+          <td>${cell(`${part.model.name} · ${bjtRegion(t)}`, part.state === "quemado" ? "abierto" : bjtRegion(s))}</td>
           <td>${cell(formatSI(t.vce, "V", 3), formatSI(s.vce, "V", 4))}</td>
           <td>${cell(formatSI(t.ic, "A", 3), formatSI(s.ic, "A", 4))}</td>
           <td>${cell(formatSI(t.p, "W", 3), formatSI(s.p, "W", 3))}</td></tr>

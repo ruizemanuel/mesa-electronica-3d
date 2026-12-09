@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
-import { BJT_MODELS } from "./bjt";
+import { BJT_MODELS, bjtRegion } from "./bjt";
 import { CIRCUITS, flatFaceFront, netOfHole, partsOf, type CircuitDef } from "./circuits";
 import { VT_25, type Solution } from "./mna";
 import { POT_TOLERANCE, POT_VALUES, potAW } from "./pot";
@@ -276,6 +276,25 @@ describe("Dar vuelta el TO-92", () => {
     const expected = BJT_MODELS.BC547B.spice.br! * Math.abs(sol.ibQ("Q1"));
     expect(Math.abs(iLed / expected - 1)).toBeLessThan(0.25);
     expect(iLed).toBeLessThan(0.4 * iUp);
+  });
+
+  it("dado vuelta, la tabla lo marca en activa inversa (no saturado); al derecho, no", () => {
+    const up = load("llave");
+    up.psu.output = true;
+    const r = up.truth().bjts.find((q) => q.id === "Q1")!;
+    expect(r.vce).toBeGreaterThan(0);
+    expect(bjtRegion(r)).not.toBe("activo inverso");
+
+    const b = load("llave");
+    b.flipBjt("Q1");
+    b.psu.output = true;
+    for (const reading of [b.truth(), b.theory()]) {
+      const q = reading.bjts.find((x) => x.id === "Q1")!;
+      // el colector del modelo quedó del lado de masa: Vce < 0 y la corriente sale por el colector
+      expect(q.vce).toBeLessThan(0);
+      expect(q.ic).toBeLessThan(0);
+      expect(bjtRegion(q)).toBe("activo inverso");
+    }
   });
 
   it("cambiar BC547B por 2N2222A conserva la orientación física: C y E cambian de tira", () => {

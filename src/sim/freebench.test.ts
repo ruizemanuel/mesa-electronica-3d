@@ -71,14 +71,17 @@ describe("Sorteo por pieza", () => {
     solo.loadCircuit(fc.def);
     const r1 = solo.parts.get("R1")!;
 
-    // otras piezas ANTES de R1 en la lista (con el sorteo secuencial le correrían los números)
+    // otras piezas ANTES de R1 en la lista, entre ellas otro resistor: con un sorteo secuencial (en el orden de la lista,
+    // o por clase como en los circuitos guía) R2 se llevaría los números que le tocan a R1
     let more = emptyFree(SEED);
     more = put(more, "resistor", ["20d", "24d"]); // R1 en la lista de este circuito
     more = put(more, "diode", ["8a", "12a"]);
     more = put(more, "capacitor", ["8g", "12g"]);
     more = put(more, "bjt", ["15g", "16g", "17g"]);
     more = put(more, "pot", ["22j", "23j", "24j"]);
-    const parts = [...more.def.parts].reverse(); // R1 queda al final
+    more = put(more, "resistor", ["2a", "6a"]); // R2
+    const parts = [...more.def.parts].reverse(); // R2 primero y R1 al final
+    expect(parts.filter((p) => p.kind === "resistor").map((p) => p.id)).toEqual(["R2", "R1"]);
     // sin tocar el id ni la muestra de R1 (1 y "R1"): lo que cambia es todo lo demás
     const moved: CircuitDef = { ...more.def, parts: parts.map((p) => (p.id === "R1" ? { ...p, legs: { a: "8d", b: "14d" } } : p)) as PartDef[] };
     const withMore = new Bench();
@@ -373,7 +376,10 @@ describe("editCircuit", () => {
     const finite = [t.itotal, t.vout, ...t.parts.flatMap((r) => [r.v, r.i, r.p])];
     expect(t.parts.map((r) => r.id)).toEqual(["R1", "R2"]);
     for (const x of finite) expect(Number.isFinite(x), String(x)).toBe(true);
-    expect(Number.isNaN(b.dmm.display.value ?? 0)).toBe(false);
+    // la lectura existe y es un número (con `?? 0`, una lectura null pasaba)
+    const reading = b.dmm.display.value;
+    expect(reading).not.toBeNull();
+    expect(Number.isFinite(reading), String(reading)).toBe(true);
     expect(b.dmm.display.text).not.toMatch(/nan/i);
     // R1 sigue siendo la misma pieza y el generador y la fuente siguen andando (la señal sigue llegando a CH1)
     expect(b.parts.get("R1")).toBe(r1);

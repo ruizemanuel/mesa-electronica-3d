@@ -22,9 +22,9 @@ import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
 import { FREE_ID, SHARED_ID, clearBoard, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
 import { freeHint } from "./sim/freehint";
-import { ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
+import { BROKEN_LINK, ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
 import { esc, titleOr } from "./ui/esc";
-import { FREE_TITLE } from "./ui/freepanel";
+import { FREE_TITLE, binDefaultLabel } from "./ui/freepanel";
 import { Panel, type FreeInfo } from "./ui/panel";
 import { Editor, holeLabel } from "./editor";
 import { installCapture } from "./capture";
@@ -857,15 +857,8 @@ function onInstrument(p: PickHit | null): boolean {
 }
 /** El último agujero que vio `move`: el cartel que se pide enseguida es el del mismo puntero. */
 let editHoleNow: string | null = null;
-const BIN_DEFAULT: Record<TrayBin, string> = {
-  resistor: "1 kΩ ±5 % · ¼ W",
-  led: "LED rojo de 5 mm",
-  diode: "1N4007 (después puede pasar a zener)",
-  capacitor: "100 nF cerámico",
-  bjt: "BC547B · NPN TO-92",
-  pot: "10 kΩ lineal",
-  jumper: "cable puente",
-};
+/** Lo que da cada compartimento (de la pieza que se toma, ver `binDefaultLabel`). */
+const BIN_DEFAULT = Object.fromEntries(TRAY_BINS.map((b) => [b, binDefaultLabel(b)])) as Record<TrayBin, string>;
 /** Cartel de la bandeja con algo en la mano: qué pasa si se hace clic ahí. */
 function trayDropLabel(): string {
   const h = editor!.hold!;
@@ -1443,11 +1436,15 @@ function computeHint(): string {
     if (ex) startExercise(ex.circuit, ex.seed);
   } else if (start) {
     // `armado` entra al armado libre; en el teléfono ya llega como `practico` (ahí no se arma)
-    const broken = (e: unknown) => toast(e instanceof ShareError ? e.message : "El link del práctico está roto o es de una versión más nueva de la mesa.", "bad");
-    // el aviso espera a que se vaya la pantalla de carga, que lo taparía; la mesa por defecto queda armada
+    const broken = (e: unknown) => toast(e instanceof ShareError ? e.message : BROKEN_LINK, "bad");
+    // la mesa por defecto queda armada y la URL deja de llevar el link roto (si no, recargar lo vuelve a intentar); el
+    // aviso espera a que se vaya la pantalla de carga, que lo taparía
     decodeCircuit(start.payload)
       .then((fc) => (start.kind === "armado" && editor ? enterFree(fc) : openShared(fc, start.payload)))
-      .catch((e: unknown) => void assetsReady.then(() => broken(e), () => broken(e)));
+      .catch((e: unknown) => {
+        syncUrl();
+        void assetsReady.then(() => broken(e), () => broken(e));
+      });
   }
 }
 

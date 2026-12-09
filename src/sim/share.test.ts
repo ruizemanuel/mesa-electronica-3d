@@ -632,7 +632,8 @@ describe("validateFree", () => {
       ok(con3(kind, ["10f", "11f", "12f"])); // de menor a mayor
       ok(con3(kind, ["12f", "11f", "10f"])); // al revés (pieza dada vuelta o girada)
       ok(con3(kind, ["28a", "29a", "30a"]));
-      ok(con3(kind, ["3j", "2j", "1j"]));
+      // al revés en el borde de abajo: el cuerpo del pote va hacia el riel RB−, así que en 1j–3j taparía el pin de la fuente
+      ok(con3(kind, kind === "pot" ? ["5j", "4j", "3j"] : ["3j", "2j", "1j"]));
       falla(con3(kind, ["10f", "12f", "14f"]), /columnas seguidas/); // separadas
       falla(con3(kind, ["10f", "11f", "13f"]), /columnas seguidas/);
       falla(con3(kind, ["10f", "11g", "12f"]), /columnas seguidas/); // otra fila
@@ -644,6 +645,7 @@ describe("validateFree", () => {
       falla(con3(kind, ["10f", "11f", "10f"]), /columnas seguidas/);
       falla(con3(kind, ["RT+:2", "RT+:3", "RT+:4"]), /columnas seguidas/); // los rieles no tienen fila a–j
     }
+    falla(con3("pot", ["3j", "2j", "1j"]), /RB-:2 está ocupado/); // el pin de la fuente ocupa su agujero
     // las piezas dadas vuelta que arma el modelo de edición siguen siendo válidas
     let fc = addPart(emptyFree(1), defaultPart(emptyFree(1), "bjt", ["10f", "11f", "12f"]));
     fc = flipPart(fc, "Q1");

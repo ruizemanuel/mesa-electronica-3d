@@ -3,7 +3,7 @@ import { BJT_MODELS, type BjtPart, type BjtPin } from "../sim/bjt";
 import { capModel, type CapacitorPart } from "../sim/capacitor";
 import { BB_COLS, BOTTOM_ROWS, RAILS, TOP_ROWS, railHasCol, type BjtDef, type CapacitorDef, type CircuitDef, type DiodeDef, type JumperDef, type PotDef, type ResistorDef } from "../sim/circuits";
 import { DIODE_MODELS, type DiodePart } from "../sim/diode";
-import { jumperArc, type TrayBin } from "../sim/freebuild";
+import { binPart, jumperArc, type TrayBin } from "../sim/freebuild";
 import { buildCeramic, buildElectrolytic } from "./cap3d";
 import type { PotPart } from "../sim/pot";
 import { colorBands, techOf, type ResistorPart, type ResistorSpec } from "../sim/resistor";
@@ -205,9 +205,20 @@ function tapeTexture(spec: ResistorSpec, label: string, lenMM: number, rMM: numb
   return tex;
 }
 
+const bandTextures = new Map<string, THREE.CanvasTexture>();
+/**
+ * Cuerpo del resistor con sus bandas (o quemado). Una por dibujo, compartida entre resistores (`disposeTree` no la
+ * libera): reconstruir el protoboard en cada edición no dibuja otra. El dibujo depende del color del cuerpo (la
+ * tecnología), del valor y de la tolerancia; quemado, de nada (es uno solo).
+ */
 export function bandTexture(spec: ResistorSpec, burned: boolean): THREE.CanvasTexture {
-  const { canvas, ctx, tex } = canvasTexture(64, 256);
   const metal = techOf(spec) === "metal";
+  const key = burned ? "quemado" : `${metal}|${spec.nominal}|${spec.tolerance}`;
+  const cached = bandTextures.get(key);
+  if (cached) return cached;
+  const { canvas, ctx, tex } = canvasTexture(64, 256);
+  tex.userData.shared = true;
+  bandTextures.set(key, tex);
   ctx.fillStyle = burned ? "#2a2018" : metal ? "#79a9d6" : "#d8bf8f";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!burned) {
@@ -326,8 +337,12 @@ export function buildJumperWire(
 /** Color del fantasma: azul si se puede clavar, rojo si no (saturados: sobre la placa blanca, un celeste claro no se ve). */
 const GHOST_OK = new THREE.Color("#0b8fd0");
 const GHOST_BAD = new THREE.Color("#e0261c");
-/** El fantasma muestra la pieza con los valores con que sale del compartimento (como `defaultPart`). */
-const GHOST_RESISTOR: ResistorSpec = { nominal: 1000, tolerance: 0.05, power: 0.25 };
+/**
+ * Fantasmas cuya forma no depende de la distancia entre los agujeros: el LED dibuja sus patas siempre a 2,54 mm, y el
+ * TO-92 y el potenciómetro van en tres columnas seguidas. Los demás (axiales, cerámico y puente) estiran las patas o
+ * el cable hasta los agujeros, así que su malla depende del largo.
+ */
+const GHOST_FIXED: ReadonlySet<TrayBin> = new Set<TrayBin>(["led", "bjt", "pot"]);
 
 /** ¿Las dos listas tienen los mismos agujeros, en el mismo orden? (sin alocar: se llama al mover el puntero) */
 function sameHoles(a: string[], b: string[]): boolean {
@@ -372,8 +387,10 @@ export class Breadboard3D {
   private smoke: THREE.Points;
   private smokeData: { pos: THREE.Vector3; vel: THREE.Vector3; life: number }[] = [];
   private smokeSources: THREE.Vector3[] = [];
-  /** Pieza fantasma al colocar (ver `showGhost`): se rearma solo si cambian el compartimento o los agujeros. */
+  /** Pieza fantasma al colocar (ver `showGhost`): una malla por compartimento, que se reubica al cambiar de agujero. */
   private readonly ghost = new THREE.Group();
+  /** La malla del fantasma de cada compartimento, armada en su marco (patas sobre el eje X) para el largo `span` (mm). */
+  private readonly ghostShapes = new Map<TrayBin, { obj: THREE.Group; span: number }>();
   private readonly ghostMat = new THREE.MeshStandardMaterial({
     color: GHOST_OK,
     emissive: GHOST_OK,
@@ -516,15 +533,16 @@ export class Breadboard3D {
    * Pieza translúcida sobre los agujeros donde se va a clavar, roja si `!ok`. En las piezas de dos patas y los puentes,
    * `holes` es [primera pata, agujero bajo el cursor]; en el TO-92 y el potenciómetro, sus tres patas de izquierda a
    * derecha (con solo la primera, las otras van en las dos columnas siguientes, aunque caigan fuera del protoboard).
-   * Se llama al mover el puntero: con los mismos argumentos no aloca nada, solo se rearma si cambian el compartimento
-   * o los agujeros (y libera el anterior), y `ok` cambia solo el color del material.
+   * Se llama al mover el puntero: con los mismos argumentos no aloca nada. Cada compartimento tiene su malla, armada una
+   * vez: al cambiar de agujero solo se mueve y se gira; las de dos patas y los puentes se rearman si cambia el largo (y
+   * liberan la anterior). `ok` cambia solo el color del material.
    */
   showGhost(g: { bin: TrayBin; holes: string[]; ok: boolean } | null): void {
     if (!g) {
       this.ghost.visible = false;
       return;
     }
-    if (g.bin !== this.ghostBin || !sameHoles(g.holes, this.ghostHoles)) this.buildGhost(g.bin, g.holes);
+    if (g.bin !== this.ghostBin || !sameHoles(g.holes, this.ghostHoles)) this.placeGhost(g.bin, g.holes);
     if (g.ok !== this.ghostOk) {
       this.ghostOk = g.ok;
       const c = g.ok ? GHOST_OK : GHOST_BAD;
@@ -534,47 +552,80 @@ export class Breadboard3D {
     this.ghost.visible = true;
   }
 
-  private buildGhost(bin: TrayBin, holes: string[]): void {
-    disposeTree(this.ghost);
-    this.ghost.clear();
+  /** Muestra la malla del compartimento sobre esos agujeros (la arma si falta o si cambió el largo) y oculta las otras. */
+  private placeGhost(bin: TrayBin, holes: string[]): void {
     this.ghostBin = bin;
     this.ghostHoles = holes.slice();
+    for (const c of this.ghost.children) c.visible = false;
     const three = bin === "bjt" || bin === "pot";
     // las de dos patas y los puentes con las dos en el mismo agujero no tienen forma: alcanza con el marcador
     if (holes.length === 0 || (!three && (holes.length < 2 || holes[0] === holes[1]))) return;
-    const p = holes.map((h) => this.holeLocal(h));
-    while (three && p.length < 3) p.push(p[0].clone().setX(p[0].x + p.length * P * MM));
+    // primera y última pata, en mm (con una sola, el TO-92 y el pote siguen en las dos columnas siguientes)
+    const first = holeMM(holes[0]);
+    const last = three ? (holes.length >= 3 ? holeMM(holes[2]) : { x: first.x + 2 * P, z: first.z }) : holeMM(holes[1]);
+    const dx = last.x - first.x;
+    const dz = last.z - first.z;
+    const span = GHOST_FIXED.has(bin) ? 0 : Math.hypot(dx, dz);
+    let shape = this.ghostShapes.get(bin);
+    if (!shape || Math.abs(shape.span - span) > 1e-6) {
+      if (shape) {
+        disposeTree(shape.obj);
+        shape.obj.removeFromParent();
+      }
+      shape = { obj: this.buildGhost(bin, span, bin === "jumper" ? jumperArc(holes[0], holes[1]) : 0), span };
+      this.ghostShapes.set(bin, shape);
+      this.ghost.add(shape.obj);
+    }
+    // del marco de la malla (de la primera pata a la última sobre +X) al de los agujeros: girar alrededor de Y y mover
+    shape.obj.position.set(((first.x + last.x) / 2) * MM, 0, ((first.z + last.z) / 2) * MM);
+    shape.obj.rotation.set(0, Math.atan2(-dz, dx), 0);
+    shape.obj.visible = true;
+  }
+
+  /**
+   * La malla del fantasma de un compartimento, con los valores con que sale la pieza (`binPart`), en su marco: centrada
+   * en el origen y con las patas sobre el eje X, de la primera (−X) a la última (+X), a `span` mm una de otra (las de
+   * forma fija, a su paso). `arc` es la altura del arco del puente (mm).
+   */
+  private buildGhost(bin: TrayBin, span: number, arc: number): THREE.Group {
+    const three = bin === "bjt" || bin === "pot";
+    const half = ((three ? 2 * P : GHOST_FIXED.has(bin) ? P : span) / 2) * MM;
+    const y = BB_H * MM;
+    const a = new THREE.Vector3(-half, y, 0);
+    const b = new THREE.Vector3(half, y, 0);
+    const mid = new THREE.Vector3(0, y, 0);
     const g = new THREE.Group();
     const mat = () => this.ghostMat;
     switch (bin) {
       case "resistor":
-        buildAxial(g, p[0], p[1], resistorDims(GHOST_RESISTOR), resistorBodyGeometry, mat);
+        buildAxial(g, a, b, resistorDims(binPart("resistor").spec), resistorBodyGeometry, mat);
         break;
       case "diode":
-        buildAxial(g, p[0], p[1], DO41, diodeBodyGeometry, mat);
+        buildAxial(g, a, b, DO41, diodeBodyGeometry, mat);
         break;
       case "led":
-        g.add(buildLed(DIODE_MODELS["led-rojo"], p[0], p[1], false).group);
+        g.add(buildLed(DIODE_MODELS[binPart("led").type], a, b, false).group);
         break;
       case "capacitor":
-        g.add(buildCeramic(capModel(100e-9), p[0], p[1], true).group);
+        g.add(buildCeramic(capModel(binPart("capacitor").nominal), a, b, true).group);
         break;
       case "bjt": {
-        const m = BJT_MODELS.BC547B;
+        const m = BJT_MODELS[binPart("bjt").type];
+        const at = [a, mid, b];
         const pins = {} as Record<BjtPin, THREE.Vector3>;
-        m.pinout.forEach((pin, i) => (pins[pin] = p[i]));
+        m.pinout.forEach((pin, i) => (pins[pin] = at[i]));
         g.add(buildTo92(m, pins, false).group);
         break;
       }
       case "pot":
-        g.add(buildPot(10e3, p[0], p[1], p[2], true).group);
+        g.add(buildPot(binPart("pot").nominal, a, mid, b, true).group);
         break;
       case "jumper":
-        g.add(buildJumperWire(p[0], p[1], "#ffffff", jumperArc(holes[0], holes[1])).wire);
+        g.add(buildJumperWire(a, b, "#ffffff", arc).wire);
         break;
     }
     ghostify(g, this.ghostMat);
-    this.ghost.add(g);
+    return g;
   }
 
   build(circuit: CircuitDef, live: LiveParts, hidden = false): void {

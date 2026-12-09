@@ -15,11 +15,20 @@ const LIFT = 1.2; // separación entre la placa y la base del componente
 const leadMat = std("#c9ccd1", 0.32, 0.9);
 leadMat.userData.shared = true;
 
-/** Funda del electrolítico: azul con la franja clara del negativo centrada en u = 0,25 (que mira a +X). */
+const sleeves = new Map<string, THREE.CanvasTexture>();
+/**
+ * Funda del electrolítico: azul con la franja clara del negativo centrada en u = 0,25 (que mira a +X). Una por leyenda
+ * y estado, compartida entre capacitores (`disposeTree` no la libera): reconstruir el protoboard no dibuja otra.
+ */
 function sleeveTexture(marking: string, burst: boolean): THREE.CanvasTexture {
+  const key = `${marking}|${burst}`;
+  const cached = sleeves.get(key);
+  if (cached) return cached;
   const W = 512;
   const H = 256;
   const { ctx, tex } = canvasTexture(W, H);
+  tex.userData.shared = true;
+  sleeves.set(key, tex);
   ctx.fillStyle = burst ? "#1b2747" : "#1f3f8f";
   ctx.fillRect(0, 0, W, H);
   // franja del negativo

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acSolve, mag } from "./ac";
 import { Netlist, solve, VT_25, type BjtParams } from "./mna";
-import { BjtPart, outputCurve, type BjtType } from "./bjt";
+import { BjtPart, bjtRegion, outputCurve, type BjtType } from "./bjt";
 import { Rng } from "./rng";
 import { Bench } from "./bench";
 import { netOfHole } from "./circuits";
@@ -287,5 +287,25 @@ describe("Curva de salida (Ic contra Vce con Ib fija)", () => {
     const vce = sol.vab(netOfHole("14h"), netOfHole("16h"));
     const [ic] = outputCurve(q.params(), sol.ibQ("Q1"), [vce]);
     close(ic, sol.icQ("Q1"), 1e-4);
+  });
+});
+
+describe("Región de trabajo (para la tabla del panel)", () => {
+  it("NPN: corte sin corriente, saturado con Vce chica, activo, y activo inverso con Vce < 0 (C y E cambiados)", () => {
+    expect(bjtRegion({ vce: 5, ic: 0.4e-9 })).toBe("en corte");
+    expect(bjtRegion({ vce: -3, ic: -2e-7 })).toBe("en corte"); // sin corriente manda el corte, de cualquier lado
+    expect(bjtRegion({ vce: 0.12, ic: 9.5e-3 })).toBe("saturado");
+    expect(bjtRegion({ vce: 0.29, ic: 1e-3 })).toBe("saturado");
+    expect(bjtRegion({ vce: 4.6, ic: 2.1e-3 })).toBe("activo");
+    // dado vuelta en una llave: el emisor físico quedó del lado de la carga, Vce = −3,7 V y la corriente entra por E
+    expect(bjtRegion({ vce: -3.7, ic: -1.6e-3 })).toBe("activo inverso");
+    expect(bjtRegion({ vce: -0.05, ic: -4e-3 })).toBe("activo inverso");
+  });
+
+  it("PNP: los mismos criterios con los signos al revés (Vce y Ic negativas en activa)", () => {
+    expect(bjtRegion({ vce: -4.6, ic: -2.1e-3 }, -1)).toBe("activo");
+    expect(bjtRegion({ vce: -0.12, ic: -9.5e-3 }, -1)).toBe("saturado");
+    expect(bjtRegion({ vce: 3.7, ic: 1.6e-3 }, -1)).toBe("activo inverso");
+    expect(bjtRegion({ vce: -5, ic: 1e-9 }, -1)).toBe("en corte");
   });
 });

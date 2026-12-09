@@ -9,11 +9,16 @@ import {
   legHoles,
   netOfHole,
   railHasCol,
+  type BjtDef,
+  type CapacitorDef,
   type CircuitDef,
+  type DiodeDef,
   type GenDef,
   type JumperDef,
   type PartDef,
+  type PotDef,
   type RailName,
+  type ResistorDef,
   type ScopeDef,
 } from "./circuits";
 import { DIODE_TYPES, type DiodeType } from "./diode";
@@ -131,7 +136,7 @@ function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
 }
 
 /**
- * Agujeros que ocupa una pieza: sus patas y, el potenciómetro, los que tapa su cuerpo (ver `potBodyHoles`: con las
+ * Agujeros que ocupa una pieza: sus patas y, en el potenciómetro, los que tapa su cuerpo (ver `potBodyHoles`: con las
  * patas en f, los de la fila e de sus tres columnas).
  */
 export function footprint(p: PartDef): string[] {
@@ -140,9 +145,18 @@ export function footprint(p: PartDef): string[] {
   return out;
 }
 
-/** Cada agujero ocupado con el id de quien lo ocupa (las pinzas del generador son "gen+" y "gen-"). */
+/**
+ * Agujeros de los pines de los cables de la fuente (los de `PSU_PIN` en main.ts): están siempre ocupados, y ningún
+ * circuito guía los usa. El dueño es como lo nombra el aviso («ya está ocupado por la fuente»).
+ */
+const PSU_HOLES: readonly [string, string][] = [
+  ["RT+:2", "la fuente"],
+  ["RB-:2", "la fuente"],
+];
+
+/** Cada agujero ocupado con el id de quien lo ocupa (las pinzas del generador son "gen+" y "gen-"; los pines de la fuente, "la fuente"). */
 function uses(def: CircuitDef): [string, string][] {
-  const out: [string, string][] = [];
+  const out: [string, string][] = [...PSU_HOLES];
   for (const p of def.parts) for (const h of footprint(p)) out.push([h, p.id]);
   for (const j of def.jumpers) out.push([j.a, j.id], [j.b, j.id]);
   if (def.gen?.pos) out.push([def.gen.pos, "gen+"]);
@@ -396,6 +410,17 @@ export function defaultPart(fc: FreeCircuit, bin: Exclude<TrayBin, "jumper">, ho
   }
 }
 
+/** La pieza de cada compartimento, con su tipo de definición. */
+type BinPart = { resistor: ResistorDef; led: DiodeDef; diode: DiodeDef; capacitor: CapacitorDef; bjt: BjtDef; pot: PotDef };
+
+/**
+ * La pieza tal como sale de un compartimento, sin agujeros (los valores de `defaultPart`): de acá salen los carteles de
+ * la bandeja, el fantasma y la muestra de la bandeja, así los valores por defecto están en un solo lugar.
+ */
+export function binPart<B extends Exclude<TrayBin, "jumper">>(bin: B): BinPart[B] {
+  return defaultPart(emptyFree(0), bin, ["", "", ""]) as BinPart[B];
+}
+
 /** Agrega una pieza (tira el aviso de `checkPlacement` si no se puede). Sin muestra, le da la siguiente. */
 export function addPart(fc: FreeCircuit, part: PartDef): FreeCircuit {
   const msg = checkPlacement(fc.def, footprint(part));
@@ -597,6 +622,7 @@ export function shortedStrips(def: CircuitDef): ShortedStrip[] {
       seen.add(net);
       return false;
     });
+    // `threeLeg` queda de resguardo: la colocación y `validateFree` ponen el TO-92 y el pote en tres columnas seguidas (tres tiras)
     if (dup !== undefined) out.push({ id: p.id, strip: stripName(dup), threeLeg: holes.length === 3 });
   }
   return out;

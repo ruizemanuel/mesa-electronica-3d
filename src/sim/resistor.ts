@@ -19,6 +19,8 @@ export function eSeriesValues(min = 10, max = 1e6, series = E12): number[] {
 
 export type Tech = "carbon" | "metal";
 export type PowerRating = 0.25 | 0.5 | 1 | 2;
+/** Cómo se escribe cada potencia (en el panel y en los carteles). */
+export const POWER_LABEL: Record<PowerRating, string> = { 0.25: "¼ W", 0.5: "½ W", 1: "1 W", 2: "2 W" };
 
 export interface ResistorSpec {
   nominal: number;

@@ -4,7 +4,7 @@ import { BJT_MODELS, type BjtPin, type BjtType } from "../sim/bjt";
 import { capModel } from "../sim/capacitor";
 import { WIRE } from "../sim/circuits";
 import { DIODE_MODELS } from "../sim/diode";
-import type { TrayBin } from "../sim/freebuild";
+import { binPart, type TrayBin } from "../sim/freebuild";
 import { buildDo35, buildDo41, buildJumperWire, buildResistor } from "./breadboard3d";
 import { buildCeramic, buildElectrolytic } from "./cap3d";
 import { buildLed } from "./diode3d";
@@ -80,7 +80,7 @@ function samples(c: Cell): THREE.Group {
   const zb = c.z0 + 9;
   switch (c.bin) {
     case "resistor":
-      buildResistor(g, at(x - 2 * PITCH - 1, zb), at(x + 2 * PITCH - 1, zb), { nominal: 1000, tolerance: 0.05, power: 0.25 });
+      buildResistor(g, at(x - 2 * PITCH - 1, zb), at(x + 2 * PITCH - 1, zb), binPart("resistor").spec); // el que se toma
       buildResistor(g, at(x - 2 * PITCH + 1.5, zb + 8), at(x + 2 * PITCH + 1.5, zb + 8), { nominal: 330, tolerance: 0.05, power: 0.25 });
       break;
     case "led":

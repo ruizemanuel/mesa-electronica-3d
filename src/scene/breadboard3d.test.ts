@@ -1,8 +1,24 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
-import { BAND_LAYOUT, resistorBodyGeometry, tapeLabels } from "./breadboard3d";
-import { glowOf, ledLegPoints, polylineLength } from "./diode3d";
-import { MM } from "./util";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Bench } from "../sim/bench";
+import { BJT_MODELS, type BjtPin } from "../sim/bjt";
+import { capModel } from "../sim/capacitor";
+import { DIODE_MODELS } from "../sim/diode";
+import { addPart, binPart, defaultPart, emptyFree, jumperArc, setPartValue, type TrayBin } from "../sim/freebuild";
+import { BAND_LAYOUT, Breadboard3D, bandTexture, buildAxial, buildDo41, buildJumperWire, resistorBodyGeometry, resistorDims, tapeLabels } from "./breadboard3d";
+import { buildCeramic } from "./cap3d";
+import { buildLed, glowOf, ledLegPoints, polylineLength } from "./diode3d";
+import { buildPot, buildTo92 } from "./semis3d";
+import { MM, disposeTree } from "./util";
+
+/**
+ * Canvas de mentira para armar texturas sin DOM (los tests corren en Node): el contexto acepta cualquier llamada y
+ * cualquier asignación y no dibuja nada. Alcanza para probar qué objetos se crean, se reusan y se liberan.
+ */
+function stubCanvas(): void {
+  const ctx: object = new Proxy(function () {}, { get: () => ctx, apply: () => ctx, set: () => true });
+  vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) });
+}
 
 describe("cuerpo del resistor", () => {
   it("mapea la textura de bandas en proporción al largo real (no por índice del perfil)", () => {
@@ -81,5 +97,213 @@ describe("LED de 5 mm", () => {
     expect(glowOf(0.05)).toBeGreaterThan(0.15); // 1 mA de la prueba de diodos: se ve
     expect(glowOf(1)).toBeCloseTo(1, 6);
     expect(glowOf(100)).toBe(1.5);
+  });
+});
+
+describe("Texturas cacheadas de las piezas", () => {
+  beforeAll(stubCanvas);
+  afterAll(() => vi.unstubAllGlobals());
+
+  /** Circuito libre con un resistor, un electrolítico y un potenciómetro, armado en un banco. */
+  function bench(): Bench {
+    let fc = emptyFree(1);
+    fc = addPart(fc, defaultPart(fc, "resistor", ["5a", "9a"]));
+    fc = addPart(fc, defaultPart(fc, "capacitor", ["12a", "13a"]));
+    fc = setPartValue(fc, "C1", { nominal: 100e-6 });
+    fc = addPart(fc, defaultPart(fc, "pot", ["20f", "21f", "22f"]));
+    const b = new Bench();
+    b.loadCircuit(fc.def);
+    return b;
+  }
+  /** La textura del mapa de la malla de la pieza `pick` cuya geometría es del tipo dado (null si no hay). */
+  function mapOf(bb: Breadboard3D, pick: string, geometry: string): THREE.Texture | null {
+    let out: THREE.Texture | null = null;
+    bb.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || o.userData.pick !== pick || m.geometry.type !== geometry) return;
+      const map = (m.material as THREE.MeshStandardMaterial).map;
+      if (map) out = map;
+    });
+    return out;
+  }
+  const cached = (bb: Breadboard3D) => [mapOf(bb, "resistor:R1", "LatheGeometry"), mapOf(bb, "cap:C1", "LatheGeometry"), mapOf(bb, "pot:P1", "PlaneGeometry")];
+
+  it("dos reconstrucciones con las mismas piezas usan las mismas texturas (bandas, funda del electrolítico, frente del pote)", () => {
+    const b = bench();
+    const bb = new Breadboard3D();
+    bb.build(b.circuit, b);
+    const first = cached(bb);
+    for (const t of first) expect(t).not.toBeNull();
+    bb.build(b.circuit, b);
+    const second = cached(bb);
+    second.forEach((t, i) => expect(t).toBe(first[i]));
+    for (const t of second) expect(t!.userData.shared).toBe(true);
+  });
+
+  it("disposeTree no libera las texturas cacheadas (sí el resto de la pieza)", () => {
+    const b = bench();
+    const bb = new Breadboard3D();
+    bb.build(b.circuit, b);
+    const textures = cached(bb) as THREE.Texture[];
+    let body: THREE.Mesh | null = null;
+    bb.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && o.userData.pick === "resistor:R1" && (o as THREE.Mesh).geometry.type === "LatheGeometry") body = o as THREE.Mesh;
+    });
+    const disposed: string[] = [];
+    textures.forEach((t, i) => t.addEventListener("dispose", () => disposed.push(`textura ${i}`)));
+    body!.geometry.addEventListener("dispose", () => disposed.push("geometría"));
+    (body!.material as THREE.Material).addEventListener("dispose", () => disposed.push("material"));
+    bb.build(b.circuit, b); // libera lo de antes con disposeTree
+    expect(disposed.sort()).toEqual(["geometría", "material"]);
+    // y liberar a mano un resistor suelto tampoco toca su textura
+    const g = new THREE.Group();
+    buildAxial(g, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.01, 0, 0), resistorDims(binPart("resistor").spec), resistorBodyGeometry, () => new THREE.MeshStandardMaterial({ map: textures[0] }));
+    disposeTree(g);
+    expect(disposed).not.toContain("textura 0");
+  });
+
+  it("una textura de bandas por dibujo: la potencia no cambia el dibujo; el valor, la tolerancia y quemarse sí", () => {
+    const spec = { nominal: 1000, tolerance: 0.05, power: 0.25 } as const;
+    expect(bandTexture({ ...spec }, false)).toBe(bandTexture({ ...spec }, false));
+    expect(bandTexture({ ...spec, power: 1 }, false)).toBe(bandTexture(spec, false));
+    expect(bandTexture({ ...spec, nominal: 2200 }, false)).not.toBe(bandTexture(spec, false));
+    expect(bandTexture({ ...spec, tolerance: 0.01 }, false)).not.toBe(bandTexture(spec, false));
+    expect(bandTexture(spec, true)).not.toBe(bandTexture(spec, false));
+    expect(bandTexture({ ...spec, nominal: 2200 }, true)).toBe(bandTexture(spec, true)); // quemado, el color no se ve
+  });
+});
+
+describe("Fantasma al colocar", () => {
+  beforeAll(stubCanvas);
+  afterAll(() => vi.unstubAllGlobals());
+
+  /** Mallas visibles del fantasma (ghostify les pone renderOrder 4). */
+  function ghostMeshes(bb: Breadboard3D): THREE.Mesh[] {
+    const out: THREE.Mesh[] = [];
+    bb.group.traverseVisible((o) => {
+      if ((o as THREE.Mesh).isMesh && o.renderOrder === 4) out.push(o as THREE.Mesh);
+    });
+    return out;
+  }
+  /** Caja exacta (por vértices) de las mallas visibles, sin las zonas de selección invisibles. */
+  function boxOf(meshes: THREE.Mesh[]): THREE.Box3 {
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    for (const m of meshes) {
+      m.updateWorldMatrix(true, false);
+      const pos = m.geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
+    }
+    return box;
+  }
+  function visibleMeshes(root: THREE.Object3D): THREE.Mesh[] {
+    const out: THREE.Mesh[] = [];
+    root.updateMatrixWorld(true);
+    root.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && (Array.isArray(m.material) ? m.material : [m.material]).some((x) => x.visible)) out.push(m);
+    });
+    return out;
+  }
+  /** La pieza armada directamente con su constructor en esos agujeros (lo que el fantasma tiene que copiar). */
+  function direct(bb: Breadboard3D, bin: TrayBin, holes: string[]): THREE.Object3D {
+    const p = holes.map((h) => bb.holeLocal(h));
+    const g = new THREE.Group();
+    switch (bin) {
+      case "resistor":
+        buildAxial(g, p[0], p[1], resistorDims(binPart("resistor").spec), resistorBodyGeometry, () => new THREE.MeshStandardMaterial());
+        break;
+      case "diode":
+        buildDo41(g, p[0], p[1]);
+        break;
+      case "led":
+        g.add(buildLed(DIODE_MODELS["led-rojo"], p[0], p[1], false).group);
+        break;
+      case "capacitor":
+        g.add(buildCeramic(capModel(100e-9), p[0], p[1], true).group);
+        break;
+      case "bjt": {
+        const m = BJT_MODELS.BC547B;
+        while (p.length < 3) p.push(p[0].clone().setX(p[0].x + p.length * 2.54 * MM));
+        const pins = {} as Record<BjtPin, THREE.Vector3>;
+        m.pinout.forEach((pin, i) => (pins[pin] = p[i]));
+        g.add(buildTo92(m, pins, false).group);
+        break;
+      }
+      case "pot":
+        g.add(buildPot(10e3, p[0], p[1], p[2], true).group);
+        break;
+      case "jumper":
+        g.add(buildJumperWire(p[0], p[1], "#ffffff", jumperArc(holes[0], holes[1])).wire);
+        break;
+    }
+    return g;
+  }
+  const geometries = (bb: Breadboard3D) => new Set(ghostMeshes(bb).map((m) => m.geometry));
+
+  it("tiene la forma exacta de la pieza en cada lugar y orientación (también al reusar la malla)", () => {
+    const bb = new Breadboard3D();
+    const cases: [TrayBin, string[]][] = [
+      ["resistor", ["5a", "9a"]],
+      ["resistor", ["14c", "10c"]],
+      ["resistor", ["10a", "16a"]],
+      ["resistor", ["5a", "8d"]],
+      ["diode", ["12g", "16g"]],
+      ["led", ["10e", "13e"]],
+      ["led", ["13h", "10h"]],
+      ["capacitor", ["20b", "22b"]],
+      ["capacitor", ["22j", "20j"]],
+      ["bjt", ["5e", "6e", "7e"]],
+      ["bjt", ["14e", "13e", "12e"]],
+      ["bjt", ["29e"]],
+      ["pot", ["20f", "21f", "22f"]],
+      ["pot", ["22a", "21a", "20a"]],
+      ["jumper", ["3a", "RT+:10"]],
+      ["jumper", ["5j", "15j"]],
+      ["resistor", ["20i", "24i"]],
+    ];
+    for (const [bin, holes] of cases) {
+      bb.showGhost({ bin, holes, ok: true });
+      const got = boxOf(ghostMeshes(bb));
+      const want = boxOf(visibleMeshes(direct(bb, bin, holes)));
+      expect(got.isEmpty(), `${bin} ${holes}`).toBe(false);
+      for (const k of ["min", "max"] as const) for (const ax of ["x", "y", "z"] as const) expect(Math.abs(got[k][ax] - want[k][ax]), `${bin} ${holes} ${k}.${ax}`).toBeLessThan(6e-5);
+    }
+  });
+
+  it("al cambiar de agujero se reubica sin rearmarse; una pieza de dos patas se rearma solo si cambia el largo (y libera la anterior)", () => {
+    const bb = new Breadboard3D();
+    bb.showGhost({ bin: "bjt", holes: ["5e", "6e", "7e"], ok: true });
+    const to92 = geometries(bb);
+    bb.showGhost({ bin: "bjt", holes: ["14e", "13e", "12e"], ok: false });
+    expect(geometries(bb).size).toBe(to92.size);
+    for (const g of geometries(bb)) expect(to92.has(g)).toBe(true);
+    bb.showGhost({ bin: "pot", holes: ["20f", "21f", "22f"], ok: true });
+    const pot = geometries(bb);
+    bb.showGhost({ bin: "pot", holes: ["3a", "4a", "5a"], ok: true });
+    for (const g of geometries(bb)) expect(pot.has(g)).toBe(true);
+    // volver al TO-92: el que ya estaba armado
+    bb.showGhost({ bin: "bjt", holes: ["20j", "21j", "22j"], ok: true });
+    for (const g of geometries(bb)) expect(to92.has(g)).toBe(true);
+
+    bb.showGhost({ bin: "resistor", holes: ["5a", "9a"], ok: true });
+    const r4 = geometries(bb);
+    const disposed: THREE.BufferGeometry[] = [];
+    for (const g of r4) g.addEventListener("dispose", () => disposed.push(g));
+    bb.showGhost({ bin: "resistor", holes: ["20c", "16c"], ok: true }); // mismo largo, otro lugar y al revés
+    for (const g of geometries(bb)) expect(r4.has(g)).toBe(true);
+    expect(disposed).toHaveLength(0);
+    bb.showGhost({ bin: "resistor", holes: ["10a", "16a"], ok: true }); // otro largo
+    for (const g of geometries(bb)) expect(r4.has(g)).toBe(false);
+    expect(disposed.length).toBe(r4.size);
+
+    // rojo o azul es solo el color del material: la malla es la misma
+    const before = geometries(bb);
+    bb.showGhost({ bin: "resistor", holes: ["10a", "16a"], ok: false });
+    for (const g of geometries(bb)) expect(before.has(g)).toBe(true);
+    const mat = ghostMeshes(bb)[0].material as THREE.MeshStandardMaterial;
+    expect(mat.color.getHexString()).toBe(new THREE.Color("#e0261c").getHexString());
+    bb.showGhost(null);
+    expect(ghostMeshes(bb)).toHaveLength(0);
   });
 });

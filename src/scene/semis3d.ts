@@ -157,8 +157,14 @@ function potMarking(nominal: number): string {
   return `B${nominal}`;
 }
 
+const potFronts = new Map<string, THREE.CanvasTexture>();
+/** Valor impreso en el frente del pote. Uno por texto, compartido entre potes (`disposeTree` no lo libera). */
 function potFrontTexture(text: string): THREE.CanvasTexture {
+  const cached = potFronts.get(text);
+  if (cached) return cached;
   const { ctx, tex } = canvasTexture(256, 128);
+  tex.userData.shared = true;
+  potFronts.set(text, tex);
   ctx.clearRect(0, 0, 256, 128);
   ctx.fillStyle = "rgba(236,240,246,0.92)";
   ctx.font = "700 64px Inter, Arial, sans-serif";

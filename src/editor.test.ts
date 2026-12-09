@@ -187,6 +187,35 @@ describe("Editor: mover, descartar y deshacer", () => {
     expect(ed.undoDepth).toBe(2);
   });
 
+  it("con una pieza de la bandeja a medio clavar, deshacer que ocupa su primera pata la deja sin clavar (no queda trabada)", () => {
+    const { ed, toast } = setup();
+    put(ed, "resistor", "5a", "9a");
+    ed.remove("R1"); // 5a queda libre
+    ed.pickBin("resistor");
+    ed.click("5a"); // primera pata en 5a
+    expect(ed.hold).toMatchObject({ kind: "bin", first: "5a" });
+    ed.undo(); // vuelve R1, con una pata en 5a
+    expect(part(ed, "R1")?.legs).toEqual({ a: "5a", b: "9a" });
+    expect(ed.hold).toMatchObject({ kind: "bin", bin: "resistor", first: null });
+    // los clics siguientes clavan la pieza nueva desde cero, sin el aviso de 5a ocupado
+    toast.mockClear();
+    ed.click("12a");
+    ed.click("15a");
+    expect(toast).not.toHaveBeenCalled();
+    expect(part(ed, "R2")?.legs).toEqual({ a: "12a", b: "15a" });
+  });
+
+  it("una edición que deja libre la primera pata clavada la conserva", () => {
+    const { ed } = setup();
+    put(ed, "resistor", "5a", "9a");
+    ed.pickBin("led");
+    ed.click("20c");
+    ed.setValue("R1", { nominal: 2200 }); // edición desde el panel con la pata en la mano
+    expect(ed.hold).toMatchObject({ kind: "bin", bin: "led", first: "20c" });
+    ed.click("23c");
+    expect(part(ed, "LED1")?.legs).toEqual({ a: "20c", k: "23c" });
+  });
+
   it("tomar otra cosa con algo en la mano primero devuelve lo que se tenía", () => {
     const { ed } = setup();
     put(ed, "resistor", "5a", "9a");

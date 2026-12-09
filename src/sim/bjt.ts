@@ -189,6 +189,23 @@ export class BjtPart {
   }
 }
 
+/** Región de trabajo de libro de un transistor, para la tabla del panel. */
+export type BjtRegion = "en corte" | "saturado" | "activo" | "activo inverso";
+
+/**
+ * Región de trabajo a partir de Vce = V(C) − V(E) y de la corriente que entra por el colector, con C y E donde quedaron
+ * las patas del modelo (un TO-92 dado vuelta tiene el colector del modelo en la tira del emisor del circuito). En corte
+ * sin corriente (menos de 1 µA); con Vce del signo contrario al de la activa (negativa en un NPN), activo inverso: el
+ * emisor hace de colector, con la β inversa (βR: 6 a 8 en estos modelos); si no, saturado con |Vce| por debajo de ≈ 0,3 V y
+ * activo por encima. `polarity` es +1 en un NPN (todos los modelos de la mesa) y −1 en un PNP, con los signos al revés.
+ */
+export function bjtRegion(r: { vce: number; ic: number }, polarity: 1 | -1 = 1): BjtRegion {
+  if (Math.abs(r.ic) < 1e-6) return "en corte";
+  const vce = polarity * r.vce;
+  if (vce < 0) return "activo inverso";
+  return vce < 0.3 ? "saturado" : "activo";
+}
+
 /**
  * Curva de salida en emisor común: la corriente de colector para cada Vce con la corriente de base
  * fija (una fuente de corriente en la base y una de tensión entre colector y emisor). Cada punto arranca

@@ -19,7 +19,7 @@ import type { Coupling, Slope } from "./scope";
  */
 
 /** Lo que dice el aviso cuando un link no sirve. */
-const BROKEN_LINK = "El link del práctico está roto o es de una versión más nueva de la mesa.";
+export const BROKEN_LINK = "El link del práctico está roto o es de una versión más nueva de la mesa.";
 
 export class ShareError extends Error {
   /** Qué falló, para el diagnóstico y los tests. No es para mostrar (el aviso es siempre el mismo): no va al DOM sin escapar. */

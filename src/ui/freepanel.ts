@@ -1,12 +1,39 @@
 import { TAP } from "../input";
+import { formatCap, kindOf } from "../sim/capacitor";
 import { partsOf, type CircuitDef } from "../sim/circuits";
-import { FREE_ID, LIMITS, SHARED_ID } from "../sim/freebuild";
+import { DIODE_MODELS } from "../sim/diode";
+import { FREE_ID, LIMITS, SHARED_ID, binPart, type TrayBin } from "../sim/freebuild";
+import { POWER_LABEL, formatSI } from "../sim/resistor";
 import { esc, parseTasks } from "./esc";
 import type { PanelActions } from "./panel";
 
 /** Título que se muestra mientras el autor no escribió ninguno (el del protoboard vacío) y el del práctico de un link sin título. */
 export const FREE_TITLE = "Mi circuito";
 export const SHARED_TITLE = "Práctico compartido";
+
+/** Lo que da cada compartimento de la bandeja, para su cartel: sale de la pieza que se toma (`binPart`). */
+export function binDefaultLabel(bin: TrayBin): string {
+  switch (bin) {
+    case "resistor": {
+      const s = binPart("resistor").spec;
+      return `${formatSI(s.nominal, "Ω")} ±${Math.round(s.tolerance * 100)} % · ${POWER_LABEL[s.power]}`;
+    }
+    case "led":
+      return `${DIODE_MODELS[binPart("led").type].name} de 5 mm`;
+    case "diode":
+      return `${DIODE_MODELS[binPart("diode").type].name} (después puede pasar a zener)`;
+    case "capacitor": {
+      const c = binPart("capacitor").nominal;
+      return `${formatCap(c)} ${kindOf(c) === "ceramico" ? "cerámico" : "electrolítico"}`;
+    }
+    case "bjt":
+      return `${binPart("bjt").type} · NPN TO-92`;
+    case "pot":
+      return `${formatSI(binPart("pot").nominal, "Ω")} lineal`;
+    case "jumper":
+      return "cable puente";
+  }
+}
 
 /** El circuito libre en curso, para el selector y la sección «Armado» (los links salen de la URL ya sincronizada). */
 export interface FreeInfo {

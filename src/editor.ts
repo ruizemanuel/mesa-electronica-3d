@@ -164,20 +164,10 @@ export class Editor {
   }
 
   /**
-   * Aplica una edición completa sobre `fc` y la apila para deshacer (máx. `UNDO_MAX`). Si `next` es el mismo objeto
-   * (edición sin cambios) no hace nada. Con una pieza o una pinza tomada de la mesa conviene `edit`, que primero la
-   * devuelve a su lugar.
-   */
-  apply(next: FreeCircuit): void {
-    if (!this.fc || next === this.fc) return;
-    this.push(this.withLive(this.fc));
-    this.setFc(next);
-  }
-
-  /**
-   * Una edición calculada sobre el circuito: con algo tomado de la mesa, primero lo devuelve a su lugar (como Esc).
-   * `fn` recibe el circuito con el cursor de cada pote donde está en la mesa (una pieza nueva sale con él) y devuelve
-   * ese mismo objeto si no cambia nada.
+   * Una edición calculada sobre el circuito, que se apila para deshacer (máx. `UNDO_MAX`): con algo tomado de la mesa,
+   * primero lo devuelve a su lugar (como Esc). `fn` recibe el circuito con el cursor de cada pote donde está en la mesa
+   * (una pieza nueva sale con él) y devuelve ese mismo objeto si no cambia nada. Es la única forma de editar desde
+   * afuera: así nada apila una edición con una pieza o una pinza en la mano.
    */
   edit(fn: (fc: FreeCircuit) => FreeCircuit): void {
     if (!this.on || !this.fc) return;
@@ -337,10 +327,18 @@ export class Editor {
     if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
   }
 
-  /** Pone `next` en el banco y en la escena sin tocar la pila de deshacer. */
+  /**
+   * Pone `next` en el banco y en la escena sin tocar la pila de deshacer. Con una pieza de la bandeja a medio clavar,
+   * si su primera pata quedó en un agujero que ahora no se puede usar (un deshacer volvió a ocupar ese agujero), la
+   * pieza queda sin clavar: si no, cada clic fallaría con el mismo aviso hasta soltarla con Esc.
+   */
   private setFc(next: FreeCircuit): void {
     if (next === this.fc) return;
     this.fc = next;
+    const h = this.hold;
+    if (h?.kind === "bin" && h.first !== null && checkPlacement(next.def, [h.first], undefined, { jumper: h.bin === "jumper" }) !== null) {
+      this.hold = { ...h, first: null };
+    }
     const b = this.host.bench;
     // el cursor es de la mesa (rueda o panel), como un puente quitado: un pote que sigue en el circuito lo conserva
     // aunque `editCircuit` lo cambie por otro objeto (otro valor, otra muestra, o el de antes al deshacer)
