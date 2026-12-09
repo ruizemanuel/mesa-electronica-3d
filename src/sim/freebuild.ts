@@ -75,6 +75,9 @@ export function holePitch(hole: string): { x: number; y: number } {
 /**
  * Agujeros que ocupa una pieza: sus patas y, el potenciómetro, los de las tres filas anteriores (en el orden
  * a–j) en cada una de sus columnas, que es donde el cuerpo se extiende hacia atrás (ver `buildPot`).
+ * Con las patas en las filas a, b o c el cuerpo no cabe: las filas que faltan se devuelven como agujeros que no
+ * existen ("14-1": una fila antes de la a), así `checkPlacement` lo rechaza con «Fuera del protoboard.» y el
+ * pote solo entra de la fila d para abajo.
  */
 export function footprint(p: PartDef): string[] {
   const out = legHoles(p);
@@ -83,7 +86,7 @@ export function footprint(p: PartDef): string[] {
     const m = HOLE_RE.exec(leg);
     if (!m) continue;
     const row = ROWS.indexOf(m[2]);
-    for (let k = 1; k <= 3 && row - k >= 0; k++) out.push(`${m[1]}${ROWS[row - k]}`);
+    for (let k = 1; k <= 3; k++) out.push(row - k >= 0 ? `${m[1]}${ROWS[row - k]}` : `${m[1]}-${k - row}`);
   }
   return out;
 }

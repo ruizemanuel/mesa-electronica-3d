@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
-import { CIRCUITS, WIRE, partsOf, type BjtDef, type CapacitorDef, type CircuitDef, type DiodeDef, type PartDef, type PotDef, type ResistorDef } from "./circuits";
+import { CIRCUITS, WIRE, isValidHole, partsOf, type BjtDef, type CapacitorDef, type CircuitDef, type DiodeDef, type PartDef, type PotDef, type ResistorDef } from "./circuits";
 import {
   FREE_ID,
   ID_RE,
@@ -88,6 +88,21 @@ describe("Geometría del protoboard", () => {
     expect([...fp].sort()).toEqual(COLS([14, 15, 16], ["c", "d", "e", "f"]));
     // abajo: las tres filas anteriores a j son i, h y g
     expect([...footprint(pot("P2", "10j", "11j", "12j"))].sort()).toEqual(COLS([10, 11, 12], ["g", "h", "i", "j"]));
+  });
+
+  it("pote con patas en la fila b: Fuera del protoboard.", () => {
+    // el cuerpo se extiende tres filas hacia atrás: con las patas en a, b o c se saldría del protoboard
+    const fc = emptyFree(1);
+    const p = defaultPart(fc, "pot", ["14b", "15b", "16b"]);
+    expect(footprint(p).some((h) => !isValidHole(h))).toBe(true);
+    expect(checkPlacement(fc.def, footprint(p))).toBe("Fuera del protoboard.");
+    expect(() => addPart(fc, p)).toThrow("Fuera del protoboard.");
+    for (const row of ["a", "c"]) expect(checkPlacement(fc.def, footprint(pot("P1", `14${row}`, `15${row}`, `16${row}`))), row).toBe("Fuera del protoboard.");
+    // desde la fila d entra (a, b y c quedan detrás), y en la mitad de abajo también
+    for (const row of ["d", "e", "f", "g", "h", "i", "j"]) {
+      expect(checkPlacement(fc.def, footprint(pot("P1", `14${row}`, `15${row}`, `16${row}`))), row).toBeNull();
+    }
+    expect(addPart(fc, defaultPart(fc, "pot", ["14d", "15d", "16d"])).def.parts).toHaveLength(1);
   });
 
   it("footprint de las demás piezas son sus patas", () => {
