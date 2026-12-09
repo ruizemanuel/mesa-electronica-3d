@@ -8,21 +8,22 @@ import { Cable, GroundClip3D, Probe3D, ScopeProbe3D, type Holdable } from "./sce
 import { Picker, type PickHit } from "./scene/picker";
 import { Psu3D } from "./scene/psu3d";
 import { Scope3D, type ScopeButton, type ScopeKnob } from "./scene/scope3d";
-import { Tray3D } from "./scene/tray3d";
-import { MM, disposeTree, shadows, std } from "./scene/util";
+import { TRAY_BINS, TRAY_LABEL, Tray3D } from "./scene/tray3d";
+import { MM, disposeTree, shadows, std, tag } from "./scene/util";
 import { BENCH_TOP, VIEWS, createWorld, loadSimReady, swapToLiteModels } from "./scene/world";
 import { Bench, PROBE_IDS, type ProbeId, type ProbeTarget, type PsuPost } from "./sim/bench";
 import { formatCap } from "./sim/capacitor";
-import { flatFaceFront, netOfHole, partsOf } from "./sim/circuits";
+import { flatFaceFront, partsOf } from "./sim/circuits";
 import { DIAL_LABEL, type Jack } from "./sim/dmm";
 import { WAVE_LABEL, formatFreq } from "./sim/fgen";
 import type { Oscilloscope } from "./sim/scope";
 import { diodeLabel } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
-import { SHARED_ID, freeFromGuided, type FreeCircuit } from "./sim/freebuild";
+import { FREE_ID, SHARED_ID, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
 import { ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
-import { Panel } from "./ui/panel";
+import { Panel, type FreeInfo } from "./ui/panel";
+import { Editor, holeLabel } from "./editor";
 import { installCapture } from "./capture";
 import { IS_TOUCH, TAP } from "./input";
 import { AdaptiveResolution, QUALITY, ShadowInvalidator, detectQuality } from "./quality";
@@ -94,6 +95,10 @@ if (tray) {
   tray.group.position.set(0.082, BENCH_TOP, 0.163);
   scene.add(tray.group);
 }
+/** Editor del armado libre (solo en escritorio, como la bandeja). */
+const editor = tray ? new Editor({ bench, bb, tray, toast, changed: freeChanged, hidden: () => valuesHidden() }) : null;
+/** Compartimento de la bandeja por id de selección, para no armar cadenas al mover el puntero. */
+const TRAY_PICK = new Map<string, TrayBin>(TRAY_BINS.map((b) => [`tray:${b}`, b]));
 
 const probes: Record<ProbeId, Holdable> = {
   red: new Probe3D("red", "#c8261f"),
@@ -179,6 +184,8 @@ function buildGenPins(): void {
       clip.dir.copy(rest.dir);
     }
     clip.end.copy(pin.position).addScaledVector(clip.dir, PIN_TOP);
+    // se toman con un clic en el armado libre (fuera de él, `skip` las ignora y el rayo sigue hasta el agujero)
+    tag(pin, `genclip:${which}`);
     clip.group = pin;
     genPins.add(pin);
   }
@@ -229,22 +236,30 @@ let preview: ProbeTarget = null;
 const HOLD_NAME: Record<ProbeId, string> = { red: "la punta roja", black: "la punta negra", ch1: "la punta CH1", ch2: "la punta CH2", sgnd: "la pinza de masa" };
 
 function setHolding(c: ProbeId | null): void {
+  // tomar una punta suelta lo que se tenga del armado libre
+  if (c) editor?.cancel();
   holding = c;
   preview = null;
   bb.showMarker(null);
-  document.body.classList.toggle("holding", !!c);
+  syncHoldClass();
+}
+/** El cursor en cruz mientras se sostiene una punta o algo del armado libre. */
+function syncHoldClass(): void {
+  document.body.classList.toggle("holding", holding !== null || !!editor?.hold);
 }
 
 function placeProbe(c: ProbeId, t: ProbeTarget): void {
   bench.probes[c] = t;
   bench.refreshDmm();
   audio.click();
+  freeTouched();
 }
 
 /** Ajuste del osciloscopio desde el panel, las perillas o los botones. */
 function scopeDo(fn: (s: Oscilloscope) => void): void {
   fn(bench.scope);
   audio.click();
+  freeTouched();
 }
 
 /** Dónde quedaron el colector, la base y el emisor de un transistor, y si la cara plana mira hacia el alumno. */
@@ -264,25 +279,95 @@ function valuesHidden(): boolean {
   return session !== null || (bench.circuit.id === SHARED_ID && shared?.hidden === true);
 }
 const randomSeed = () => 1000 + Math.floor(Math.random() * 9000);
+/** Semilla de un circuito libre nuevo (sus valores reales; viaja en el link). */
+const freeSeed = () => Math.floor(Math.random() * 1e9);
 const exerciseUrl = (ex: Exercise) => `${location.origin}${location.pathname}?ejercicio=${exerciseKey(ex)}`;
-/** El link de la página lleva el ejercicio: al recargar o compartirlo, arma el mismo circuito. */
+/** Texto del link del práctico abierto, para que la URL lo vuelva a llevar al elegirlo de nuevo en el selector. */
+let sharedLink = "";
+/** Links del armado libre en curso (los de la última URL sincronizada). */
+let freeLinks = { shareUrl: "", editUrl: "" };
+let urlTimer = 0;
+/** Cada sincronización anula las pendientes: un link libre que termina de armarse tarde no pisa otro estado. */
+let urlSeq = 0;
+/**
+ * La URL de la página lleva lo que hay en la mesa, así recargar o compartirla arma lo mismo: el ejercicio
+ * (`?ejercicio=`), el práctico abierto (`?practico=`, con el texto del link original) o el armado libre (`?armado=`,
+ * que se arma comprimido un rato después del último cambio). Un circuito guía no lleva ninguno.
+ */
 function syncUrl(): void {
+  clearTimeout(urlTimer);
+  const seq = ++urlSeq;
+  if (editor?.active) {
+    urlTimer = window.setTimeout(() => void writeFreeUrl(seq), 300);
+    return;
+  }
+  writeUrl(session ? ["ejercicio", exerciseKey(session.ex)] : bench.circuit.id === SHARED_ID && sharedLink ? ["practico", sharedLink] : null);
+}
+function writeUrl(param: [string, string] | null): void {
   const q = new URLSearchParams(location.search);
-  if (session) {
-    q.set("ejercicio", exerciseKey(session.ex));
-    // parseStartup da prioridad al práctico: con un ejercicio en curso el link no puede llevar los dos
-    q.delete("practico");
-    q.delete("armado");
-  } else q.delete("ejercicio");
+  for (const k of ["ejercicio", "practico", "armado"]) q.delete(k);
+  if (param) q.set(param[0], param[1]);
   const qs = q.toString();
   history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
 }
-function rebuildBoard(): void {
-  bb.build(bench.circuit, bench, valuesHidden());
+async function writeFreeUrl(seq: number): Promise<void> {
+  if (!editor?.fc) return;
+  // con algo tomado de la mesa, el link es el del circuito como estaba
+  const h = editor.hold;
+  const fc = h && h.kind !== "bin" ? h.before : editor.fc;
+  let payload: string;
+  try {
+    payload = await encodeCircuit(snapshot(bench, fc));
+  } catch (e) {
+    // un circuito que no valida no da link: queda la URL anterior (el motivo no se muestra)
+    if (import.meta.env.DEV) console.warn("armado libre sin link:", e);
+    return;
+  }
+  if (seq !== urlSeq || !editor.active) return;
+  writeUrl(["armado", payload]);
+  const base = `${location.origin}${location.pathname}`;
+  freeLinks = { shareUrl: `${base}?practico=${payload}`, editUrl: `${base}?armado=${payload}` };
+  panel.setFree(freeInfo(editor.fc!));
+}
+/** Algo de la mesa cambió (instrumentos, puntas, puentes, cursores): en el armado libre la URL lo guarda. */
+function freeTouched(): void {
+  if (editor?.active) syncUrl();
+}
+function freeInfo(fc: FreeCircuit): FreeInfo {
+  return { title: fc.def.name, tasks: fc.def.tasks, hidden: fc.hidden, ...freeLinks };
+}
+/** El editor aplicó una edición (o entró al armado libre): pinzas, panel y URL. */
+function freeChanged(fc: FreeCircuit): void {
+  buildGenPins();
+  panel.setFree(freeInfo(fc));
+  panel.render();
+  // la pista enseguida: si la sección queda vacía hasta el próximo cuadro, al llenarse el panel se corre (se edita seguido)
+  panel.setHint(computeHint());
+  syncHoldClass();
+  syncUrl();
+}
+/** Entra al armado libre con este circuito (la mesa se arma desde cero, con la bandeja y la vista «Armado»). */
+function enterFree(fc: FreeCircuit): void {
+  if (!editor) return;
+  if (session) {
+    session = null;
+    panel.setExercise(null);
+  }
+  setHolding(null);
+  editor.start(fc);
+  world.goTo(VIEWS.armado);
+}
+/** Sale del armado libre antes de armar otra cosa (el circuito libre queda en memoria para volver). */
+function leaveFree(): void {
+  if (editor?.active) editor.stop();
+}
+function rebuildBoard(hidden = valuesHidden()): void {
+  bb.build(bench.circuit, bench, hidden);
   buildGenPins();
   setHolding(null);
 }
 function startExercise(circuit: string, seed: number): void {
+  leaveFree();
   const ex = generateExercise(circuit, seed);
   applyExercise(bench, ex);
   session = new ExerciseSession(ex);
@@ -299,15 +384,21 @@ function exitExercise(): void {
   panel.render();
   syncUrl();
 }
-/** Arma el práctico de un link con los instrumentos como venían (sus valores reales salen de la semilla del link). */
-function openShared(fc: FreeCircuit): void {
-  shared = fc;
+/**
+ * Arma el práctico de un link con los instrumentos como venían (sus valores reales salen de la semilla del link).
+ * `link` es el texto del link, para que la URL lo siga llevando.
+ */
+function openShared(fc: FreeCircuit, link: string): void {
+  leaveFree();
   if (session) {
     session = null;
     panel.setExercise(null);
   }
   bench.loadCircuit({ ...fc.def, id: SHARED_ID });
-  rebuildBoard();
+  rebuildBoard(fc.hidden);
+  // recién con la mesa armada: si algo fallara antes, el práctico anterior sigue siendo el de la memoria
+  shared = fc;
+  sharedLink = link;
   panel.setShared({ title: fc.def.name, hidden: fc.hidden });
   panel.render();
   syncUrl();
@@ -334,10 +425,15 @@ const panel = new Panel(
   bench,
   {
   loadCircuit(id) {
-    if (id === SHARED_ID && shared) {
-      openShared(shared);
+    if (id === FREE_ID && editor) {
+      enterFree(editor.fc ?? emptyFree(freeSeed()));
       return;
     }
+    if (id === SHARED_ID && shared) {
+      openShared(shared, sharedLink);
+      return;
+    }
+    leaveFree();
     if (session) {
       if (EXERCISE_CIRCUITS.includes(id)) {
         startExercise(id, randomSeed());
@@ -363,6 +459,22 @@ const panel = new Panel(
   share(text) {
     void shareText(text);
   },
+  copyToFree() {
+    if (!editor || session) return;
+    const old = editor.fc;
+    if (old && old.def.parts.length + old.def.jumpers.length > 0 && !confirm(`La copia reemplaza a «${old.def.name}» en el armado libre. ¿Seguimos?`)) return;
+    const fromShared = bench.circuit.id === SHARED_ID ? shared : null;
+    const fc = fromShared ? copyOfShared(fromShared, freeSeed()) : freeFromGuided(bench, freeSeed());
+    enterFree(fc);
+    toast(
+      !fromShared
+        ? "Copia lista para editar. Sus valores reales son otros: cada pieza es otra muestra del lote."
+        : fromShared.hidden
+          ? "Copia lista para editar, con los valores a la vista. Los valores reales son otros: se sortearon de nuevo."
+          : "Copia lista para editar, con los mismos valores reales del práctico.",
+      "ok",
+    );
+  },
   view(name) {
     world.goTo(VIEWS[name]);
   },
@@ -370,27 +482,41 @@ const panel = new Panel(
     toggleJumper(id);
   },
   setResistor(id, spec) {
-    bench.setResistor(id, spec);
+    if (editor?.active) editor.setValue(id, { ...spec });
+    else bench.setResistor(id, spec);
   },
   replaceResistor(id) {
-    const p = bench.parts.get(id)!;
-    bench.setResistor(id, { ...p.spec });
+    if (editor?.active) editor.replace(id);
+    else bench.setResistor(id, { ...bench.parts.get(id)!.spec });
     toast(`${id} reemplazado por otro del mismo valor (otra muestra del lote).`, "ok");
   },
   setDiode(id, type) {
-    bench.setDiode(id, type);
-    bench.refreshDmm();
+    if (editor?.active) editor.setValue(id, { type });
+    else {
+      bench.setDiode(id, type);
+      bench.refreshDmm();
+    }
   },
   flipDiode(id) {
+    audio.click();
+    if (editor?.active) {
+      // en el armado libre la orientación está en las patas
+      editor.flip(id);
+      const { a, k } = bench.diodeHoles(partsOf(bench.circuit, "diode").find((d) => d.id === id)!);
+      toast(`${id} dado vuelta: ahora el ánodo está en ${a} y el cátodo en ${k}.`, "info");
+      return;
+    }
     bench.flipDiode(id);
     bench.refreshDmm();
-    audio.click();
     const d = bench.diodes.get(id)!;
     toast(`${id} dado vuelta: ahora está ${d.reversed ? "en <b>inversa</b> (el cátodo hacia el +)" : "en <b>directa</b> (como estaba)"}.`, "info");
   },
   replaceDiode(id) {
-    bench.setDiode(id);
-    bench.refreshDmm();
+    if (editor?.active) editor.replace(id);
+    else {
+      bench.setDiode(id);
+      bench.refreshDmm();
+    }
     toast(`${id} reemplazado por uno nuevo (otra muestra del lote).`, "ok");
   },
   dmmButton(b) {
@@ -408,6 +534,7 @@ const panel = new Panel(
     if (v !== null && isFinite(v)) bench.psu.setVoltage(v, bench.time);
     if (i !== null && isFinite(i)) bench.psu.setCurrent(i, bench.time);
     panel.syncPsuInputs();
+    freeTouched();
   },
   toggleOutput() {
     toggleOutput();
@@ -436,15 +563,26 @@ const panel = new Panel(
     }
     bench.refreshDmm();
     audio.click();
+    freeTouched();
   },
   scope(fn) {
     scopeDo(fn);
   },
   setCap(id, nominal) {
-    bench.setCapacitor(id, nominal);
-    bench.refreshDmm();
+    if (editor?.active) editor.setValue(id, { nominal });
+    else {
+      bench.setCapacitor(id, nominal);
+      bench.refreshDmm();
+    }
   },
   flipCap(id) {
+    if (editor?.active) {
+      editor.flip(id);
+      audio.click();
+      const { p, n } = bench.capHoles(partsOf(bench.circuit, "capacitor").find((c) => c.id === id)!);
+      toast(`${id} dado vuelta: la pata <b>+</b> quedó en ${p} y la <b>−</b> en ${n}.`, "info");
+      return;
+    }
     bench.flipCapacitor(id);
     bench.refreshDmm();
     audio.click();
@@ -457,36 +595,56 @@ const panel = new Panel(
     toast(`${id} descargado (un corto entre las patas con el destornillador).`, "ok");
   },
   replaceCap(id) {
-    bench.setCapacitor(id);
-    bench.refreshDmm();
+    if (editor?.active) editor.replace(id);
+    else {
+      bench.setCapacitor(id);
+      bench.refreshDmm();
+    }
     toast(`${id} reemplazado por uno nuevo (descargado, otra muestra del lote).`, "ok");
   },
   setBjt(id, type) {
-    bench.setBjt(id, type);
-    bench.refreshDmm();
+    // en el armado libre el cambio de pinout cambia las patas C y E del circuito (ver setPartValue)
+    if (editor?.active) editor.setValue(id, { type });
+    else {
+      bench.setBjt(id, type);
+      bench.refreshDmm();
+    }
     const order = bench.bjts.get(id)!.model.pinout.map((x) => x.toUpperCase()).join("-");
     const { c, e } = bjtPlacement(id);
     toast(`${id} cambiado por un ${type} en los mismos agujeros, con la cara plana para el mismo lado. Su pinout es ${order}: ahora C está en ${c} y E en ${e}.`, "info");
   },
   flipBjt(id) {
-    bench.flipBjt(id);
-    bench.refreshDmm();
+    if (editor?.active) editor.flip(id);
+    else {
+      bench.flipBjt(id);
+      bench.refreshDmm();
+    }
     audio.click();
     const { c, b, e, front } = bjtPlacement(id);
     toast(`${id} dado vuelta: la cara plana quedó ${front ? "hacia vos" : "para atrás"}. Ahora C está en ${c}, B en ${b} y E en ${e}.`, "info");
   },
   replaceBjt(id) {
-    bench.setBjt(id);
-    bench.refreshDmm();
+    if (editor?.active) editor.replace(id);
+    else {
+      bench.setBjt(id);
+      bench.refreshDmm();
+    }
     toast(`${id} reemplazado por otro ${bench.bjts.get(id)!.type} (otra muestra del lote: otro β).`, "ok");
   },
   setPot(id, pos) {
+    // la posición del cursor no es una edición: la toma `snapshot` al armar el link
     bench.setPot(id, pos);
     bench.refreshDmm();
+    freeTouched();
   },
   setPotNominal(id, nominal) {
-    bench.setPotNominal(id, nominal);
-    bench.refreshDmm();
+    if (editor?.active) {
+      if (nominal === undefined) editor.replace(id);
+      else editor.setValue(id, { nominal });
+    } else {
+      bench.setPotNominal(id, nominal);
+      bench.refreshDmm();
+    }
     if (nominal === undefined) toast(`${id} reemplazado por otro del mismo valor (otra muestra: ±20 %).`, "ok");
   },
   pickProbe(c) {
@@ -506,6 +664,7 @@ function toggleJumper(id: string): void {
   bench.jumperPresent.set(id, now);
   bench.refreshDmm();
   audio.click();
+  freeTouched();
 }
 function toggleOutput(): void {
   bench.psu.output = !bench.psu.output;
@@ -570,11 +729,76 @@ function nearestOf(holes: string[], point: THREE.Vector3): string {
 }
 
 const boardPlane = new THREE.Plane();
-function holeUnderRay(): string | null {
+function holeUnderRay(maxMM = 1.3): string | null {
   const top = bb.holeWorld("1a");
   boardPlane.setFromNormalAndCoplanarPoint(new V3(0, 1, 0), top);
   const hit = picker.lastRay.intersectPlane(boardPlane, new V3());
-  return hit ? bb.nearestHole(hit, 1.3) : null;
+  return hit ? bb.nearestHole(hit, maxMM) : null;
+}
+
+// ------------------------------------------------------------------ armado libre: clics y carteles
+/** Agujero apuntado con algo del armado libre en la mano: el que está bajo el cursor (detrás de las piezas, incluso). */
+function editHole(p: PickHit | null): string | null {
+  // sobre un instrumento no hay agujero; 1,8 mm cubre todo el protoboard (la mitad de la diagonal entre agujeros)
+  if (p && p.id !== "breadboard" && !/^(resistor|diode|cap|bjt|pot|jumper):/.test(p.id)) return null;
+  return holeUnderRay(1.8);
+}
+/** El último agujero que vio `move`: el cartel que se pide enseguida es el del mismo puntero. */
+let editHoleNow: string | null = null;
+const BIN_DEFAULT: Record<TrayBin, string> = {
+  resistor: "1 kΩ ±5 % · ¼ W",
+  led: "LED rojo de 5 mm",
+  diode: "1N4007 (después puede pasar a zener)",
+  capacitor: "100 nF cerámico",
+  bjt: "BC547B · NPN TO-92",
+  pot: "10 kΩ lineal",
+  jumper: "cable puente",
+};
+/** Cartel de la bandeja con algo en la mano: qué pasa si se hace clic ahí. */
+function trayDropLabel(): string {
+  const h = editor!.hold!;
+  if (h.kind === "bin") return `<span class="k">Clic: devolverla a la bandeja</span>`;
+  if (h.kind === "gen") return `<span class="k">Clic: dejar la pinza sin colocar</span>`;
+  return `<span class="k">Clic: descartar ${h.id} (sale del circuito; <kbd>Ctrl</kbd>+<kbd>Z</kbd> la trae)</span>`;
+}
+/** Carteles propios del armado libre sin nada en la mano (null: el de siempre). */
+function freeLabel(p: PickHit): string | null {
+  const id = p.id;
+  const bin = TRAY_PICK.get(id);
+  if (bin) return `<b>${TRAY_LABEL[bin]}</b> · ${BIN_DEFAULT[bin]}<br><span class="k">Clic: tomar ${bin === "jumper" ? "un cable" : "una pieza"} (el valor se cambia después en el panel)</span>`;
+  if (id === "tray:body") return `Bandeja de piezas<br><span class="k">Clic en un compartimento para tomar una pieza</span>`;
+  if (id.startsWith("genclip:")) {
+    const which = id.slice(8) as "pos" | "neg";
+    const hole = bench.circuit.gen?.[which];
+    return `Pinza ${which === "pos" ? "roja" : "negra"} del generador${hole ? ` en ${hole}` : " (sin colocar)"}<br><span class="k">Clic: tomarla</span>`;
+  }
+  if (id.startsWith("jumper:")) {
+    const j = id.slice(7);
+    return `Puente <b>${j}</b>${bench.jumperPresent.get(j) ? "" : " (quitado)"}<br><span class="k">Clic: tomarlo para moverlo · en el panel se quita y se pone</span>`;
+  }
+  return null;
+}
+/** Un clic en el armado libre. Devuelve false si no es del editor (instrumentos, puntas). */
+function freeClick(p: PickHit | null): boolean {
+  const e = editor!;
+  if (e.hold) {
+    if (p && (TRAY_PICK.has(p.id) || p.id === "tray:body")) e.discard();
+    else e.click(editHole(p));
+    if (!e.hold) audio.click();
+    syncHoldClass();
+    return true;
+  }
+  if (!p) return false;
+  const id = p.id;
+  const bin = TRAY_PICK.get(id);
+  const placed = /^(resistor|diode|cap|bjt|pot|jumper):(.+)$/.exec(id);
+  if (bin) e.pickBin(bin);
+  else if (placed) e.pickPlaced(placed[2]);
+  else if (id.startsWith("genclip:")) e.pickGen(id.slice(8) as "pos" | "neg");
+  else return id === "tray:body";
+  audio.click();
+  syncHoldClass();
+  return true;
 }
 
 function targetFromPick(p: PickHit | null): ProbeTarget {
@@ -605,15 +829,6 @@ function targetFromPick(p: PickHit | null): ProbeTarget {
   }
   if (p.id.startsWith("psu:post:")) return { kind: "post", post: p.id.slice(9) as PsuPost };
   return null;
-}
-
-function holeLabel(hole: string): string {
-  const net = netOfHole(hole);
-  if (net.startsWith("R")) {
-    const pos = net.endsWith("+") ? "+" : "−";
-    return `Riel <b>${pos}</b> ${net[1] === "T" ? "superior" : "inferior"}`;
-  }
-  return `Agujero <b>${hole}</b> · tira ${net[0] === "T" ? `${hole.replace(/\D/g, "")}a–e` : `${hole.replace(/\D/g, "")}f–j`}`;
 }
 
 const KNOB_HELP = IS_TOUCH ? "Arrastrá hacia arriba o abajo" : "Rueda o arrastrar · Shift ×10 · Alt ×0,1";
@@ -717,7 +932,7 @@ function pressGenButton(b: GenButton): void {
 /** Acumulador del arrastre de perillas de paso (osciloscopio y generador): un paso cada 12 px. */
 let knobDrag = 0;
 
-const picker = new Picker(camera, world.renderer.domElement, world.controls, [dmm3d.group, psu3d.group, scope3d.group, fgen3d.group, bb.group, ...PROBE_IDS.map((p) => probes[p].group), ...(tray ? [tray.group] : [])], {
+const picker = new Picker(camera, world.renderer.domElement, world.controls, [dmm3d.group, psu3d.group, scope3d.group, fgen3d.group, bb.group, genPins, ...PROBE_IDS.map((p) => probes[p].group), ...(tray ? [tray.group] : [])], {
   label(p) {
     const id = p.id;
     if (holding) {
@@ -725,6 +940,13 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       if (t) return `${t.kind === "hole" ? holeLabel(t.hole) : POST_LABEL[t.post]}<br><span class="k">${IS_TOUCH ? "Soltá" : "Clic"}: apoyar ${HOLD_NAME[holding]}</span>`;
       return IS_TOUCH ? `<span class="k">Mové la mira sobre un agujero, una pata o un borne</span>` : `<span class="k">Clic en un agujero, una pata o un borne · Esc cancela</span>`;
     }
+    if (editor?.active) {
+      if (editor.hold) return TRAY_PICK.has(id) || id === "tray:body" ? trayDropLabel() : editor.label(editHoleNow);
+      const free = freeLabel(p);
+      if (free) return free;
+    }
+    // en el armado libre un clic sobre una pieza la toma
+    const take = editor?.active ? `<br><span class="k">Clic: tomarla para moverla</span>` : "";
     if (id === "breadboard") {
       const h = bb.nearestHole(p.hit.point, 1.6);
       return h ? holeLabel(h) : "Protoboard 400 puntos";
@@ -737,7 +959,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const bands = colorBands(s.nominal, s.tolerance)
         .map((b) => b.name)
         .join(" · ");
-      return `<b>${part.id}</b> ${formatSI(s.nominal, "Ω")} ±${s.tolerance * 100} % · ${s.power} W<br><span class="k">${bands}</span><br>${part.tempC.toFixed(0)} °C${part.state !== "ok" ? ` · <b>${part.state.toUpperCase()}</b>` : ""}`;
+      return `<b>${part.id}</b> ${formatSI(s.nominal, "Ω")} ±${s.tolerance * 100} % · ${s.power} W<br><span class="k">${bands}</span><br>${part.tempC.toFixed(0)} °C${part.state !== "ok" ? ` · <b>${part.state.toUpperCase()}</b>` : ""}${take}`;
     }
     if (id.startsWith("diode:")) {
       const part = bench.diodes.get(id.slice(6))!;
@@ -748,7 +970,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const temp = valuesHidden() ? "" : `${part.tempC.toFixed(0)} °C · `;
       const label = diodeLabel(part.type, valuesHidden());
       const rating = m.led ? " 5 mm" : m.zener ? " · 500 mW" : " · 1 A / 1000 V";
-      return `<b>${part.id}</b> ${label}${rating}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}`;
+      return `<b>${part.id}</b> ${label}${rating}${state}<br><span class="k">${legs}</span><br>${temp}máx. ${formatSI(m.ifMax, "A")}${take}`;
     }
     if (id.startsWith("bjt:")) {
       const part = bench.bjts.get(id.slice(4))!;
@@ -758,13 +980,13 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const front = flatFaceFront(m.pinout, { c: hc, b: hb, e: he });
       const state = part.state === "quemado" ? " · <b>QUEMADO</b>" : part.reversed ? " · <b>dado vuelta</b>" : "";
       const temp = valuesHidden() ? "" : `${part.tempC.toFixed(0)} °C · `;
-      return `<b>${part.id}</b> ${m.name} · NPN TO-92${state}<br><span class="k">C en ${hc} · B en ${hb} · E en ${he} · cara plana ${front ? "hacia vos" : "para atrás"} · mirando la cara plana: ${order}</span><br>${temp}máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
+      return `<b>${part.id}</b> ${m.name} · NPN TO-92${state}<br><span class="k">C en ${hc} · B en ${hb} · E en ${he} · cara plana ${front ? "hacia vos" : "para atrás"} · mirando la cara plana: ${order}</span><br>${temp}máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}${take}`;
     }
     if (id.startsWith("pot:")) {
       const part = bench.pots.get(id.slice(4))!;
       const [ha, hw, hb] = bb.potHoles(part.id) ?? ["", "", ""];
       const value = valuesHidden() ? "valor tapado" : `${formatSI(part.nominal, "Ω")} lineal`;
-      return `<b>${part.id}</b> potenciómetro ${value} · cursor al ${Math.round(part.pos * 100)} %<br><span class="k">Extremos en ${ha} y ${hb} · cursor en ${hw}</span><br><span class="k">${KNOB_HELP}</span>`;
+      return `<b>${part.id}</b> potenciómetro ${value} · cursor al ${Math.round(part.pos * 100)} %<br><span class="k">Extremos en ${ha} y ${hb} · cursor en ${hw}</span><br><span class="k">${KNOB_HELP}</span>${take}`;
     }
     if (id.startsWith("cap:")) {
       const part = bench.caps.get(id.slice(4))!;
@@ -772,7 +994,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const kind = part.polarized ? `electrolítico ${part.model.vMax} V · + en ${hp}, − (franja) en ${hn}` : `cerámico${valuesHidden() ? "" : ` «${part.model.marking}»`} · 50 V`;
       const state = part.state === "inflado" ? " · <b>INFLADO</b>" : part.reversed ? " · <b>al revés</b>" : "";
       if (valuesHidden()) return `<b>${part.id}</b> · valor tapado${state}<br><span class="k">${kind}</span>`;
-      return `<b>${part.id}</b> ${formatCap(part.nominal)} ±${part.model.tolerance * 100} %${state}<br><span class="k">${kind}</span><br>${part.tempC.toFixed(0)} °C`;
+      return `<b>${part.id}</b> ${formatCap(part.nominal)} ±${part.model.tolerance * 100} %${state}<br><span class="k">${kind}</span><br>${part.tempC.toFixed(0)} °C${take}`;
     }
     if (id.startsWith("scope:btn:")) return SCOPE_BTN[id.slice(10) as ScopeButton];
     if (id.startsWith("scope:knob:")) return `${SCOPE_KNOB[id.slice(11) as ScopeKnob](bench.scope)}<br><span class="k">${KNOB_HELP.split(" · ")[0]}</span>`;
@@ -832,6 +1054,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       setHolding(null);
       return;
     }
+    if (editor?.active && freeClick(p)) return;
     if (!p) return;
     const id = p.id;
     if (id.startsWith("probe:")) setHolding(id.slice(6) as ProbeId);
@@ -866,6 +1089,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     return p.id === "dmm:dial" || p.id.startsWith("psu:knob:") || p.id.startsWith("scope:knob:") || p.id === "fgen:knob" || p.id.startsWith("pot:");
   },
   wheel(p, delta, ev) {
+    freeTouched();
     if (p.id === "dmm:dial") {
       bench.dmm.rotate(delta > 0 ? 1 : -1);
       bench.refreshDmm();
@@ -918,6 +1142,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     return p.id.startsWith("psu:knob:") || p.id.startsWith("scope:knob:") || p.id === "fgen:knob" || p.id.startsWith("pot:");
   },
   drag(p, dy, ev) {
+    freeTouched();
     if (p.id === "scope:screen") {
       const hit = picker.pick(ev);
       const f = hit && hit.id === "scope:screen" ? scope3d.screenFraction(hit.hit.point) : null;
@@ -948,19 +1173,31 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     panel.syncPsuInputs();
   },
   move(p) {
+    if (editor?.active) {
+      tray!.setHighlight((p && TRAY_PICK.get(p.id)) ?? null);
+      if (editor.hold) {
+        editHoleNow = editHole(p);
+        editor.hover(editHoleNow);
+        return;
+      }
+    }
     if (!holding) return;
     preview = targetFromPick(p);
     bb.showMarker(preview?.kind === "hole" ? preview.hole : null);
   },
   contextMenu() {
     if (holding) setHolding(null);
+    editor?.cancel();
+    syncHoldClass();
   },
   aiming() {
     return holding !== null;
   },
   skip(id) {
-    // con una punta en la mano, las puntas no se pueden tocar y taparían el agujero apuntado
-    if (holding !== null && id.startsWith("probe:")) return true;
+    // con una punta o una pieza en la mano, las puntas no se pueden tocar y taparían el agujero apuntado
+    if ((holding !== null || editor?.hold) && id.startsWith("probe:")) return true;
+    // las pinzas del generador se toman solo en el armado libre y con la mano vacía; si no, el rayo sigue al agujero
+    if (id.startsWith("genclip:")) return !editor?.active || holding !== null || !!editor.hold;
     // el rayo de three.js también toca lo oculto: la bandeja, fuera del armado libre, no está
     return id.startsWith("tray:") && !tray?.group.visible;
   },
@@ -975,8 +1212,27 @@ document.addEventListener("change", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if ((e.target as HTMLElement).closest("input, select, textarea")) return;
+  const target = e.target as HTMLElement;
+  // en los campos de texto las teclas son del campo (Ctrl+Z incluido: deshace lo escrito)
+  if (target.closest("input, select, textarea") || target.isContentEditable) return;
   audio.unlock();
+  if (editor?.active) {
+    if (e.key === "Delete" || e.key === "Backspace") {
+      editor.discard();
+      syncHoldClass();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z")) {
+      e.preventDefault();
+      editor.undo();
+      syncHoldClass();
+      return;
+    }
+    if (e.key === "Escape") {
+      editor.cancel();
+      syncHoldClass();
+    }
+  }
   if (e.key === "Escape") setHolding(null);
   else if (e.key === "r" || e.key === "R") setHolding("red");
   else if (e.key === "n" || e.key === "N") setHolding("black");
@@ -991,6 +1247,8 @@ window.addEventListener("keydown", (e) => {
 function computeHint(): string {
   const b = bench;
   const d = b.dmm;
+  // en el armado libre el generador está siempre, pero cuenta recién cuando tiene alguna pinza clavada
+  const gen = b.circuit.gen?.pos || b.circuit.gen?.neg ? b.circuit.gen : undefined;
   const t = (s: string) => `<span class="i">💡</span> ${s}`;
   const w = (s: string) => `<span class="i">⚠️</span> ${s}`;
   if (holding)
@@ -1007,7 +1265,7 @@ function computeHint(): string {
   if (swollen) return w(`<b>${swollen.id}</b> está inflado (abierto). Reemplazalo en el panel de componentes.`);
   const hotCap = [...b.caps.values()].find((c) => c.reversed && c.tempC > 40);
   if (hotCap) return w(`<b>${hotCap.id}</b> está al revés y se calienta (${hotCap.tempC.toFixed(0)} °C): la fuga inversa lo hace conducir como un diodo. Dalo vuelta.`);
-  if (b.circuit.gen && !b.gen.output) return t(`La salida del generador está apagada: presioná <b>OUTPUT</b> en el generador (o en el panel).`);
+  if (gen && !b.gen.output) return t(`La salida del generador está apagada: presioná <b>OUTPUT</b> en el generador (o en el panel).`);
   if (d.leadAlert) return w("<b>LEAd</b>: la punta roja está en una borna de corriente pero la llave no está en ese modo. Así el multímetro es un <b>cortocircuito</b> entre las puntas.");
   if ((d.dial === "mA" && d.fuseMa.blown) || (d.dial === "A" && d.fuseA.blown)) return w("El fusible de esa borna está quemado: el multímetro va a marcar 0. Cambialo en el panel.");
   const hot = [...b.diodes.values()].find((p) => p.state === "ok" && p.model.led && p.current > p.model.ifMax);
@@ -1027,8 +1285,8 @@ function computeHint(): string {
     return t("Medir un resistor <b>en el circuito</b> incluye los caminos en paralelo. Para medirlo solo, abrí los puentes que lo conectan al resto.");
   if (d.dial === "VAC" && !b.transient) return t("En V~ (alterna) una tensión continua se lee ≈ 0: el instrumento bloquea la componente DC.");
   if (d.dial === "VAC") return t("En V~ el multímetro mide el valor eficaz verdadero (TRUE RMS) de la parte alterna, con un ancho de banda de unos pocos kHz: a frecuencias altas lee de menos.");
-  if (d.dial === "VDC" && b.transient && b.circuit.gen) return t("Con una señal que varía, en V⎓ el multímetro muestra el <b>promedio</b>: integra durante ≈ 0,3 s. Para ver la forma de onda está el osciloscopio.");
-  if (b.circuit.gen && d.dial === "OFF") {
+  if (d.dial === "VDC" && b.transient && gen) return t("Con una señal que varía, en V⎓ el multímetro muestra el <b>promedio</b>: integra durante ≈ 0,3 s. Para ver la forma de onda está el osciloscopio.");
+  if (gen && d.dial === "OFF") {
     const sc = b.scope;
     if (b.speed < 0.95) return t(`La señal es rápida para este equipo: la simulación va en cámara lenta (×${b.speed.toFixed(2).replace(".", ",")}). En el osciloscopio no se nota: la traza es la misma.`);
     if (sc.measures.every((m) => m?.clipped)) return t("La señal no entra en la pantalla: girá VOLTS/DIV (o usá <b>AUTOSET</b>) hasta que ocupe unas 6 divisiones.");
@@ -1037,7 +1295,7 @@ function computeHint(): string {
     return t(`Cursores de ${sc.cursor.mode === "time" ? "tiempo: ΔT es el tiempo entre A y B, y 1/ΔT la frecuencia si abarcan un período" : "tensión: ΔV es la diferencia entre A y B"}. El cursor que se mueve es el más cercano a donde ${IS_TOUCH ? "apoyás el dedo" : "hacés clic"}.`);
   }
   if (d.dial === "OFF") return t(IS_TOUCH ? "Encendé el multímetro: tocá la llave del lado derecho para girarla (o elegí la función en el panel)." : "Encendé el multímetro girando la llave (clic o rueda sobre ella).");
-  if (!b.psu.output && !b.circuit.gen && (d.dial === "VDC" || d.dial === "mA" || d.dial === "A")) return t(`La salida de la fuente está apagada: presioná <b>OUTPUT</b>${IS_TOUCH ? "" : " (o la tecla <kbd>O</kbd>)"}.`);
+  if (!b.psu.output && !gen && (d.dial === "VDC" || d.dial === "mA" || d.dial === "A")) return t(`La salida de la fuente está apagada: presioná <b>OUTPUT</b>${IS_TOUCH ? "" : " (o la tecla <kbd>O</kbd>)"}.`);
   if (!b.probes.red || !b.probes.black) return t(IS_TOUCH ? "Tomá una punta (botones del panel o tocándola en la mesa) y apoyala en el circuito." : "Tomá las puntas (clic en ellas, o teclas <kbd>R</kbd> y <kbd>N</kbd>) y apoyalas en el circuito.");
   if (b.psu.output && b.psu.mode === "CC") return t("La fuente está en <b>CC</b>: limita la corriente y baja la tensión. Subí el límite de corriente si querés que vuelva a CV.");
   return t(`Anotá las lecturas en el cuaderno${IS_TOUCH ? "" : " (<kbd>Espacio</kbd>)"} para calcular la potencia.`);
@@ -1050,11 +1308,11 @@ function computeHint(): string {
     const ex = parseExerciseKey(start.key);
     if (ex) startExercise(ex.circuit, ex.seed);
   } else if (start) {
-    // `armado` abre como práctico hasta que exista el modo de edición
+    // `armado` entra al armado libre; en el teléfono ya llega como `practico` (ahí no se arma)
     const broken = (e: unknown) => toast(e instanceof ShareError ? e.message : "El link del práctico está roto o es de una versión más nueva de la mesa.", "bad");
     // el aviso espera a que se vaya la pantalla de carga, que lo taparía; la mesa por defecto queda armada
     decodeCircuit(start.payload)
-      .then(openShared)
+      .then((fc) => (start.kind === "armado" && editor ? enterFree(fc) : openShared(fc, start.payload)))
       .catch((e: unknown) => void assetsReady.then(() => broken(e), () => broken(e)));
   }
 }
@@ -1216,6 +1474,7 @@ if (import.meta.env.DEV || CAPTURE) {
     scope3d,
     fgen3d,
     tray,
+    editor,
     VIEWS,
     THREE,
     quality,

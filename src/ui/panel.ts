@@ -8,7 +8,7 @@ import { WAVES, WAVE_LABEL, formatFreq, type Wave } from "../sim/fgen";
 import { colorBands, eSeriesValues, formatSI, techOf, type PowerRating, type ResistorSpec } from "../sim/resistor";
 import { TDIVS, VDIVS, type Oscilloscope } from "../sim/scope";
 import { EXERCISE_CIRCUITS, setupText, type ExerciseSession } from "../sim/exercise";
-import { SHARED_ID } from "../sim/freebuild";
+import { FREE_ID, SHARED_ID } from "../sim/freebuild";
 import { POT_VALUES, potAW } from "../sim/pot";
 import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
 import { esc, tasksHtml } from "./esc";
@@ -62,6 +62,17 @@ export interface PanelActions {
   /** Otro ejercicio del mismo circuito. */
   newExercise(): void;
   share(text: string): void;
+  /** «Editar una copia»: pasa el circuito guía o el práctico a un armado libre nuevo. */
+  copyToFree(): void;
+}
+
+/** El circuito libre en curso, para el selector y la sección «Armado» (los links salen de la URL ya sincronizada). */
+export interface FreeInfo {
+  title: string;
+  tasks: string[];
+  hidden: boolean;
+  shareUrl: string;
+  editUrl: string;
 }
 
 interface Note {
@@ -147,6 +158,8 @@ export class Panel {
   private exerciseUrl = "";
   /** Práctico compartido abierto desde un link (el título viene del link: se escapa al armar el HTML). */
   private shared: { title: string; hidden: boolean } | null = null;
+  /** Armado libre en curso (null si todavía no se empezó ninguno). */
+  private free: FreeInfo | null = null;
   /** Tarjeta del diagrama de Bode (sus puntos sobreviven a los re-render). */
   private readonly bode: BodeCard;
 
@@ -180,6 +193,10 @@ export class Panel {
       this.showTruth = false;
     }
   }
+  /** Recuerda el armado libre en curso (o lo olvida con null). Hay que llamar a render() para ver el título en el selector. */
+  setFree(info: FreeInfo | null): void {
+    this.free = info;
+  }
   /** Si los valores de los componentes van tapados: en un ejercicio, o en el práctico compartido que se pidió tapado. */
   get hidden(): boolean {
     return this.session !== null || (this.shared?.hidden === true && this.bench.circuit.id === SHARED_ID);
@@ -194,7 +211,15 @@ export class Panel {
       ? `Los valores de los componentes están tapados: medilos con los instrumentos y respondé las consignas. ${setupText(ex)}`
       : c.id === SHARED_ID
         ? `<b>${esc(c.name)}</b><br>Práctico compartido. Los valores reales son los mismos para todos los que abren este link.`
-        : c.description;
+        : c.id === FREE_ID
+          ? `<b>${esc(c.name || "Mi circuito")}</b><br>Armado libre: tomá una pieza de la bandeja y clavala pata por pata en el protoboard. Un clic en una pieza colocada la toma para moverla; <kbd>Supr</kbd> la descarta y <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace.`
+          : c.description;
+    // el grupo «Armado libre»: el circuito libre (en el teléfono no se arma) y el práctico abierto desde un link
+    const freeOpts = [
+      ...(IS_TOUCH ? [] : [`<option value="${FREE_ID}" ${c.id === FREE_ID ? "selected" : ""}>${esc(this.free ? this.free.title || "Mi circuito" : "Protoboard vacío")}</option>`]),
+      ...(this.shared ? [`<option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(this.shared.title)}</option>`] : []),
+    ].join("");
+    const canCopy = !IS_TOUCH && !ex && c.id !== FREE_ID;
     this.root.innerHTML = `
       <header class="brand">
         <div>
@@ -210,10 +235,9 @@ export class Panel {
           (g) => `<optgroup label="${g}">${CIRCUITS.filter((x) => x.group === g)
             .map((x) => `<option value="${x.id}" ${x.id === c.id ? "selected" : ""}>${x.name}</option>`)
             .join("")}</optgroup>`,
-        ).join("")}${
-          this.shared ? `<optgroup label="Armado libre"><option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(this.shared.title)}</option></optgroup>` : ""
-        }</select>
+        ).join("")}${freeOpts ? `<optgroup label="Armado libre">${freeOpts}</optgroup>` : ""}</select>
         <div class="seg mode" aria-label="Modo"><button data-mode="practice" class="${ex ? "" : "on"}">Práctica guiada</button><button data-mode="exercise" class="${ex ? "on" : ""}" ${EXERCISE_CIRCUITS.includes(c.id) ? "" : 'disabled title="Este circuito es solo de práctica guiada"'}>Ejercicio</button></div>
+        ${canCopy ? `<button id="copyFree" class="ghost" title="Pasa este circuito al armado libre: mover, agregar y quitar piezas">Editar una copia</button>` : ""}
         <p class="desc">${desc}</p>
         <div class="views">${Object.entries(VIEWS)
           .filter(([k]) => k !== "armado")
@@ -380,6 +404,7 @@ ${this.scopeHtml()}
     vset.addEventListener("change", () => this.act.setPsu(Number(vset.value), null));
     iset.addEventListener("change", () => this.act.setPsu(null, Number(iset.value)));
     $("note").addEventListener("click", () => this.noteReading());
+    this.root.querySelector("#copyFree")?.addEventListener("click", () => this.act.copyToFree());
     this.root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((btn) =>
       btn.addEventListener("click", () => {
         if (!btn.classList.contains("on")) this.act.setMode(btn.dataset.mode as "practice");

@@ -756,6 +756,9 @@ table.theory td span {
   border-color: var(--accent);
   color: #ffe4a3;
 }
+#copyFree {
+  margin-top: 8px;
+}
 /* el valor tapado: la cinta de papel que pone el docente */
 .tape {
   font-size: 11px;
