@@ -1616,5 +1616,9 @@ if (import.meta.env.DEV || CAPTURE) {
       console.log(link);
       return link;
     },
+    /** Abre un práctico por su payload sin recargar (con ?capture la mesa ignora los links al arrancar; el grabador lo usa). */
+    async openPractico(payload: string): Promise<void> {
+      openShared(await decodeCircuit(payload), payload);
+    },
   });
 }

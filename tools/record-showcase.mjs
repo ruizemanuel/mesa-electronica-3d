@@ -7,6 +7,7 @@
  *   node tools/record-showcase.mjs --guion osciloscopio   # -> media/osciloscopio.mp4: filtro RC con barrido de frecuencia
  *   node tools/record-showcase.mjs --guion transistores   # -> media/transistores.mp4: emisor común, ganancia y recorte
  *   node tools/record-showcase.mjs --guion novedades      # -> media/novedades.mp4: modo ejercicio y transistores (v0.5.0)
+ *   node tools/record-showcase.mjs --guion armado         # -> media/armado.mp4: armado libre y práctico compartido (v0.6.0)
  *   node tools/record-showcase.mjs --preview  # cuadros sueltos en media/preview/ para revisar encuadres
  *   node tools/record-showcase.mjs --url github.com/usuario/repo   # texto de la placa final
  *
@@ -195,9 +196,9 @@ async function wheel(target, ticks, { shift = false, every = 4 } = {}) {
 }
 const caption = (title, sub = "") => ev(([a, b]) => window.__capture.caption(a, b), [title, sub]);
 const card = (title, sub = "", kicker = "") => ev(([a, b, c]) => window.__capture.card(a, b, c), [title, sub, kicker]);
-async function panelScrollTo(selector, sec = 0.8) {
+async function panelScrollTo(selector, sec = 0.8, margin = 12) {
   const from = await ev(() => window.__capture.panelScroll(null));
-  const to = await ev((s) => window.__capture.panelOffset(s), selector);
+  const to = await ev(([s, m]) => window.__capture.panelOffset(s, m), [selector, margin]);
   await hold(sec, (t) => ev((v) => window.__capture.panelScroll(v), from + (to - from) * ease(t)));
 }
 async function selectIn(selector, value, move = 0.6) {
@@ -631,7 +632,94 @@ async function guionNovedades() {
   await hold(0.6);
 }
 
-const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores, novedades: guionNovedades };
+/**
+ * Novedades de la v0.6.0 (~38 s): arma el circuito del LED desde el protoboard vacío, con piezas de
+ * la bandeja y puentes de agujero a agujero, lo enciende, lo comparte como práctico con los valores
+ * tapados y abre el link como lo vería un alumno.
+ */
+async function guionArmado() {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new globalThis.URL(URL).origin });
+  await loadCircuit("libre");
+  if ((await ev(() => document.querySelector("#circuit").value)) !== "libre") throw new Error("No se abrió el protoboard vacío");
+  // protoboard y bandeja, más cerca que la vista «Armado»: en el teléfono las piezas se tienen que leer
+  const build = { pos: [0.049, 0.831, 0.247], target: [0.049, 0.676, 0.137] };
+  const bbClose = { pos: [-0.034, 0.737, 0.17], target: [-0.034, 0.677, 0.1] };
+  const far = { pos: [0.03, 1.0, 0.6], target: [0.04, 0.68, 0.06] };
+  const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
+  const corner = [VIEW.width * 0.05, VIEW.height * 0.07]; // arriba, sobre el panel perforado: lejos de la leyenda
+  mouse = corner;
+  await warmup(far);
+  const parts = () => ev(() => window.__capture.bench.circuit.parts.map((p) => p.id).join(","));
+  const jumpers = () => ev(() => window.__capture.bench.circuit.jumpers.length);
+  /** Toma una pieza de la bandeja y la clava, un clic por agujero. */
+  async function place(bin, holes) {
+    await clickOn(`tray:${bin}`, 0.65, 0.2);
+    for (const h of holes) await clickOn(`hole:${h}`, 0.5, 0.15);
+  }
+
+  mark("bandeja");
+  await caption("Nuevo: armado libre", "Tomá piezas de la bandeja y armá tu propio circuito");
+  await camTo(build, 2.2, { curve: easeOut });
+  await place("resistor", ["8c", "12c"]);
+  await place("led", ["12h", "11h"]);
+  if ((await parts()) !== "R1,LED1") throw new Error(`Las piezas no quedaron colocadas (${await parts()})`);
+
+  mark("puentes");
+  await caption("Puentes de agujero a agujero", "Un clic en cada punta, y la simulación sigue mientras armás");
+  for (const [a, b] of [["RT+:8", "8a"], ["12e", "12f"], ["11j", "RB-:11"]]) await place("jumper", [a, b]);
+  if ((await jumpers()) !== 3) throw new Error(`Faltan puentes (${await jumpers()})`);
+
+  mark("encender");
+  await caption("Encendé la fuente: el LED prende", "Cada pieza tiene su valor real, sorteado dentro de la tolerancia");
+  await panelScrollTo("#psuReadout", 0.7, 64);
+  await clickOn("#output", 0.6, 0.2);
+  if (!(await ev(() => window.__capture.bench.psu.output))) throw new Error("El clic no encendió la fuente");
+  await camTo(bbClose, 1.5, { mouseTo: corner });
+  await hold(1.2);
+
+  mark("compartir");
+  await caption("Compartilo como práctico", "Con título, consignas y los valores tapados");
+  await panelScrollTo("#freeSec", 0.8);
+  await clickOn("#freeTitle", 0.6, 0.1);
+  await key("Control+a", 0.05);
+  await typeText("LED con resistencia", 0.05);
+  await clickOn("#freeTasks", 0.5, 0.1);
+  await typeText("Medí la tensión sobre el LED.", 0.035);
+  await key("Enter", 0.1);
+  await typeText("Calculá la corriente que lo atraviesa.", 0.035);
+  await clickOn("#freeHidden", 0.5, 0.25);
+  if (!(await ev(() => document.querySelector("#freeHidden").checked))) throw new Error("No se marcó «Tapar los valores»");
+  await clickOn("#freeShare", 0.5, 0.5);
+  const link = await ev(() => (document.querySelector("#freeLinks")?.hidden ? "" : document.querySelector("#freeShareUrl")?.value ?? ""));
+  if (!link.includes("?practico=")) throw new Error("Compartir no generó el link");
+  // el clic se ve, pero no abre otra pestaña: el video corta a la misma mesa con el link cargado
+  await ev(() => document.querySelector("#freeOpen").addEventListener("click", (e) => e.preventDefault(), { once: true }));
+  await clickOn("#freeOpen", 0.6, 0.35);
+
+  mark("practico");
+  // corte: la misma mesa con el link abierto, como la ve el alumno (con ?capture no se abre solo al cargar)
+  await ev((l) => window.openPractico(new globalThis.URL(l).searchParams.get("practico")), link);
+  const title = await ev(() => document.querySelector("#circuit").selectedOptions[0]?.textContent ?? "");
+  if (!title.includes("LED con resistencia")) throw new Error(`El link no abrió el práctico (${title})`);
+  await ev(() => {
+    window.__capture.bench.psu.output = true;
+    window.__capture.panelScroll(window.__capture.panelOffset("ol.tasks", 60));
+    for (const t of document.querySelectorAll(".toast")) t.remove(); // el «copiado» es de la otra pestaña
+  });
+  await moveMouseRaw(corner);
+  await cam(bbClose.pos, bbClose.target);
+  await caption("Quien abre el link recibe el práctico", "Los valores van tapados y las consignas, en la guía");
+  // acercamiento lento a la cinta de R1
+  await camTo({ pos: [-0.034, 0.718, 0.14], target: [-0.034, 0.678, 0.096] }, 3.0);
+
+  mark("final");
+  await caption(null);
+  await card("Mesa de electrónica 3D", `Armado libre y prácticos compartidos por link<br><code>${LINK || "mesa-electronica-3d.vercel.app"}</code>`, "v0.6.0");
+  await camTo(end, 2.4, { curve: (t) => t });
+  await hold(0.6);
+}
+
+const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores, novedades: guionNovedades, armado: guionArmado };
 if (!GUIONES[GUION]) throw new Error(`Guion desconocido: ${GUION} (hay: ${Object.keys(GUIONES).join(", ")})`);
 await GUIONES[GUION]();
 

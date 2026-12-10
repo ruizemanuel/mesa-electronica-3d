@@ -1,7 +1,7 @@
 {
   "name": "simready-electronics-bench",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "record:osc": "node tools/record-showcase.mjs --guion osciloscopio",
     "record:bjt": "node tools/record-showcase.mjs --guion transistores",
     "record:novedades": "node tools/record-showcase.mjs --guion novedades",
+    "record:armado": "node tools/record-showcase.mjs --guion armado",
     "assets:optimize": "node tools/optimize_models.mjs"
   },
   "dependencies": {
