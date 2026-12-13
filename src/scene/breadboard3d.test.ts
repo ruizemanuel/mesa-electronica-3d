@@ -110,7 +110,7 @@ describe("Texturas cacheadas de las piezas", () => {
     fc = addPart(fc, defaultPart(fc, "resistor", ["5a", "9a"]));
     fc = addPart(fc, defaultPart(fc, "capacitor", ["12a", "13a"]));
     fc = setPartValue(fc, "C1", { nominal: 100e-6 });
-    fc = addPart(fc, defaultPart(fc, "pot", ["20f", "21f", "22f"]));
+    fc = addPart(fc, defaultPart(fc, "pot", ["20f", "22f", "24f"]));
     const b = new Bench();
     b.loadCircuit(fc.def);
     return b;

@@ -84,11 +84,13 @@ export function holePitch(hole: string): { x: number; y: number } {
 
 const PITCH_MM = 2.54;
 /**
- * Cuerpo del potenciómetro, en mm: ancho, profundidad hacia atrás de las patas, alto y cuánto sobresale por
- * delante de ellas. TIENEN QUE COINCIDIR con `POT` (w, d, h, front) de src/scene/semis3d.ts, que es lo que dibuja
- * `buildPot`; no se importa de ahí para que src/sim no dependa de three.js. El alto no entra en la huella.
+ * Carcasa del potenciómetro de 16 mm (WH148), en mm: ancho (el diámetro) y cuánto llega por delante y por detrás de
+ * la fila de patas (la cara de montaje está 8,8 mm delante; la tapa trasera, 2,2 mm detrás). TIENEN QUE COINCIDIR con
+ * `POT` (can, front, back) de src/scene/semis3d.ts, que es lo que dibuja `buildPot` (un test de breadboard3d.test.ts
+ * lo controla); no se importa de ahí para que src/sim no dependa de three.js. El buje y el eje quedan a ≈ 9 mm de
+ * altura y no tapan agujeros.
  */
-const POT_BODY = { w: 9.8, d: 9.6, h: 5.2, front: 0.9 } as const;
+export const POT_BODY = { w: 17, front: 8.8, back: 2.2 } as const;
 /** Todos los agujeros de una columna: las diez filas y los cuatro rieles (si la columna tiene agujero de riel). */
 const columnHoles = (col: number): string[] => [
   ...Object.keys(ROW_Y).map((row) => `${col}${row}`),
@@ -96,11 +98,12 @@ const columnHoles = (col: number): string[] => [
 ];
 
 /**
- * Agujeros que tapa el cuerpo de un potenciómetro (sin contar sus patas): los que existen y cuyo centro cae dentro de
- * la caja que dibuja `buildPot`. La caja está centrada entre las patas a y b, mide `POT_BODY.w` a lo ancho y va de
- * `front` por delante de las patas a `d − front` por detrás. Con la pata a en la columna menor (lo normal) "detrás" es
- * hacia las filas de arriba; con a en la columna mayor el pote está girado 180° y el cuerpo va hacia las de abajo.
- * Lo que cae fuera del protoboard no ocupa nada, así que el pote entra en cualquier fila.
+ * Agujeros que tapa la carcasa de un potenciómetro (sin contar sus patas): los que existen y cuyo centro cae dentro de
+ * la proyección de la carcasa que dibuja `buildPot`. La caja está centrada en la pata del medio (el cursor), mide
+ * `POT_BODY.w` a lo ancho y va de `POT_BODY.back` detrás de las patas a `POT_BODY.front` delante. Con la pata a en la
+ * columna menor (lo normal) "delante" es hacia la fila j y el riel − de abajo, donde está el alumno: el eje lo mira.
+ * Con a en la columna mayor el pote está girado 180° y la carcasa va hacia las filas de arriba. Lo que cae fuera del
+ * protoboard no ocupa nada, así que el pote entra en cualquier fila. No se cuenta el hueco de 4 mm bajo la carcasa.
  */
 function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
   const legs = legHoles(p);
@@ -114,13 +117,12 @@ function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
   else [rx, ry] = [rx / len, ry / len];
   const nx = -ry;
   const ny = rx;
-  const mx = (pa.x + pb.x) / 2;
-  const my = (pa.y + pb.y) / 2;
+  const { x: mx, y: my } = holePitch(p.legs.w);
   const half = POT_BODY.w / 2 / PITCH_MM;
   const front = POT_BODY.front / PITCH_MM;
-  const back = (POT_BODY.front - POT_BODY.d) / PITCH_MM;
+  const back = -POT_BODY.back / PITCH_MM;
   const out: string[] = [];
-  const reach = Math.ceil(Math.hypot(half, back)) + 1;
+  const reach = Math.ceil(Math.hypot(half, Math.max(front, -back))) + 1;
   for (let col = Math.max(1, Math.round(mx) - reach); col <= Math.min(BB_COLS, Math.round(mx) + reach); col++) {
     for (const h of columnHoles(col)) {
       if (legs.includes(h)) continue;
@@ -136,8 +138,8 @@ function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
 }
 
 /**
- * Agujeros que ocupa una pieza: sus patas y, en el potenciómetro, los que tapa su cuerpo (ver `potBodyHoles`: con las
- * patas en f, los de la fila e de sus tres columnas).
+ * Agujeros que ocupa una pieza: sus patas y, en el potenciómetro, los que tapa su carcasa (ver `potBodyHoles`: con las
+ * patas en j, los de la fila j entre y junto a las patas y el riel − de abajo).
  */
 export function footprint(p: PartDef): string[] {
   const out = legHoles(p);
@@ -178,13 +180,25 @@ export function overlaps(def: CircuitDef): string[] {
   return [...count].filter(([, n]) => n > 1).map(([h]) => h);
 }
 
-/** Los agujeros de un TO-92 o un potenciómetro a partir del de la pata izquierda: misma fila, tres columnas seguidas. */
+/** Los agujeros de un TO-92 a partir del de la pata izquierda: misma fila, tres columnas seguidas. */
 export function threeLegHoles(first: string): [string, string, string] | null {
+  return legsEvery(first, 1);
+}
+
+/**
+ * Los agujeros de un potenciómetro de 16 mm a partir del de la pata izquierda: misma fila, columnas n, n+2 y n+4 (sus
+ * patas están a 5 mm, casi exacto dos pasos de 2,54 mm).
+ */
+export function potLegHoles(first: string): [string, string, string] | null {
+  return legsEvery(first, 2);
+}
+
+function legsEvery(first: string, step: number): [string, string, string] | null {
   const m = HOLE_RE.exec(first);
   if (!m) return null;
   const col = Number(m[1]);
-  if (col < 1 || col + 2 > 30) return null;
-  return [first, `${col + 1}${m[2]}`, `${col + 2}${m[2]}`];
+  if (col < 1 || col + 2 * step > BB_COLS) return null;
+  return [first, `${col + step}${m[2]}`, `${col + 2 * step}${m[2]}`];
 }
 
 /** Nombre de la tira o del riel de un agujero, como lo dice el cartel: «25a–e», «25f–j» o «riel + superior». */
@@ -205,8 +219,8 @@ function tooLong(a: string, b: string): boolean {
   return Math.hypot(pa.x - pb.x, pa.y - pb.y) > LIMITS.span + 1e-9;
 }
 
-/** ¿Tres agujeros en tres columnas seguidas de la misma fila a–j, en un sentido o en el otro? (TO-92 y potenciómetro) */
-function threeInARow(holes: string[]): boolean {
+/** ¿Tres agujeros en la misma fila a–j, con las columnas a `gap` una de otra, en un sentido o en el otro? */
+function inARow(holes: string[], gap: number): boolean {
   const cols: number[] = [];
   let row = "";
   for (const h of holes) {
@@ -216,7 +230,7 @@ function threeInARow(holes: string[]): boolean {
     cols.push(Number(m[1]));
   }
   const step = cols[1] - cols[0];
-  return Math.abs(step) === 1 && cols[2] - cols[1] === step;
+  return Math.abs(step) === gap && cols[2] - cols[1] === step;
 }
 
 /**
@@ -313,12 +327,15 @@ export function validateFree(fc: FreeCircuit): string | null {
   for (const [what, hole] of [["pinza roja", d.gen?.pos], ["pinza negra", d.gen?.neg], ["punta CH1", d.scope?.ch1], ["punta CH2", d.scope?.ch2], ["punta de masa", d.scope?.gnd]] as const) {
     if (hole !== undefined && !holeOk(hole)) return `La ${what} tiene un agujero fuera del protoboard o mal escrito.`;
   }
-  // la forma de cada pieza: las de dos patas no pasan de `LIMITS.span` y el TO-92 y el pote van en tres columnas seguidas
+  // la forma de cada pieza: las de dos patas no pasan de `LIMITS.span`, el TO-92 va en tres columnas seguidas y el
+  // pote en columnas salteadas (n, n+2 y n+4)
   for (const p of d.parts) {
     const holes = legHoles(p);
-    if (holes.length === 2 ? tooLong(holes[0], holes[1]) : !threeInARow(holes)) {
-      return holes.length === 2 ? `La pieza ${p.id} tiene las patas demasiado lejos (máx. ${LIMITS.span} agujeros).` : `La pieza ${p.id} tiene que ir en tres columnas seguidas de la misma fila.`;
-    }
+    if (holes.length === 2) {
+      if (tooLong(holes[0], holes[1])) return `La pieza ${p.id} tiene las patas demasiado lejos (máx. ${LIMITS.span} agujeros).`;
+    } else if (p.kind === "pot") {
+      if (!inARow(holes, 2)) return `La pieza ${p.id} tiene que ir en una misma fila, con las patas en columnas salteadas (n, n+2 y n+4).`;
+    } else if (!inARow(holes, 1)) return `La pieza ${p.id} tiene que ir en tres columnas seguidas de la misma fila.`;
   }
   const dup = overlaps(d);
   if (dup.length > 0) return `El agujero ${dup[0]} está ocupado por más de una pieza.`;
@@ -622,7 +639,7 @@ export function shortedStrips(def: CircuitDef): ShortedStrip[] {
       seen.add(net);
       return false;
     });
-    // `threeLeg` queda de resguardo: la colocación y `validateFree` ponen el TO-92 y el pote en tres columnas seguidas (tres tiras)
+    // `threeLeg` queda de resguardo: la colocación y `validateFree` ponen el TO-92 y el pote en tres columnas (tres tiras)
     if (dup !== undefined) out.push({ id: p.id, strip: stripName(dup), threeLeg: holes.length === 3 });
   }
   return out;

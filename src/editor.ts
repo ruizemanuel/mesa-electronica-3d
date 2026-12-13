@@ -21,6 +21,7 @@ import {
   setPartValue,
   snapshot,
   stripName,
+  potLegHoles,
   threeLegHoles,
   type FreeCircuit,
   type PartValue,
@@ -403,6 +404,11 @@ export class Editor {
     return { id: p.id, bin: binOf(p), legs: three ? 3 : 2, names: legNames(p.kind, electrolytic), jumper: false, part: p };
   }
 
+  /** Los agujeros de una pieza de tres patas con la izquierda en `hole`: el TO-92 en columnas seguidas, el pote en n, n+2 y n+4. */
+  private legHolesFor(held: Held, hole: string): string[] | null {
+    return held.bin === "pot" ? potLegHoles(hole) : threeLegHoles(hole);
+  }
+
   /** La pieza de tres patas que quedaría con la pata izquierda en `three[0]`. */
   private threeLegPart(h: Hold, fc: FreeCircuit, held: Held, three: string[]): PartDef {
     return held.part ? withLegs(held.part, three) : defaultPart(fc, (h as { bin: "bjt" | "pot" }).bin, three);
@@ -437,7 +443,7 @@ export class Editor {
       msg = checkPlacement(fc.def, [hole], h.which === "pos" ? "gen+" : "gen-");
       action = `pinza ${h.which === "pos" ? "roja" : "negra"} del generador`;
     } else if (held.legs === 3) {
-      const three = threeLegHoles(hole);
+      const three = this.legHolesFor(held, hole);
       if (!three) {
         msg = OUTSIDE;
         action = "";
@@ -472,7 +478,7 @@ export class Editor {
   private place(h: Hold, fc: FreeCircuit, hole: string): FreeCircuit {
     if (h.kind === "gen") return setGenClip(fc, h.which, hole);
     const held = this.held(h, fc);
-    const holes = held.legs === 3 ? threeLegHoles(hole) : [h.first!, hole];
+    const holes = held.legs === 3 ? this.legHolesFor(held, hole) : [h.first!, hole];
     if (!holes) throw new Error(OUTSIDE);
     if (h.kind === "bin") {
       if (h.bin === "jumper") return addJumper(fc, holes[0], holes[1]);

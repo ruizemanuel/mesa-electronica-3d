@@ -4,7 +4,7 @@ import type { Breadboard3D } from "./scene/breadboard3d";
 import type { Tray3D } from "./scene/tray3d";
 import { Bench } from "./sim/bench";
 import type { PartDef } from "./sim/circuits";
-import { emptyFree } from "./sim/freebuild";
+import { addPart, emptyFree } from "./sim/freebuild";
 
 /** Editor sobre un banco de verdad (la simulación es pura) con la escena y los avisos de mentira. */
 function setup() {
@@ -66,13 +66,36 @@ describe("Editor: colocar", () => {
     expect(part(ed, "D1")).toMatchObject({ kind: "diode", type: "1N4007", legs: { a: "20d", k: "16d" } });
   });
 
-  it("TO-92 y pote van en tres agujeros seguidos con un solo clic", () => {
+  it("el TO-92 va en tres columnas seguidas y el pote en salteadas, con un solo clic", () => {
     const { ed, bench } = setup();
     put(ed, "bjt", "10f");
     expect(part(ed, "Q1")).toMatchObject({ kind: "bjt", type: "BC547B", legs: { c: "10f", b: "11f", e: "12f" } });
     put(ed, "pot", "20j");
-    expect(part(ed, "P1")).toMatchObject({ kind: "pot", legs: { a: "20j", w: "21j", b: "22j" } });
+    expect(part(ed, "P1")).toMatchObject({ kind: "pot", legs: { a: "20j", w: "22j", b: "24j" } });
     expect(bench.bjts.has("Q1") && bench.pots.has("P1")).toBe(true);
+  });
+
+  it("mover un pote conserva su orientación", () => {
+    const { ed } = setup();
+    put(ed, "pot", "20j");
+    ed.pickPlaced("P1");
+    ed.click("5f");
+    expect(part(ed, "P1")?.legs).toEqual({ a: "5f", w: "7f", b: "9f" });
+    // uno girado (la pata a en la columna mayor), como el que puede traer un link: sigue girado
+    ed.start(addPart(emptyFree(1234), { kind: "pot", id: "P1", legs: { a: "24j", w: "22j", b: "20j" }, nominal: 10e3, pos: 0.5 }));
+    ed.pickPlaced("P1");
+    ed.click("5f");
+    expect(part(ed, "P1")?.legs).toEqual({ a: "9f", w: "7f", b: "5f" });
+  });
+
+  it("con un pote en la mano, desde la columna 27 la pata b queda fuera del protoboard", () => {
+    const { ed, toast } = setup();
+    ed.pickBin("pot");
+    expect(ed.label("27j")).toContain("Fuera del protoboard");
+    ed.click("27j");
+    expect(ed.fc!.def.parts).toHaveLength(0);
+    expect(toast).toHaveBeenLastCalledWith("Fuera del protoboard.", "bad");
+    expect(ed.label("26j")).toContain("Clic: P1 con los extremos en 26j y 30j y el cursor en 28j");
   });
 
   it("el fantasma de un TO-92 lleva siempre sus tres agujeros", () => {
@@ -98,10 +121,10 @@ describe("Editor: colocar", () => {
     put(ed, "resistor", "9a");
     expect(toast).toHaveBeenLastCalledWith("El agujero 9a ya está ocupado por R1.", "bad");
     expect(ed.hold).toEqual({ kind: "bin", bin: "resistor", first: null });
-    // el cuerpo del pote tapa la fila de atrás: con las patas en f, la e de sus tres columnas
-    put(ed, "resistor", "14e", "18e");
-    put(ed, "pot", "14f");
-    expect(toast).toHaveBeenLastCalledWith("El agujero 14e ya está ocupado por R2.", "bad");
+    // la carcasa del pote tapa los agujeros de la fila j entre sus patas: con las patas en 14j, 16j y 18j, la 15j
+    put(ed, "resistor", "15j", "20j");
+    put(ed, "pot", "14j");
+    expect(toast).toHaveBeenLastCalledWith("El agujero 15j ya está ocupado por R2.", "bad");
     expect(ed.hold).toEqual({ kind: "bin", bin: "pot", first: null });
     ed.cancel();
     put(ed, "bjt", "29f");
@@ -383,7 +406,7 @@ describe("Editor: el cursor de los potes", () => {
     expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
     ed.pickPlaced("P1");
     ed.click("20c");
-    expect(part(ed, "P1")?.legs).toEqual({ a: "20c", w: "21c", b: "22c" });
+    expect(part(ed, "P1")?.legs).toEqual({ a: "20c", w: "22c", b: "24c" });
     expect(bench.pots.get("P1")!.pos).toBeCloseTo(0.3);
     ed.remove("P1");
     ed.undo();

@@ -171,7 +171,7 @@ describe("encodeCircuit / decodeCircuit", () => {
     put("diode", ["12g", "16g"]);
     put("capacitor", ["20d", "24d"]);
     put("bjt", ["5g", "6g", "7g"]);
-    put("pot", ["25i", "26i", "27i"]);
+    put("pot", ["24i", "26i", "28i"]);
     fc = addJumper(fc, "RT+:5", "5a");
     fc = addJumper(fc, "9a", "RB-:9");
     fc = addJumper(fc, "1b", "2b");
@@ -229,7 +229,7 @@ describe("encodeCircuit / decodeCircuit", () => {
         ["d", "D1", 2, ["12d", "16d"], "led-verde"],
         ["c", "C1", 3, ["5g", "9g"], 4.7e-6],
         ["q", "Q1", 4, ["20d", "21d", "22d"], "2N2222A"],
-        ["p", "P1", 5, ["24j", "25j", "26j"], 10000, 0.25],
+        ["p", "P1", 5, ["24j", "26j", "28j"], 10000, 0.25],
       ],
       j: [
         ["JL", "1a", "2a", 0, 1],
@@ -253,7 +253,7 @@ describe("encodeCircuit / decodeCircuit", () => {
           { kind: "diode", id: "D1", legs: { a: "12d", k: "16d" }, type: "led-verde", sample: 2 },
           { kind: "capacitor", id: "C1", legs: { a: "5g", b: "9g" }, nominal: 4.7e-6, sample: 3 },
           { kind: "bjt", id: "Q1", legs: { c: "20d", b: "21d", e: "22d" }, type: "2N2222A", sample: 4 },
-          { kind: "pot", id: "P1", legs: { a: "24j", w: "25j", b: "26j" }, nominal: 10000, pos: 0.25, sample: 5 },
+          { kind: "pot", id: "P1", legs: { a: "24j", w: "26j", b: "28j" }, nominal: 10000, pos: 0.25, sample: 5 },
         ],
         gen: { pos: "28d", wave: "square", freq: 20000, vpp: 3, offset: 1.5 },
         jumpers: [
@@ -324,6 +324,11 @@ describe("encodeCircuit / decodeCircuit", () => {
     expect(r25("RE")).toBeCloseTo(969.1204807565217, 9);
     expect(b.caps.get("C1")!.farads).toBeCloseTo(5.030795683786783e-7, 15);
     expect(b.bjts.get("Q1")!.betaScale).toBeCloseTo(1.4187477780544189, 9);
+  });
+
+  it("un link con el pote viejo (columnas seguidas) se rechaza", async () => {
+    const fc = addPart(emptyFree(1), { kind: "pot", id: "P1", legs: { a: "10h", w: "11h", b: "12h" }, nominal: 10e3, pos: 0.5 });
+    await rechaza(rawLink(wireOf(fc)), /P1.*columnas salteadas/);
   });
 
   it("rechaza links rotos", async () => {
@@ -580,7 +585,7 @@ describe("validateFree", () => {
 
     // el cuerpo del pote: un resistor con una pata debajo del pote
     const base = emptyFree(1);
-    const conPote = addPart(base, { kind: "pot", id: "P1", legs: { a: "10h", w: "11h", b: "12h" }, nominal: 10e3, pos: 0.5 });
+    const conPote = addPart(base, { kind: "pot", id: "P1", legs: { a: "10h", w: "12h", b: "14h" }, nominal: 10e3, pos: 0.5 });
     const cuerpo = footprint(conPote.def.parts[0]).filter((h) => !legHoles(conPote.def.parts[0]).includes(h));
     expect(cuerpo.length).toBeGreaterThan(3); // el pote tapa agujeros además de sus patas
     for (const h of cuerpo) {
@@ -599,7 +604,7 @@ describe("validateFree", () => {
     falla(puente, /ocupado/i);
   });
 
-  it("forma de las piezas: largo máximo de las de dos patas y tres columnas seguidas para el TO-92 y el pote", () => {
+  it("forma de las piezas: largo máximo de las de dos patas, tres columnas seguidas para el TO-92 y salteadas para el pote", () => {
     const con2 = (kind: "resistor" | "diode" | "capacitor", a: string, b: string): FreeCircuit => {
       const base = emptyFree(1);
       const legs = kind === "diode" ? { a, k: b } : { a, b };
@@ -628,24 +633,38 @@ describe("validateFree", () => {
           : { kind, id: "P1", legs: { a: holes[0], w: holes[1], b: holes[2] }, nominal: 10e3, pos: 0.5, sample: 1 };
       return { ...base, def: { ...base.def, parts: [p as PartDef] }, nextSample: 2 };
     };
-    for (const kind of ["bjt", "pot"] as const) {
-      ok(con3(kind, ["10f", "11f", "12f"])); // de menor a mayor
-      ok(con3(kind, ["12f", "11f", "10f"])); // al revés (pieza dada vuelta o girada)
-      ok(con3(kind, ["28a", "29a", "30a"]));
-      // al revés en el borde de abajo: el cuerpo del pote va hacia el riel RB−, así que en 1j–3j taparía el pin de la fuente
-      ok(con3(kind, kind === "pot" ? ["5j", "4j", "3j"] : ["3j", "2j", "1j"]));
-      falla(con3(kind, ["10f", "12f", "14f"]), /columnas seguidas/); // separadas
-      falla(con3(kind, ["10f", "11f", "13f"]), /columnas seguidas/);
-      falla(con3(kind, ["10f", "11g", "12f"]), /columnas seguidas/); // otra fila
-      falla(con3(kind, ["10f", "11f", "12g"]), /columnas seguidas/);
-      falla(con3(kind, ["10f", "10g", "10h"]), /columnas seguidas/); // la misma columna
-      falla(con3(kind, ["10f", "10f", "11f"]), /columnas seguidas/);
-      falla(con3(kind, ["11f", "10f", "12f"]), /columnas seguidas/); // el del medio no va en el medio
-      falla(con3(kind, ["10f", "12f", "11f"]), /columnas seguidas/);
-      falla(con3(kind, ["10f", "11f", "10f"]), /columnas seguidas/);
-      falla(con3(kind, ["RT+:2", "RT+:3", "RT+:4"]), /columnas seguidas/); // los rieles no tienen fila a–j
-    }
-    falla(con3("pot", ["3j", "2j", "1j"]), /RB-:2 está ocupado/); // el pin de la fuente ocupa su agujero
+    // el TO-92: tres columnas seguidas
+    ok(con3("bjt", ["10f", "11f", "12f"])); // de menor a mayor
+    ok(con3("bjt", ["12f", "11f", "10f"])); // al revés (dado vuelta)
+    ok(con3("bjt", ["28a", "29a", "30a"]));
+    ok(con3("bjt", ["3j", "2j", "1j"]));
+    falla(con3("bjt", ["10f", "12f", "14f"]), /columnas seguidas/); // separadas (como el pote)
+    falla(con3("bjt", ["10f", "11f", "13f"]), /columnas seguidas/);
+    falla(con3("bjt", ["10f", "11g", "12f"]), /columnas seguidas/); // otra fila
+    falla(con3("bjt", ["10f", "11f", "12g"]), /columnas seguidas/);
+    falla(con3("bjt", ["10f", "10g", "10h"]), /columnas seguidas/); // la misma columna
+    falla(con3("bjt", ["10f", "10f", "11f"]), /columnas seguidas/);
+    falla(con3("bjt", ["11f", "10f", "12f"]), /columnas seguidas/); // el del medio no va en el medio
+    falla(con3("bjt", ["10f", "12f", "11f"]), /columnas seguidas/);
+    falla(con3("bjt", ["10f", "11f", "10f"]), /columnas seguidas/);
+    falla(con3("bjt", ["RT+:2", "RT+:3", "RT+:4"]), /columnas seguidas/); // los rieles no tienen fila a–j
+    // el pote de 16 mm: columnas n, n+2 y n+4
+    ok(con3("pot", ["10f", "12f", "14f"])); // de menor a mayor
+    ok(con3("pot", ["14f", "12f", "10f"])); // al revés (girado 180°)
+    ok(con3("pot", ["26a", "28a", "30a"]));
+    // girado en el borde de abajo, la carcasa va hacia las filas de arriba; derecho, taparía el pin de la fuente
+    ok(con3("pot", ["5j", "3j", "1j"]));
+    falla(con3("pot", ["1j", "3j", "5j"]), /RB-:2 está ocupado/);
+    falla(con3("pot", ["10f", "11f", "12f"]), /columnas salteadas/); // seguidas (como el TO-92)
+    falla(con3("pot", ["10f", "12f", "15f"]), /columnas salteadas/);
+    falla(con3("pot", ["10f", "12g", "14f"]), /columnas salteadas/); // otra fila
+    falla(con3("pot", ["10f", "12f", "14g"]), /columnas salteadas/);
+    falla(con3("pot", ["10f", "10g", "10h"]), /columnas salteadas/); // la misma columna
+    falla(con3("pot", ["10f", "10f", "12f"]), /columnas salteadas/);
+    falla(con3("pot", ["12f", "10f", "14f"]), /columnas salteadas/); // el del medio no va en el medio
+    falla(con3("pot", ["10f", "14f", "12f"]), /columnas salteadas/);
+    falla(con3("pot", ["10f", "12f", "10f"]), /columnas salteadas/);
+    falla(con3("pot", ["RT+:2", "RT+:4", "RT+:6"]), /columnas salteadas/); // los rieles no tienen fila a–j
     // las piezas dadas vuelta que arma el modelo de edición siguen siendo válidas
     let fc = addPart(emptyFree(1), defaultPart(emptyFree(1), "bjt", ["10f", "11f", "12f"]));
     fc = flipPart(fc, "Q1");
@@ -655,7 +674,7 @@ describe("validateFree", () => {
 
   it("el potenciómetro entra en cualquier fila, de la a a la j", () => {
     for (const fila of "abcdefghij") {
-      const fc = addPart(emptyFree(1), { kind: "pot", id: "P1", legs: { a: `10${fila}`, w: `11${fila}`, b: `12${fila}` }, nominal: 10e3, pos: 0.5 });
+      const fc = addPart(emptyFree(1), { kind: "pot", id: "P1", legs: { a: `10${fila}`, w: `12${fila}`, b: `14${fila}` }, nominal: 10e3, pos: 0.5 });
       ok(fc);
     }
   });
@@ -698,7 +717,7 @@ describe("validateFree", () => {
       ok(fc);
     }
     const pote = (nominal: number, pos?: number) =>
-      addPart(emptyFree(1), { kind: "pot", id: "P1", legs: { a: "10d", w: "11d", b: "12d" }, nominal, ...(pos === undefined ? {} : { pos }), sample: 1 });
+      addPart(emptyFree(1), { kind: "pot", id: "P1", legs: { a: "10d", w: "12d", b: "14d" }, nominal, ...(pos === undefined ? {} : { pos }), sample: 1 });
     ok(pote(10e3, 0));
     ok(pote(1e6, 1));
     ok(pote(2e3));

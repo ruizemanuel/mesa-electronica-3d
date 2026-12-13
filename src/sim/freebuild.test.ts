@@ -5,6 +5,7 @@ import {
   FREE_ID,
   ID_RE,
   LIMITS,
+  POT_BODY,
   SHARED_ID,
   addJumper,
   addPart,
@@ -31,6 +32,7 @@ import {
   shortedParts,
   shortedStrips,
   snapshot,
+  potLegHoles,
   stripName,
   threeLegHoles,
   validateFree,
@@ -84,61 +86,124 @@ describe("Geometría del protoboard", () => {
     for (const c of CIRCUITS) expect(overlaps(c), c.id).toEqual([]);
   });
 
-  it("pote con patas en 14f–16f: solo tapa e en las columnas 14 a 16 (6 agujeros)", () => {
-    // el cuerpo (9,8 × 9,6 mm, de 0,9 mm delante a 8,7 mm detrás de las patas) llega hasta 3,4 pasos hacia atrás:
-    // desde f (y = 7) alcanza e (y = 4) pero no d (y = 3)
-    const fp = footprint(pot("P1", "14f", "15f", "16f"));
-    expect(fp).toHaveLength(6);
-    expect(fp).toContain("16e");
-    expect(fp).not.toContain("14d");
-    expect([...fp].sort()).toEqual(COLS([14, 15, 16], ["e", "f"]));
-    // abajo: desde j (y = 11) alcanza i, h y g, y las columnas son solo las tres de las patas
-    const abajo = footprint(pot("P2", "10j", "11j", "12j"));
-    expect(abajo).toHaveLength(12);
-    expect([...abajo].sort()).toEqual(COLS([10, 11, 12], ["g", "h", "i", "j"]));
-  });
-
-  it("la huella del pote es el cuerpo de buildPot en cada fila, con las patas en las columnas 14 a 16", () => {
-    // a mano, con los y de las filas (a 0, b 1, c 2, d 3, e 4, f 7, g 8, h 9, i 10, j 11, RT+ −2,5, RT− −3,5, RB− 13,5)
-    // y el cuerpo en [y − 3,425; y + 0,354]: lo que tapa cada fila, sin contar las patas
-    const tapa: Record<string, string[]> = {
-      a: ["RT+"], // RT− (−3,5) queda 0,07 pasos afuera
-      b: ["a"], // RT+ (−2,5) queda 0,07 pasos afuera
-      c: ["a", "b"],
-      d: ["a", "b", "c"],
-      e: ["b", "c", "d"],
-      f: ["e"],
-      g: ["f"],
-      h: ["f", "g"],
-      i: ["f", "g", "h"],
-      j: ["g", "h", "i"],
-    };
-    for (const [row, cubre] of Object.entries(tapa)) {
-      const esperado = [14, 15, 16].flatMap((c) => [`${c}${row}`, ...cubre.map((r) => (r === "RT+" ? `RT+:${c}` : `${c}${r}`))]).sort();
-      const fp = footprint(pot("P1", `14${row}`, `15${row}`, `16${row}`));
-      expect([...fp].sort(), `patas en ${row}`).toEqual(esperado);
-      expect(fp.every(isValidHole), `patas en ${row}`).toBe(true);
+  it("en los circuitos guía, ni los puentes ni las piezas de dos patas pasan por encima de la carcasa de un pote", () => {
+    // en pasos y en el marco de cada pote (u a lo ancho, v hacia el eje), con la caja de POT_BODY agrandada 0,2 pasos
+    const m = 0.2;
+    const half = POT_BODY.w / 2 / 2.54 + m;
+    const front = POT_BODY.front / 2.54 + m;
+    const back = -POT_BODY.back / 2.54 - m;
+    for (const c of CIRCUITS) {
+      const segs: [string, string, string][] = [
+        ...c.jumpers.map((j): [string, string, string] => [j.id, j.a, j.b]),
+        ...c.parts.flatMap((p): [string, string, string][] => {
+          const h = Object.values(p.legs) as string[];
+          return h.length === 2 ? [[p.id, h[0], h[1]]] : [];
+        }),
+      ];
+      for (const p of c.parts) {
+        if (p.kind !== "pot") continue;
+        const a = holePitch(p.legs.a);
+        const b = holePitch(p.legs.b);
+        const w = holePitch(p.legs.w);
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const [rx, ry] = [(b.x - a.x) / len, (b.y - a.y) / len];
+        const local = (h: string) => {
+          const q = holePitch(h);
+          return { u: (q.x - w.x) * rx + (q.y - w.y) * ry, v: (q.x - w.x) * -ry + (q.y - w.y) * rx };
+        };
+        for (const [id, h1, h2] of segs) {
+          const s1 = local(h1);
+          const s2 = local(h2);
+          // el segmento entra en la caja si alguno de sus 200 puntos cae adentro
+          const dentro = Array.from({ length: 201 }, (_, i) => i / 200).some((t) => {
+            const u = s1.u + (s2.u - s1.u) * t;
+            const v = s1.v + (s2.v - s1.v) * t;
+            return Math.abs(u) < half && v > back && v < front;
+          });
+          expect(dentro, `${c.id}: ${id} sobre ${p.id}`).toBe(false);
+        }
+      }
     }
   });
 
-  it("la huella del pote solo cuenta los agujeros que existen, y sigue al cuerpo si el pote está dado vuelta", () => {
-    // en la columna 7 no hay agujeros de riel: el cuerpo tapa RT+:6 y RT+:8
-    expect([...footprint(pot("P1", "6a", "7a", "8a"))].sort()).toEqual(["6a", "7a", "8a", "RT+:6", "RT+:8"].sort());
-    // con a en la columna mayor el pote está girado 180°: el cuerpo se extiende hacia las filas de abajo
-    expect([...footprint(pot("P1", "16j", "15j", "14j"))].sort()).toEqual(["14j", "15j", "16j", "RB-:14", "RB-:15", "RB-:16"].sort());
-    expect([...footprint(pot("P1", "16a", "15a", "14a"))].sort()).toEqual(COLS([14, 15, 16], ["a", "b", "c", "d"]));
+  it("potLegHoles: las patas del pote van en las columnas n, n+2 y n+4 de una fila", () => {
+    expect(potLegHoles("14j")).toEqual(["14j", "16j", "18j"]);
+    expect(potLegHoles("26j")).toEqual(["26j", "28j", "30j"]);
+    expect(potLegHoles("1a")).toEqual(["1a", "3a", "5a"]);
+    expect(potLegHoles("27j")).toBeNull();
+    expect(potLegHoles("RB-:5")).toBeNull();
+    expect(potLegHoles("zz")).toBeNull();
   });
 
-  it("pote con patas en la fila b: se acepta", () => {
+  it("la huella del pote es la carcasa de buildPot en cada fila, con las patas en 14, 16 y 18", () => {
+    // a mano, con los y de las filas (a 0 … e 4, f 7 … j 11, RT+ −2,5, RB− 13,5, RB+ 14,5) y la carcasa (17 mm de
+    // ancho, de 2,2 mm detrás a 8,8 mm delante de las patas): de y − 0,866 a y + 3,465 pasos y de la columna 12,65 a
+    // la 19,35. En la fila de las patas tapa las columnas 13 a 19; en los rieles no hay agujeros en la 13 ni en la 19.
+    const tapa: Record<string, string[]> = {
+      a: ["b", "c", "d"],
+      b: ["c", "d", "e"],
+      c: ["d", "e"],
+      d: ["e"],
+      e: ["f"], // d (y = 3) queda 0,13 pasos afuera
+      f: ["g", "h", "i"],
+      g: ["h", "i", "j"],
+      h: ["i", "j"],
+      i: ["j"], // RB− (y = 13,5) queda 0,035 pasos afuera
+      j: ["RB-"],
+    };
+    const todas = [13, 14, 15, 16, 17, 18, 19];
+    for (const [row, cubre] of Object.entries(tapa)) {
+      const esperado = [...todas.map((c) => `${c}${row}`), ...cubre.flatMap((r) => (r === "RB-" ? [14, 15, 16, 17, 18].map((c) => `RB-:${c}`) : todas.map((c) => `${c}${r}`)))];
+      const fp = footprint(pot("P1", `14${row}`, `16${row}`, `18${row}`));
+      expect([...fp].sort(), `patas en ${row}`).toEqual(esperado.sort());
+      expect(fp.every(isValidHole), `patas en ${row}`).toBe(true);
+      expect(new Set(fp).size, `patas en ${row}`).toBe(fp.length);
+    }
+    // con las patas en j: 12 agujeros, y quedan libres la fila i y el riel + de abajo
+    const j = footprint(pot("P1", "14j", "16j", "18j"));
+    expect(j).toHaveLength(12);
+    expect(j).not.toContain("16i");
+    expect(j).not.toContain("RB+:16");
+  });
+
+  it("la huella sigue a la carcasa si el pote está girado, y solo cuenta los agujeros que existen", () => {
+    // con a en la columna mayor el pote está girado 180°: la carcasa va hacia el riel + de arriba (RT− queda afuera)
+    const arriba = footprint(pot("P1", "18a", "16a", "14a"));
+    expect(arriba).toHaveLength(12);
+    expect([...arriba].sort()).toEqual([...[13, 14, 15, 16, 17, 18, 19].map((c) => `${c}a`), ...[14, 15, 16, 17, 18].map((c) => `RT+:${c}`)].sort());
+    expect([...footprint(pot("P1", "18j", "16j", "14j"))].sort()).toEqual(COLS([13, 14, 15, 16, 17, 18, 19], ["g", "h", "i", "j"]));
+    // en el borde: lo que cae fuera del protoboard no cuenta, y la carcasa tapa RB-:2, el pin de la fuente
+    const borde = footprint(pot("P1", "1j", "3j", "5j"));
+    expect(borde.every(isValidHole)).toBe(true);
+    expect([...borde].sort()).toEqual([...COLS([1, 2, 3, 4, 5, 6], ["j"]), ...[2, 3, 4, 5, 6].map((c) => `RB-:${c}`)].sort());
+    expect(checkPlacement(emptyFree(1).def, borde)).toBe("El agujero RB-:2 ya está ocupado por la fuente.");
+  });
+
+  it("pote con patas en la fila a: se acepta y su carcasa ocupa b, c y d", () => {
     const fc = emptyFree(1);
-    const p = defaultPart(fc, "pot", ["14b", "15b", "16b"]);
-    expect([...footprint(p)].sort()).toEqual(COLS([14, 15, 16], ["a", "b"]));
+    const p = defaultPart(fc, "pot", ["14a", "16a", "18a"]);
     expect(checkPlacement(fc.def, footprint(p))).toBeNull();
     const con = addPart(fc, p);
     expect(con.def.parts).toHaveLength(1);
-    // y su cuerpo ocupa la fila a: no entra otra pieza ahí
-    expect(checkPlacement(con.def, ["15a", "20a"])).toBe("El agujero 15a ya está ocupado por P1.");
+    expect(checkPlacement(con.def, ["15c", "20a"])).toBe("El agujero 15c ya está ocupado por P1.");
     expect(checkPlacement(con.def, ["RT+:15", "20a"])).toBeNull();
+  });
+
+  it("validateFree: el pote va en columnas salteadas y el TO-92 en seguidas", () => {
+    const con = (p: PartDef): FreeCircuit => {
+      const fc = emptyFree(1);
+      fc.def.parts.push(p);
+      fc.nextSample = 2;
+      return fc;
+    };
+    const salteadas = "La pieza P1 tiene que ir en una misma fila, con las patas en columnas salteadas (n, n+2 y n+4).";
+    expect(validateFree(con(pot("P1", "10h", "11h", "12h")))).toBe(salteadas);
+    expect(validateFree(con(pot("P1", "10h", "12h", "14g")))).toBe(salteadas);
+    expect(validateFree(con(pot("P1", "10h", "12h", "15h")))).toBe(salteadas);
+    expect(validateFree(con(pot("P1", "10h", "12h", "14h")))).toBeNull();
+    expect(validateFree(con(pot("P1", "14h", "12h", "10h")))).toBeNull();
+    const q: BjtDef = { kind: "bjt", id: "Q1", legs: { c: "10f", b: "12f", e: "14f" }, type: "BC547B", sample: 1 };
+    expect(validateFree(con(q))).toBe("La pieza Q1 tiene que ir en tres columnas seguidas de la misma fila.");
   });
 
   it("footprint de las demás piezas son sus patas", () => {
@@ -163,9 +228,9 @@ describe("Geometría del protoboard", () => {
     expect(o.get("RB-:28")).toBe("gen-");
     expect(o.get("20a")).toBeUndefined();
     const p = occupancy(CIRCUITS.find((c) => c.id === "pote")!);
-    expect(p.get("15e")).toBe("P1");
-    expect(p.get("16e")).toBe("P1");
-    expect(p.has("15d")).toBe(false);
+    expect(p.get("15j")).toBe("P1");
+    expect(p.get("RB-:16")).toBe("P1");
+    expect(p.has("15i")).toBe(false);
   });
 
   it("overlaps marca los agujeros usados dos veces", () => {
@@ -174,8 +239,8 @@ describe("Geometría del protoboard", () => {
     const dup: CircuitDef = { ...fc.def, jumpers: [{ id: "J1", a: "14d", b: "20a", color: WIRE.red }] };
     expect(overlaps(dup)).toEqual(["14d"]);
     // un pote encima de la pata de otra pieza: la huella también cuenta
-    const sobre: CircuitDef = { ...fc.def, parts: [resistor("R1", "14g", "20g"), pot("P1", "14j", "15j", "16j")] };
-    expect(overlaps(sobre)).toEqual(["14g"]);
+    const sobre: CircuitDef = { ...fc.def, parts: [resistor("R1", "15j", "20j"), pot("P1", "14j", "16j", "18j")] };
+    expect(overlaps(sobre)).toEqual(["15j"]);
   });
 });
 
@@ -219,7 +284,7 @@ describe("checkPlacement", () => {
     const rect = CIRCUITS.find((c) => c.id === "rectificador")!;
     expect(checkPlacement(rect, ["12a"])).toBe("El agujero 12a ya está ocupado por gen+.");
     const pote = CIRCUITS.find((c) => c.id === "pote")!;
-    expect(checkPlacement(pote, ["15e"])).toBe("El agujero 15e ya está ocupado por P1.");
+    expect(checkPlacement(pote, ["RB-:16"])).toBe("El agujero RB-:16 ya está ocupado por P1.");
   });
 
   it("con ignore, el ítem que se mueve no se ocupa a sí mismo ni cuenta para el tope", () => {
@@ -277,7 +342,7 @@ describe("Ids, valores por defecto y alta de piezas", () => {
     expect(defaultPart(fc, "capacitor", ["4a", "4b"])).toEqual({ kind: "capacitor", id: "C1", legs: { a: "4a", b: "4b" }, nominal: 100e-9, sample: 7 });
     // BC547B: C-B-E de izquierda a derecha, con la primera pata en la columna más chica
     expect(defaultPart(fc, "bjt", ["5f", "6f", "7f"])).toEqual({ kind: "bjt", id: "Q1", legs: { c: "5f", b: "6f", e: "7f" }, type: "BC547B", sample: 7 });
-    expect(defaultPart(fc, "pot", ["8f", "9f", "10f"])).toEqual({ kind: "pot", id: "P1", legs: { a: "8f", w: "9f", b: "10f" }, nominal: 10000, pos: 0.5, sample: 7 });
+    expect(defaultPart(fc, "pot", ["8f", "10f", "12f"])).toEqual({ kind: "pot", id: "P1", legs: { a: "8f", w: "10f", b: "12f" }, nominal: 10000, pos: 0.5, sample: 7 });
   });
 
   it("emptyFree: protoboard vacío con la fuente en 5 V / 0,1 A y el generador sin pinzas", () => {
@@ -437,7 +502,7 @@ describe("Editar piezas", () => {
     const p = part<PotDef>(setPartValue(fc, "P1", { nominal: 50e3, pos: 0.9 }), "P1");
     expect(p.nominal).toBe(50e3);
     expect(p.pos).toBe(0.9);
-    expect(p.legs).toEqual({ a: "20j", w: "21j", b: "22j" });
+    expect(p.legs).toEqual({ a: "20j", w: "22j", b: "24j" });
     expect(part<PotDef>(setPartValue(fc, "P1", { pos: 7 }), "P1").pos).toBe(1);
     expect(part<PotDef>(setPartValue(fc, "P1", { pos: -1 }), "P1").pos).toBe(0);
     const zener = copyOf("zener");
@@ -555,7 +620,7 @@ describe("Pistas", () => {
   it("shortedParts: vale para dos patas cualesquiera de un TO-92 o un pote, y para un riel", () => {
     let fc = emptyFree(1);
     fc = addPart(fc, { kind: "bjt", id: "Q1", legs: { c: "14f", b: "14g", e: "16f" }, type: "BC547B", sample: 1 });
-    fc = addPart(fc, pot("P1", "20f", "21f", "22f"));
+    fc = addPart(fc, pot("P1", "20f", "22f", "24f"));
     fc = addPart(fc, resistor("R1", "RT+:3", "RT+:4"));
     fc = addPart(fc, resistor("R2", "RB-:3", "3j"));
     expect(shortedParts(fc.def)).toEqual(["Q1", "R1"]);

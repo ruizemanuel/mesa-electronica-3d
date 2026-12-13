@@ -131,23 +131,23 @@ describe("Circuitos guía nuevos", () => {
     const ib = a.ibQ("Q1");
     // Ib a mano: 10 V − Vbe sobre RB + la parte de P1 en uso
     const rb = b.parts.get("RB")!.ohms + potAW(b.pots.get("P1")!.r25, b.pots.get("P1")!.pos);
-    expect(ib).toBeCloseTo((10 - vab(a, "15f", "16j")) / rb, 8);
+    expect(ib).toBeCloseTo((10 - vab(a, "17f", "18j")) / rb, 8);
     expect(ib).toBeGreaterThan(15e-6);
     expect(ib).toBeLessThan(25e-6);
-    const vceA = vab(a, "14j", "16j");
+    const vceA = vab(a, "16j", "18j");
     expect(vceA).toBeGreaterThan(8);
     // bajando Vce a ≈ 3 V (más R de colector), Ic baja apenas (efecto Early)
     let pos = 0;
-    while (vab(op(b), "14j", "16j") > 3 && pos < 1) b.setPot("P2", (pos += 0.005));
+    while (vab(op(b), "16j", "18j") > 3 && pos < 1) b.setPot("P2", (pos += 0.005));
     const m = op(b);
-    expect(vab(m, "14j", "16j")).toBeGreaterThan(2);
+    expect(vab(m, "16j", "18j")).toBeGreaterThan(2);
     expect(m.ibQ("Q1") / ib).toBeGreaterThan(0.99);
     const drop = 1 - m.icQ("Q1") / a.icQ("Q1");
     expect(drop).toBeGreaterThan(0.02);
     expect(drop).toBeLessThan(0.15);
     // todo P2: saturado
     b.setPot("P2", 1);
-    expect(vab(op(b), "14j", "16j")).toBeLessThan(0.3);
+    expect(vab(op(b), "16j", "18j")).toBeLessThan(0.3);
   });
 
   it("zener: ≈ 5,1 V con 9 V; de 7 a 12 V la salida cambia unas décimas; con la carga de 2,2 kΩ, apenas", () => {
@@ -177,7 +177,7 @@ describe("Circuitos guía nuevos", () => {
     const p = b.pots.get("P1")!;
     expect(p.nominal).toBe(10e3);
     expect(p.pos).toBe(0.5);
-    const out = () => vab(op(b), "15j", "RB-:16");
+    const out = () => vab(op(b), "16h", "RB-:24");
     expect(out()).toBeCloseTo((5 * p.rWB) / p.r25, 3);
     b.setPot("P1", 0.2);
     expect(out()).toBeCloseTo((5 * p.rWB) / p.r25, 3);
@@ -230,7 +230,7 @@ describe("Circuitos guía nuevos", () => {
     expect(p.nominal).toBe(100e3);
     expect(p.pos).toBe(0.3);
     expect(Math.abs(p.r25 / 100e3 - 1)).toBeLessThanOrEqual(POT_TOLERANCE);
-    const out = vab(op(b), "15j", "RB-:16");
+    const out = vab(op(b), "16h", "RB-:24");
     expect(out).toBeCloseTo((5 * p.rWB) / p.r25, 3);
   });
 });

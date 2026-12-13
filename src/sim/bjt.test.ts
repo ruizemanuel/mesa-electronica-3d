@@ -284,7 +284,7 @@ describe("Curva de salida (Ic contra Vce con Ib fija)", () => {
     b.psu.output = true;
     const { sol } = b.solveAt(-1, { withDmm: false });
     const q = b.bjts.get("Q1")!;
-    const vce = sol.vab(netOfHole("14h"), netOfHole("16h"));
+    const vce = sol.vab(netOfHole("16h"), netOfHole("18h"));
     const [ic] = outputCurve(q.params(), sol.ibQ("Q1"), [vce]);
     close(ic, sol.icQ("Q1"), 1e-4);
   });
