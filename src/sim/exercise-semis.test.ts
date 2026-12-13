@@ -335,176 +335,24 @@ describe("Ejercicios de transistores y zener: errores típicos", () => {
 
 describe("Curvas de salida: el rearmado del circuito no cambia el ejercicio", () => {
   it("curvas de salida: las mismas referencias con cada semilla (antes y después de rearmar el circuito)", () => {
-    const sig = (x: number) => Number(x.toPrecision(6));
-    const out = [1, 7, 42, 4821, 12345].map((seed) => {
-      const { ex, b } = setup("salida", seed);
-      return {
-        seed,
-        prompts: ex.tasks.map((t) => t.prompt),
-        refs: ex.tasks.map((t) => {
-          const r = referenceFor(ex, t, b);
-          return [sig(r.value), sig(r.lo), sig(r.hi)];
-        }),
-      };
-    });
-    expect(out).toMatchInlineSnapshot(`
-      [
-        {
-          "prompts": [
-            "Medí la tensión sobre RB.",
-            "Medí la resistencia de RB.",
-            "Medí la corriente de colector Ic.",
-            "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)",
-          ],
-          "refs": [
-            [
-              4.71305,
-              4.70801,
-              4.71809,
-            ],
-            [
-              324795,
-              324793,
-              324797,
-            ],
-            [
-              0.00487991,
-              0.00475026,
-              0.00500956,
-            ],
-            [
-              336.286,
-              327.01,
-              345.6,
-            ],
-          ],
-          "seed": 1,
-        },
-        {
-          "prompts": [
-            "Medí la tensión sobre RB.",
-            "Medí la resistencia de RB.",
-            "Medí la corriente de colector Ic.",
-            "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)",
-          ],
-          "refs": [
-            [
-              7.06883,
-              7.06287,
-              7.07478,
-            ],
-            [
-              326542,
-              326537,
-              326547,
-            ],
-            [
-              0.00650089,
-              0.00637072,
-              0.00663105,
-            ],
-            [
-              300.306,
-              294.05,
-              306.582,
-            ],
-          ],
-          "seed": 7,
-        },
-        {
-          "prompts": [
-            "Medí la tensión sobre RB.",
-            "Medí la resistencia de RB.",
-            "Medí la corriente de colector Ic.",
-            "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)",
-          ],
-          "refs": [
-            [
-              3.74608,
-              3.74277,
-              3.7494,
-            ],
-            [
-              343733,
-              343731,
-              343735,
-            ],
-            [
-              0.00470668,
-              0.00460417,
-              0.0048092,
-            ],
-            [
-              431.87,
-              422.098,
-              441.675,
-            ],
-          ],
-          "seed": 42,
-        },
-        {
-          "prompts": [
-            "Medí la tensión sobre RB.",
-            "Medí la resistencia de RB.",
-            "Medí la corriente de colector Ic.",
-            "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)",
-          ],
-          "refs": [
-            [
-              5.55928,
-              5.55461,
-              5.56395,
-            ],
-            [
-              269195,
-              269192,
-              269198,
-            ],
-            [
-              0.00496551,
-              0.0048435,
-              0.00508751,
-            ],
-            [
-              240.441,
-              234.341,
-              246.561,
-            ],
-          ],
-          "seed": 4821,
-        },
-        {
-          "prompts": [
-            "Medí la tensión sobre RB.",
-            "Medí la resistencia de RB.",
-            "Medí la corriente de colector Ic.",
-            "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)",
-          ],
-          "refs": [
-            [
-              4.29214,
-              4.2888,
-              4.29549,
-            ],
-            [
-              271946,
-              271944,
-              271947,
-            ],
-            [
-              0.00391077,
-              0.00381943,
-              0.00400212,
-            ],
-            [
-              247.78,
-              241.808,
-              253.77,
-            ],
-          ],
-          "seed": 12345,
-        },
-      ]
-    `);
+    // Referencias (a 6 cifras) con el circuito como estaba antes de rearmarlo para el pote de 16 mm. Un armado
+    // eléctricamente igual pero con otros nodos (los puentes que sacan las patas de los potes) hace que Newton converja
+    // por otro camino: la diferencia queda dentro de su tolerancia (1e-6 por nodo, hasta ~2e-5 en una diferencia de
+    // nodos; con el rearmado, 5e-6), y un cable mal puesto mueve las referencias en porcentajes.
+    const before: { seed: number; prompts: string[]; refs: [number, number, number][] }[] = [
+      { seed: 1, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[4.71305, 4.70801, 4.71809], [324795, 324793, 324797], [0.00487991, 0.00475026, 0.00500956], [336.286, 327.01, 345.6]] },
+      { seed: 7, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[7.06883, 7.06287, 7.07478], [326542, 326537, 326547], [0.00650089, 0.00637072, 0.00663105], [300.306, 294.05, 306.582]] },
+      { seed: 42, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[3.74608, 3.74277, 3.7494], [343733, 343731, 343735], [0.00470668, 0.00460417, 0.0048092], [431.87, 422.098, 441.675]] },
+      { seed: 4821, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[5.55928, 5.55461, 5.56395], [269195, 269192, 269198], [0.00496551, 0.0048435, 0.00508751], [240.441, 234.341, 246.561]] },
+      { seed: 12345, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[4.29214, 4.2888, 4.29549], [271946, 271944, 271947], [0.00391077, 0.00381943, 0.00400212], [247.78, 241.808, 253.77]] },
+    ];
+    for (const want of before) {
+      const { ex, b } = setup("salida", want.seed);
+      expect(ex.tasks.map((t) => t.prompt)).toEqual(want.prompts);
+      ex.tasks.forEach((t, i) => {
+        const r = referenceFor(ex, t, b);
+        [r.value, r.lo, r.hi].forEach((x, k) => expect(Math.abs(x / want.refs[i][k] - 1), `semilla ${want.seed}, ${t.prompt} [${k}]`).toBeLessThan(1e-4));
+      });
+    }
   }, 60000);
 });

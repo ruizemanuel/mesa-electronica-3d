@@ -4,12 +4,14 @@ import { Bench } from "../sim/bench";
 import { BJT_MODELS, type BjtPin } from "../sim/bjt";
 import { capModel } from "../sim/capacitor";
 import { DIODE_MODELS } from "../sim/diode";
-import { POT_BODY, addPart, binPart, defaultPart, emptyFree, jumperArc, setPartValue, type TrayBin } from "../sim/freebuild";
+import { CIRCUITS, legHoles } from "../sim/circuits";
+import { POT_BODY, addPart, binPart, defaultPart, emptyFree, jumperArc, setPartValue, stripName, type TrayBin } from "../sim/freebuild";
 import { BAND_LAYOUT, Breadboard3D, bandTexture, buildAxial, buildDo41, buildJumperWire, resistorBodyGeometry, resistorDims, tapeLabels } from "./breadboard3d";
 import { buildCeramic } from "./cap3d";
 import { buildLed, glowOf, ledLegPoints, polylineLength } from "./diode3d";
 import { buildPot, buildTo92, potKnobAngle } from "./semis3d";
 import { MM, disposeTree } from "./util";
+import { BENCH_TOP, VIEWS } from "./world";
 
 /**
  * Canvas de mentira para armar texturas sin DOM (los tests corren en Node): el contexto acepta cualquier llamada y
@@ -401,6 +403,59 @@ describe("Pote de 16 mm (WH148)", () => {
     // el eje y la carcasa sí se seleccionan
     expect(hits(w.clone().add(new THREE.Vector3(0, 0, (POT_BODY.front + 13) * MM)))).toBe(true);
     expect(hits(w.clone().add(new THREE.Vector3(6 * MM, 0, 2 * MM)))).toBe(true);
+  });
+
+  it("en los circuitos guía, desde la vista Protoboard la carcasa de un pote no tapa lo que se mide", () => {
+    const eye = new THREE.Vector3(...VIEWS.protoboard.pos);
+    const ray = new THREE.Raycaster();
+    const hidden: string[] = [];
+    const guided = CIRCUITS.filter((c) => c.parts.some((p) => p.kind === "pot"));
+    expect(guided.map((c) => c.id).sort()).toEqual(["pote", "salida"]);
+    for (const c of guided) {
+      const bench = new Bench();
+      bench.loadCircuit(c.id);
+      const bb = new Breadboard3D();
+      bb.group.position.set(-0.02, BENCH_TOP, 0.1); // donde lo pone main.ts
+      bb.build(bench.circuit, bench);
+      bb.group.updateMatrixWorld(true);
+      const pots: THREE.Object3D[] = [];
+      bb.group.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && String(o.userData.pick).startsWith("pot:")) pots.push(o);
+      });
+      /** ¿Se ve el agujero (medio milímetro arriba de la superficie), o lo tapa un pote? */
+      const seen = (hole: string) => {
+        const p = bb.holeWorld(hole).add(new THREE.Vector3(0, 0.5 * MM, 0));
+        ray.set(eye, p.clone().sub(eye).normalize());
+        return !ray.intersectObjects(pots, false).some((h) => h.distance < p.distanceTo(eye) - 0.3 * MM);
+      };
+      const potStrips = new Set(c.parts.filter((p) => p.kind === "pot").flatMap((p) => legHoles(p).map(stripName)));
+      // las patas de las piezas (menos los potes) y las puntas de los puentes que no van a la tira de una pata de pote
+      for (const p of c.parts) if (p.kind !== "pot") for (const h of legHoles(p)) if (!seen(h)) hidden.push(`${c.id} ${p.id} ${h}`);
+      for (const j of c.jumpers) for (const h of [j.a, j.b]) if (!potStrips.has(stripName(h)) && !seen(h)) hidden.push(`${c.id} ${j.id} ${h}`);
+      // las tiras de las patas quedan detrás de la carcasa: cada pata que se usa sale por puentes puestos a una tira que se ve
+      const used = [...c.parts.flatMap((p) => legHoles(p)), ...c.jumpers.flatMap((j) => [j.a, j.b])].map(stripName);
+      for (const p of c.parts) {
+        if (p.kind !== "pot") continue;
+        for (const leg of legHoles(p)) {
+          const strip = stripName(leg);
+          if (used.filter((x) => x === strip).length < 2) continue; // pata suelta
+          const reach = new Set([strip]);
+          for (let grew = true; grew; ) {
+            grew = false;
+            for (const j of c.jumpers) {
+              if (j.present === false) continue;
+              const [sa, sb] = [stripName(j.a), stripName(j.b)];
+              if (reach.has(sa) !== reach.has(sb)) {
+                reach.add(sa).add(sb);
+                grew = true;
+              }
+            }
+          }
+          if ([...reach].every((x) => potStrips.has(x))) hidden.push(`${c.id} ${p.id} ${leg}: la tira no sale de atrás de la carcasa`);
+        }
+      }
+    }
+    expect(hidden).toEqual([]);
   });
 
   it("el eje gira sobre su propio eje: con el cursor hacia b, en sentido horario visto de frente", () => {

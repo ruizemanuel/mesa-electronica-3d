@@ -177,7 +177,7 @@ describe("Circuitos guía nuevos", () => {
     const p = b.pots.get("P1")!;
     expect(p.nominal).toBe(10e3);
     expect(p.pos).toBe(0.5);
-    const out = () => vab(op(b), "16h", "RB-:24");
+    const out = () => vab(op(b), "20h", "RB-:20");
     expect(out()).toBeCloseTo((5 * p.rWB) / p.r25, 3);
     b.setPot("P1", 0.2);
     expect(out()).toBeCloseTo((5 * p.rWB) / p.r25, 3);
@@ -230,7 +230,7 @@ describe("Circuitos guía nuevos", () => {
     expect(p.nominal).toBe(100e3);
     expect(p.pos).toBe(0.3);
     expect(Math.abs(p.r25 / 100e3 - 1)).toBeLessThanOrEqual(POT_TOLERANCE);
-    const out = vab(op(b), "16h", "RB-:24");
+    const out = vab(op(b), "20h", "RB-:20");
     expect(out).toBeCloseTo((5 * p.rWB) / p.r25, 3);
   });
 });

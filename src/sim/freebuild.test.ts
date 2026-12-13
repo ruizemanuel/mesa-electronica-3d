@@ -228,9 +228,9 @@ describe("Geometría del protoboard", () => {
     expect(o.get("RB-:28")).toBe("gen-");
     expect(o.get("20a")).toBeUndefined();
     const p = occupancy(CIRCUITS.find((c) => c.id === "pote")!);
-    expect(p.get("15j")).toBe("P1");
-    expect(p.get("RB-:16")).toBe("P1");
-    expect(p.has("15i")).toBe(false);
+    expect(p.get("25j")).toBe("P1");
+    expect(p.get("RB-:26")).toBe("P1");
+    expect(p.has("25i")).toBe(false);
   });
 
   it("overlaps marca los agujeros usados dos veces", () => {
@@ -284,7 +284,7 @@ describe("checkPlacement", () => {
     const rect = CIRCUITS.find((c) => c.id === "rectificador")!;
     expect(checkPlacement(rect, ["12a"])).toBe("El agujero 12a ya está ocupado por gen+.");
     const pote = CIRCUITS.find((c) => c.id === "pote")!;
-    expect(checkPlacement(pote, ["RB-:16"])).toBe("El agujero RB-:16 ya está ocupado por P1.");
+    expect(checkPlacement(pote, ["RB-:26"])).toBe("El agujero RB-:26 ya está ocupado por P1.");
   });
 
   it("con ignore, el ítem que se mueve no se ocupa a sí mismo ni cuenta para el tope", () => {
@@ -502,7 +502,7 @@ describe("Editar piezas", () => {
     const p = part<PotDef>(setPartValue(fc, "P1", { nominal: 50e3, pos: 0.9 }), "P1");
     expect(p.nominal).toBe(50e3);
     expect(p.pos).toBe(0.9);
-    expect(p.legs).toEqual({ a: "20j", w: "22j", b: "24j" });
+    expect(p.legs).toEqual({ a: "24j", w: "26j", b: "28j" });
     expect(part<PotDef>(setPartValue(fc, "P1", { pos: 7 }), "P1").pos).toBe(1);
     expect(part<PotDef>(setPartValue(fc, "P1", { pos: -1 }), "P1").pos).toBe(0);
     const zener = copyOf("zener");
@@ -780,7 +780,7 @@ describe("Copias", () => {
         expect([j.a, j.b, j.color, j.present ?? true], `${c.id}:${g.id}`).toEqual([g.a, g.b, g.color, g.present ?? true]);
       });
     }
-    expect(copyOf("pote").def.jumpers.map((j) => j.id)).toEqual(["J1", "J2", "J3", "J4", "JL"]);
+    expect(copyOf("pote").def.jumpers.map((j) => j.id)).toEqual(["J1", "J2", "J3", "J4", "JL", "J5", "JW"]);
   });
 
   it("la copia toma de la mesa el potenciómetro, los puentes, la fuente, el generador y el osciloscopio", () => {
@@ -795,7 +795,7 @@ describe("Copias", () => {
     expect(fc.def.vset).toBe(7.5);
     expect(fc.def.iset).toBe(0.25);
     const presentes = Object.fromEntries(fc.def.jumpers.map((j) => [j.id, j.present ?? true]));
-    expect(presentes).toEqual({ J1: false, J2: true, J3: true, J4: true, JL: false });
+    expect(presentes).toEqual({ J1: false, J2: true, J3: true, J4: true, JL: false, J5: true, JW: true });
 
     const r = new Bench();
     r.loadCircuit("rc");
