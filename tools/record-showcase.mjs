@@ -226,12 +226,17 @@ const SHOT = {
 };
 /** Estado inicial + calentamiento (compila shaders y asienta la simulación; no se graba). */
 async function warmup(shot) {
+  // la vista que fija la app al cargar un circuito (0,9 s) le ganaría a la cámara del guion en los primeros cuadros
+  const run = async (n) => {
+    for (let i = 0; i < n; i++) {
+      await page.clock.runFor(16);
+      await ev(() => window.__capture.frame(1 / 60));
+    }
+  };
+  await run(60);
   await cam(shot.pos, shot.target);
   await page.mouse.move(mouse[0], mouse[1]);
-  for (let i = 0; i < 20; i++) {
-    await page.clock.runFor(16);
-    await ev(() => window.__capture.frame(1 / 60));
-  }
+  await run(20);
 }
 
 /** Elige un circuito desde el panel, como lo haría alguien (reconstruye también el protoboard 3D). */
