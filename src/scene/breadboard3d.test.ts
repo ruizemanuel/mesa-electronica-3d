@@ -371,6 +371,38 @@ describe("Pote de 16 mm (WH148)", () => {
     expect(disposed).toEqual([]);
   });
 
+  it("se selecciona por la carcasa y el eje, no por el aire alrededor del eje (RB+ y la mesa de adelante quedan libres)", () => {
+    const bb = new Breadboard3D();
+    const [a, w, b] = legs(bb);
+    const pot = buildPot(10e3, a, w, b, false);
+    pot.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    const down = new THREE.Vector3(0, -1, 0);
+    /** ¿Un rayo vertical, desde 5 cm arriba de `p`, toca alguna malla del pote (visible o de selección)? */
+    const hits = (p: THREE.Vector3) => {
+      ray.set(p.clone().setY(p.y + 50 * MM), down);
+      return ray.intersectObject(pot.group, true).length > 0;
+    };
+    // los agujeros de RB+ a dos columnas del cursor quedan delante de la carcasa y al costado de la tuerca
+    expect(hits(bb.holeLocal("RB+:14"))).toBe(false);
+    expect(hits(bb.holeLocal("RB+:18"))).toBe(false);
+    // y se ven desde una cámara de frente, a 45°, centrada en el pote (como la vista Protoboard): el rayo pasa al costado del eje
+    for (const h of ["RB+:14", "RB+:18"]) {
+      const hole = bb.holeLocal(h);
+      const eye = new THREE.Vector3(w.x, hole.y + 120 * MM, hole.z + 120 * MM);
+      ray.set(eye, hole.clone().sub(eye).normalize());
+      const first = ray.intersectObject(pot.group, true)[0];
+      expect(first && first.distance < eye.distanceTo(hole) - 0.5 * MM, h).toBeFalsy();
+    }
+    // la mesa delante de la carcasa, a los costados del eje
+    const front = w.clone().add(new THREE.Vector3(0, 0, (POT_BODY.front + 6) * MM));
+    expect(hits(front.clone().add(new THREE.Vector3(7 * MM, 0, 0)))).toBe(false);
+    expect(hits(front.clone().add(new THREE.Vector3(-7 * MM, 0, 0)))).toBe(false);
+    // el eje y la carcasa sí se seleccionan
+    expect(hits(w.clone().add(new THREE.Vector3(0, 0, (POT_BODY.front + 13) * MM)))).toBe(true);
+    expect(hits(w.clone().add(new THREE.Vector3(6 * MM, 0, 2 * MM)))).toBe(true);
+  });
+
   it("el eje gira sobre su propio eje: con el cursor hacia b, en sentido horario visto de frente", () => {
     let fc = emptyFree(1);
     fc = addPart(fc, defaultPart(fc, "pot", ["14j", "16j", "18j"]));

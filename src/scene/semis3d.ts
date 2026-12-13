@@ -219,6 +219,7 @@ interface PotGeometries {
   slot: THREE.BufferGeometry;
   marking: THREE.BufferGeometry;
   hit: THREE.BufferGeometry;
+  hitShaft: THREE.BufferGeometry;
 }
 let potGeo: PotGeometries | null = null;
 /**
@@ -271,7 +272,10 @@ function potGeometries(): PotGeometries {
     knurl,
     slot: new THREE.BoxGeometry(POT_SLOT.w * MM, (shaftD + 0.1) * MM, (POT_SLOT.depth + 0.05) * MM).translate(0, 0, (tip + 0.05 - (POT_SLOT.depth + 0.05) / 2) * MM),
     marking,
-    hit: new THREE.BoxGeometry((can + 0.6) * MM, (axisH + r + 0.6) * MM, (back + tip + 0.6) * MM).translate(0, ((axisH + r + 0.6) / 2) * MM, ((tip - back) / 2) * MM),
+    // selección en dos cajas, la carcasa y el eje (del ancho del buje): una sola, hasta la punta del eje, taparía los
+    // agujeros de RB+ delante de la carcasa y la mesa a los costados del eje. Al frente, sin margen: RB+ está a 0,09 mm.
+    hit: new THREE.BoxGeometry((can + 0.6) * MM, (axisH + r + 0.6) * MM, (back + 0.3 + front) * MM).translate(0, ((axisH + r + 0.6) / 2) * MM, ((front - back - 0.3) / 2) * MM),
+    hitShaft: new THREE.BoxGeometry((bushD + 0.2) * MM, (bushD + 0.2) * MM, (tip - front + 0.3) * MM).translate(0, axisH * MM, ((front + tip + 0.3) / 2) * MM),
   };
   for (const g of Object.values(potGeo)) g.userData.shared = true;
   return potGeo;
@@ -358,7 +362,7 @@ export function buildPot(nominal: number, a: THREE.Vector3, w: THREE.Vector3, b:
   knob.position.y = POT.axisH * MM;
   knob.add(new THREE.Mesh(geo.shaft, mat.steel), new THREE.Mesh(geo.knurl, mat.steel), new THREE.Mesh(geo.slot, mat.dark));
   group.add(knob);
-  group.add(new THREE.Mesh(geo.hit, mat.hit));
+  group.add(new THREE.Mesh(geo.hit, mat.hit), new THREE.Mesh(geo.hitShaft, mat.hit));
   return { group, knob };
 }
 
