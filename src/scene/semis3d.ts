@@ -8,8 +8,8 @@ import { MM, canvasTexture, std } from "./util";
  * - TO-92: cápsula de epoxi en forma de D (Ø 4,8 mm, cara plana de 4,2 mm, 4,8 mm de alto), patas de
  *   0,45 mm a 1,27 mm que se abren hasta los agujeros. El pinout se lee mirando la cara plana con las
  *   patas hacia abajo, de izquierda a derecha: E-B-C en el 2N2222A, C-B-E en el BC547.
- * - Potenciómetro de 9 mm con eje vertical (tipo RV09): cuerpo de plástico con tapa metálica, tres
- *   patas a 2,5 mm al frente y perilla moleteada con la marca blanca, que recorre 300°.
+ * - Potenciómetro de 16 mm de una galleta (WH148): carcasa niquelada con la galleta marrón atrás, parado sobre
+ *   tres patas rectas a 5 mm, con buje roscado, tuerca y eje estriado con ranura que gira 300°.
  * - Zener DO-35: vidrio anaranjado con los dos tetones plateados adentro y la banda negra del cátodo.
  */
 
@@ -138,17 +138,31 @@ export function buildTo92(m: BjtModel, pins: Record<BjtPin, THREE.Vector3>, burn
 
 // ------------------------------------------------------------------ potenciómetro
 
-/** Recorrido de la perilla (300°, como los potenciómetros de carbón comunes). */
+/** Recorrido del eje (300°: el del Alpha de 16 mm; KLS no lo da para el WH148). */
 export const POT_TURN = (300 * Math.PI) / 180;
 /**
- * Ángulo de la perilla alrededor de +Y (antihorario visto desde arriba) para la posición del cursor. La
- * pata a es el tope antihorario: girar en sentido horario lleva el cursor hacia la pata b.
+ * Ángulo del eje alrededor de su propio eje (+Z del pote, hacia quien lo mira de frente) para la posición del cursor.
+ * Visto de frente la pata a queda a la izquierda y es el tope antihorario: girar en sentido horario lleva el cursor
+ * hacia la pata b, como en los potes reales. Con el cursor al medio, la ranura queda vertical.
  */
 export function potKnobAngle(pos: number): number {
   return -(pos - 0.5) * POT_TURN;
 }
 
-const POT = { w: 9.8, d: 9.6, h: 5.2, front: 0.9, pitch: 2.5, knobR: 4.6, knobH: 7 };
+/**
+ * Potenciómetro de 16 mm de una galleta, con patas rectas (KLS4-WH148, plano WH148-1B-φ4F), en mm. Se arma en el marco
+ * de las patas: X de a hacia b, Y hacia arriba desde el protoboard y Z hacia el frente, adonde mira el eje.
+ * - Carcasa Ø17 (`can`), de `back` detrás de la fila de patas (la tapa trasera) a `front` delante (la cara de montaje).
+ * - Eje a `axisH` de altura: la carcasa queda a 4 mm del protoboard.
+ * - Patas a 5 mm (en el protoboard, dos pasos de 2,54), en la placa de terminales de `board` de ancho.
+ * - Buje M7 × 0,75 de `bushL` de largo, con tuerca y arandela; eje de `shaftD` con `teeth` estrías, que termina
+ *   `shaftL` delante de la cara de montaje; traba antigiro de `lug` a `lugR` del centro.
+ * `can`, `front` y `back` TIENEN QUE COINCIDIR con `POT_BODY` de src/sim/freebuild.ts (la huella en el protoboard): un
+ * test de breadboard3d.test.ts lo controla.
+ */
+const POT = { can: 17, front: 8.8, back: 2.2, axisH: 12.5, board: 15, bushD: 7, bushL: 6.2, shaftD: 6, shaftL: 15, teeth: 18, lug: 2.8, lugR: 7.8 };
+/** Ranura del eje: el plano la dibuja sin cota; 1 mm de ancho y 6 de hondo son estimados de la foto. */
+const POT_SLOT = { w: 1, depth: 6 };
 
 /** Valor impreso como en los potenciómetros: B (lineal) y el valor con la K en lugar de la coma ("B4K7"). */
 function potMarking(nominal: number): string {
@@ -158,7 +172,7 @@ function potMarking(nominal: number): string {
 }
 
 const potFronts = new Map<string, THREE.CanvasTexture>();
-/** Valor impreso en el frente del pote. Uno por texto, compartido entre potes (`disposeTree` no lo libera). */
+/** Valor impreso arriba de la carcasa. Uno por texto, compartido entre potes (`disposeTree` no lo libera). */
 function potFrontTexture(text: string): THREE.CanvasTexture {
   const cached = potFronts.get(text);
   if (cached) return cached;
@@ -166,7 +180,7 @@ function potFrontTexture(text: string): THREE.CanvasTexture {
   tex.userData.shared = true;
   potFronts.set(text, tex);
   ctx.clearRect(0, 0, 256, 128);
-  ctx.fillStyle = "rgba(236,240,246,0.92)";
+  ctx.fillStyle = "rgba(28,30,34,0.9)";
   ctx.font = "700 64px Inter, Arial, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -174,76 +188,177 @@ function potFrontTexture(text: string): THREE.CanvasTexture {
   return tex;
 }
 
-let knurlTex: THREE.CanvasTexture | null = null;
-/** Moleteado de la perilla: rayas verticales alrededor (una sola, compartida: `disposeTree` no la libera). */
-function knurlTexture(): THREE.CanvasTexture {
-  if (knurlTex) return knurlTex;
-  const { ctx, tex } = canvasTexture(256, 32);
+let threadTex: THREE.CanvasTexture | null = null;
+/** Rosca del buje: una raya oscura por vuelta, repetida a lo largo (una sola, compartida). */
+function threadTexture(): THREE.CanvasTexture {
+  if (threadTex) return threadTex;
+  const { ctx, tex } = canvasTexture(8, 32);
   tex.userData.shared = true;
-  knurlTex = tex;
-  ctx.fillStyle = "#24262a";
-  ctx.fillRect(0, 0, 256, 32);
-  ctx.fillStyle = "#121315";
-  for (let x = 0; x < 256; x += 8) ctx.fillRect(x, 0, 3, 32);
-  tex.wrapS = THREE.RepeatWrapping;
+  threadTex = tex;
+  ctx.fillStyle = "#c2c6cc";
+  ctx.fillRect(0, 0, 8, 32);
+  ctx.fillStyle = "#6e7279";
+  ctx.fillRect(0, 22, 8, 7);
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, Math.round(POT.bushL / 0.75));
   return tex;
+}
+
+interface PotGeometries {
+  shell: THREE.BufferGeometry;
+  rear: THREE.BufferGeometry;
+  board: THREE.BufferGeometry;
+  rivet: THREE.BufferGeometry;
+  pin: THREE.BufferGeometry;
+  lug: THREE.BufferGeometry;
+  washer: THREE.BufferGeometry;
+  nut: THREE.BufferGeometry;
+  bush: THREE.BufferGeometry;
+  shaft: THREE.BufferGeometry;
+  knurl: THREE.BufferGeometry;
+  slot: THREE.BufferGeometry;
+  marking: THREE.BufferGeometry;
+  hit: THREE.BufferGeometry;
+}
+let potGeo: PotGeometries | null = null;
+/**
+ * Las geometrías del pote, ya ubicadas en su marco (las del eje, alrededor del eje: van en el grupo que gira). Se arman
+ * una vez y se comparten entre potes (`disposeTree` no las libera).
+ */
+function potGeometries(): PotGeometries {
+  if (potGeo) return potGeo;
+  const { can, front, back, axisH, board, bushD, bushL, shaftD, shaftL, teeth, lug, lugR } = POT;
+  const r = can / 2;
+  /** Cilindro de radio `rad` sobre el eje Z, de z0 a z1, a la altura y. */
+  const alongZ = (rad: number, z0: number, z1: number, y: number, seg = 48) =>
+    new THREE.CylinderGeometry(rad * MM, rad * MM, (z1 - z0) * MM, seg).rotateX(Math.PI / 2).translate(0, y * MM, ((z0 + z1) / 2) * MM);
+  // estriado: estrella de 18 dientes extruida sobre +Z, del final de la parte lisa a la punta
+  const tip = front + shaftL;
+  const knurlFrom = front + bushL + 1.6;
+  const star = new THREE.Shape();
+  for (let i = 0; i <= 2 * teeth; i++) {
+    const ang = (i / (2 * teeth)) * Math.PI * 2;
+    const rad = (i % 2 === 0 ? shaftD / 2 : shaftD / 2 - 0.28) * MM;
+    if (i === 0) star.moveTo(rad * Math.cos(ang), rad * Math.sin(ang));
+    else star.lineTo(rad * Math.cos(ang), rad * Math.sin(ang));
+  }
+  const knurl = new THREE.ExtrudeGeometry(star, { depth: (tip - knurlFrom) * MM, bevelEnabled: false }).translate(0, 0, knurlFrom * MM);
+  // valor impreso: un plano curvado sobre la carcasa, arriba y hacia el frente (el texto se lee de frente)
+  const R = r + 0.03;
+  const marking = new THREE.PlaneGeometry(7 * MM, 3.5 * MM, 16, 1);
+  const pos = marking.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const th = pos.getX(i) / (R * MM);
+    const along = pos.getY(i);
+    pos.setXYZ(i, R * MM * Math.sin(th), (axisH + R * Math.cos(th)) * MM, 4.2 * MM - along);
+  }
+  marking.computeVertexNormals();
+  potGeo = {
+    // carcasa niquelada hasta la galleta marrón, que es la tapa trasera
+    shell: alongZ(r, -0.4, front, axisH),
+    rear: alongZ(r - 0.1, -back, -0.4, axisH),
+    // placa de terminales: la parte de la galleta que baja hasta el asiento, con las patas remachadas
+    board: new THREE.BoxGeometry(board * MM, 9.2 * MM, 1.6 * MM).translate(0, 5.4 * MM, -1.2 * MM),
+    rivet: alongZ(0.8, -0.45, 0.15, 3, 16),
+    // pata plana de 1 × 0,3 mm, del remache hasta 3 mm adentro del agujero
+    pin: new THREE.BoxGeometry(1 * MM, 6.6 * MM, 0.3 * MM).translate(0, 0.3 * MM, 0),
+    lug: new THREE.BoxGeometry(2 * MM, 1 * MM, lug * MM).translate(0, (axisH + lugR) * MM, (front + lug / 2) * MM),
+    washer: alongZ(5, front, front + 0.5, axisH, 32),
+    // tuerca hexagonal de 9 mm entre caras
+    nut: alongZ(9 / Math.sqrt(3), front + 0.5, front + 2.5, axisH, 6),
+    bush: alongZ(bushD / 2, front, front + bushL, axisH, 32),
+    shaft: alongZ(shaftD / 2, front + bushL, knurlFrom, 0, 32),
+    knurl,
+    slot: new THREE.BoxGeometry(POT_SLOT.w * MM, (shaftD + 0.1) * MM, (POT_SLOT.depth + 0.05) * MM).translate(0, 0, (tip + 0.05 - (POT_SLOT.depth + 0.05) / 2) * MM),
+    marking,
+    hit: new THREE.BoxGeometry((can + 0.6) * MM, (axisH + r + 0.6) * MM, (back + tip + 0.6) * MM).translate(0, ((axisH + r + 0.6) / 2) * MM, ((tip - back) / 2) * MM),
+  };
+  for (const g of Object.values(potGeo)) g.userData.shared = true;
+  return potGeo;
+}
+
+interface PotMaterials {
+  nickel: THREE.Material;
+  brown: THREE.Material;
+  tin: THREE.Material;
+  steel: THREE.Material;
+  thread: THREE.Material;
+  dark: THREE.Material;
+  hit: THREE.Material;
+}
+let potMat: PotMaterials | null = null;
+/** Materiales del pote, compartidos entre potes (`disposeTree` no los libera). */
+function potMaterials(): PotMaterials {
+  if (potMat) return potMat;
+  potMat = {
+    nickel: std("#c4c8cd", 0.32, 0.85),
+    brown: std("#6e4120", 0.75),
+    tin: std("#d3d5d8", 0.35, 0.8),
+    steel: std("#b6bac0", 0.28, 0.9),
+    thread: new THREE.MeshStandardMaterial({ map: threadTexture(), roughness: 0.35, metalness: 0.85 }),
+    dark: std("#141518", 0.6),
+    hit: new THREE.MeshBasicMaterial({ visible: false }),
+  };
+  for (const m of Object.values(potMat)) m.userData.shared = true;
+  return potMat;
+}
+
+const potPrints = new Map<string, THREE.MeshBasicMaterial>();
+/** Material del valor impreso, uno por texto y compartido. */
+function potPrintMaterial(text: string): THREE.MeshBasicMaterial {
+  let m = potPrints.get(text);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ map: potFrontTexture(text), transparent: true, depthWrite: false });
+    m.userData.shared = true;
+    potPrints.set(text, m);
+  }
+  return m;
 }
 
 export interface Pot3D {
   group: THREE.Group;
-  /** Perilla: se gira con potKnobAngle alrededor de su +Y. */
+  /** Eje: se gira con potKnobAngle alrededor de su +Z (el eje del pote). */
   knob: THREE.Group;
 }
 
 /**
- * Potenciómetro con las patas a, w y b en los agujeros (`a`, `w`, `b`, en el marco del protoboard). El
- * frente de las patas mira hacia donde a queda a la izquierda; el cuerpo se extiende hacia atrás.
- * `hidden`: sin el valor impreso (modo ejercicio).
+ * Potenciómetro de 16 mm (WH148) con las patas a, w y b en los agujeros (`a`, `w`, `b`, en el marco del protoboard),
+ * parado sobre el protoboard. El eje mira hacia donde a queda a la izquierda; la carcasa llega 2,2 mm detrás de las
+ * patas y 8,8 delante. `hidden`: sin el valor impreso (modo ejercicio).
  */
 export function buildPot(nominal: number, a: THREE.Vector3, w: THREE.Vector3, b: THREE.Vector3, hidden = false): Pot3D {
+  const geo = potGeometries();
+  const mat = potMaterials();
   const group = new THREE.Group();
   const f = rowFrame(a, b);
   group.position.copy(f.mid);
   group.quaternion.copy(f.quaternion);
-  const { w: W, d: D, h: H, front, pitch, knobR, knobH } = POT;
-  const zc = front - D / 2;
-  const base = 0.4;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(W * MM, H * MM, D * MM), std("#1f4fa8", 0.6));
-  body.position.set(0, (base + H / 2) * MM, zc * MM);
-  group.add(body);
-  const plate = new THREE.Mesh(new THREE.BoxGeometry((W - 0.2) * MM, 0.4 * MM, (D - 0.2) * MM), std("#b9bec6", 0.35, 0.85));
-  plate.position.set(0, (base + H + 0.2) * MM, zc * MM);
-  group.add(plate);
+  const can = new THREE.Group();
+  can.name = "can";
+  can.add(new THREE.Mesh(geo.shell, mat.nickel), new THREE.Mesh(geo.rear, mat.brown));
+  group.add(can, new THREE.Mesh(geo.board, mat.brown), new THREE.Mesh(geo.lug, mat.nickel), new THREE.Mesh(geo.washer, mat.steel));
+  group.add(new THREE.Mesh(geo.nut, mat.steel), new THREE.Mesh(geo.bush, mat.thread));
+  // patas rectas: bajan de los remaches de la placa a los agujeros
+  for (const hole of [a, w, b]) {
+    const p = toLocal(f, hole);
+    const pin = new THREE.Mesh(geo.pin, mat.tin);
+    pin.position.set(p.x, 0, p.z);
+    const rivet = new THREE.Mesh(geo.rivet, mat.tin);
+    rivet.position.set(p.x, 0, p.z);
+    group.add(pin, rivet);
+  }
   if (!hidden) {
-    const print = new THREE.Mesh(new THREE.PlaneGeometry(6 * MM, 3 * MM), new THREE.MeshBasicMaterial({ map: potFrontTexture(potMarking(nominal)), transparent: true, depthWrite: false }));
-    print.position.set(0, (base + H * 0.55) * MM, (front + 0.02) * MM);
+    const print = new THREE.Mesh(geo.marking, potPrintMaterial(potMarking(nominal)));
+    print.name = "marking";
     group.add(print);
   }
-  // eje y perilla
-  const top = base + H + 0.4;
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(3.2 * MM, 3.4 * MM, 1.2 * MM, 24), std("#3a3d42", 0.5));
-  collar.position.set(0, (top + 0.6) * MM, zc * MM);
-  group.add(collar);
+  // eje: gira alrededor de su eje (Z), con el origen sobre él
   const knob = new THREE.Group();
-  knob.position.set(0, (top + 1.2) * MM, zc * MM);
-  const side = new THREE.MeshStandardMaterial({ map: knurlTexture(), roughness: 0.55 });
-  const cap = std("#2e3136", 0.4);
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(knobR * 0.92 * MM, knobR * MM, knobH * MM, 32), [side, cap, cap]);
-  cyl.position.y = (knobH / 2) * MM;
-  knob.add(cyl);
-  // marca blanca en el techo, que apunta hacia atrás (−Z) con el cursor al medio
-  const mark = new THREE.Mesh(new THREE.BoxGeometry(0.8 * MM, 0.3 * MM, knobR * 0.75 * MM), new THREE.MeshBasicMaterial({ color: "#f2f2f2" }));
-  mark.position.set(0, (knobH + 0.1) * MM, -knobR * 0.45 * MM);
-  knob.add(mark);
+  knob.name = "shaft";
+  knob.position.y = POT.axisH * MM;
+  knob.add(new THREE.Mesh(geo.shaft, mat.steel), new THREE.Mesh(geo.knurl, mat.steel), new THREE.Mesh(geo.slot, mat.dark));
   group.add(knob);
-  // patas: salen de abajo del cuerpo, junto al frente, y bajan a los agujeros
-  [a, w, b].forEach((hole, i) => {
-    const from = new THREE.Vector3((i - 1) * pitch * MM, (base + 0.1) * MM, (front - 0.9) * MM);
-    group.add(lead(from, toLocal(f, hole), 0.3));
-  });
-  const hit = new THREE.Mesh(new THREE.BoxGeometry((W + 1) * MM, (top + knobH + 1.5) * MM, (D + 1) * MM), new THREE.MeshBasicMaterial({ visible: false }));
-  hit.position.set(0, ((top + knobH + 1.5) / 2) * MM, zc * MM);
-  group.add(hit);
+  group.add(new THREE.Mesh(geo.hit, mat.hit));
   return { group, knob };
 }
 

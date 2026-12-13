@@ -35,8 +35,8 @@ const ROWS: { bins: TrayBin[]; widths: number[] }[] = [
 ];
 /** Franja de la etiqueta, contra el frente de cada compartimento (lo que tapa la pared de adelante queda libre). */
 const LABEL = { gap: 2.4, depth: 5.6 };
-/** Alto de la zona de selección de cada compartimento (por encima de la pieza más alta, el pote con la perilla). */
-const HIT_H = 17;
+/** Alto de la zona de selección de cada compartimento (por encima de la pieza más alta, el pote parado: 21 mm). */
+const HIT_H = 23;
 
 interface Cell {
   bin: TrayBin;
@@ -71,6 +71,9 @@ function layout(): Cell[] {
 /** Punto de la goma (en m, en el marco de la bandeja) donde se clava una pata. */
 const at = (x: number, z: number) => new THREE.Vector3(x * MM, T.foam * MM, z * MM);
 const PITCH = 2.54;
+/** Del pote de 16 mm (ver `buildPot`): cuánto llega el dorso detrás de las patas y la punta del eje delante (mm). */
+const POT_BACK = 2.2;
+const POT_SHAFT_TIP = 8.8 + 15;
 
 /** Las piezas de muestra de un compartimento, clavadas en la goma con los mismos constructores del protoboard. */
 function samples(c: Cell): THREE.Group {
@@ -106,16 +109,14 @@ function samples(c: Cell): THREE.Group {
       g.add(to92("BC547B", x - 6.5), to92("2N2222A", x + 6.5));
       break;
     }
-    case "pot":
-      // las patas al frente y el cuerpo hacia atrás, como en el protoboard
-      for (const [dx, nominal] of [
-        [-8, 10e3],
-        [8, 1e3],
-      ]) {
-        const z = zb + 9;
-        g.add(buildPot(nominal, at(x + dx - PITCH, z), at(x + dx, z), at(x + dx + PITCH, z)).group);
-      }
+    case "pot": {
+      // uno solo y de costado: del dorso a la punta del eje mide 26 mm, más que el fondo libre hasta la etiqueta.
+      // Las patas van en fila hacia el fondo (a adelante) y el eje mira a la derecha, centrado en el compartimento.
+      const xp = x - (POT_SHAFT_TIP - POT_BACK) / 2;
+      const zc = (c.z0 + c.z1 - LABEL.gap - LABEL.depth) / 2;
+      g.add(buildPot(10e3, at(xp, zc + 2 * PITCH), at(xp, zc), at(xp, zc - 2 * PITCH)).group);
       break;
+    }
     case "jumper":
       for (const [span, z, color] of [
         [3, zb - 1, WIRE.red],

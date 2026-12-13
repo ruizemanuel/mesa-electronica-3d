@@ -4,11 +4,11 @@ import { Bench } from "../sim/bench";
 import { BJT_MODELS, type BjtPin } from "../sim/bjt";
 import { capModel } from "../sim/capacitor";
 import { DIODE_MODELS } from "../sim/diode";
-import { addPart, binPart, defaultPart, emptyFree, jumperArc, setPartValue, type TrayBin } from "../sim/freebuild";
+import { POT_BODY, addPart, binPart, defaultPart, emptyFree, jumperArc, setPartValue, type TrayBin } from "../sim/freebuild";
 import { BAND_LAYOUT, Breadboard3D, bandTexture, buildAxial, buildDo41, buildJumperWire, resistorBodyGeometry, resistorDims, tapeLabels } from "./breadboard3d";
 import { buildCeramic } from "./cap3d";
 import { buildLed, glowOf, ledLegPoints, polylineLength } from "./diode3d";
-import { buildPot, buildTo92 } from "./semis3d";
+import { buildPot, buildTo92, potKnobAngle } from "./semis3d";
 import { MM, disposeTree } from "./util";
 
 /**
@@ -256,8 +256,8 @@ describe("Fantasma al colocar", () => {
       ["bjt", ["5e", "6e", "7e"]],
       ["bjt", ["14e", "13e", "12e"]],
       ["bjt", ["29e"]],
-      ["pot", ["20f", "21f", "22f"]],
-      ["pot", ["22a", "21a", "20a"]],
+      ["pot", ["20f", "22f", "24f"]],
+      ["pot", ["24a", "22a", "20a"]],
       ["jumper", ["3a", "RT+:10"]],
       ["jumper", ["5j", "15j"]],
       ["resistor", ["20i", "24i"]],
@@ -278,9 +278,9 @@ describe("Fantasma al colocar", () => {
     bb.showGhost({ bin: "bjt", holes: ["14e", "13e", "12e"], ok: false });
     expect(geometries(bb).size).toBe(to92.size);
     for (const g of geometries(bb)) expect(to92.has(g)).toBe(true);
-    bb.showGhost({ bin: "pot", holes: ["20f", "21f", "22f"], ok: true });
+    bb.showGhost({ bin: "pot", holes: ["20f", "22f", "24f"], ok: true });
     const pot = geometries(bb);
-    bb.showGhost({ bin: "pot", holes: ["3a", "4a", "5a"], ok: true });
+    bb.showGhost({ bin: "pot", holes: ["3a", "5a", "7a"], ok: true });
     for (const g of geometries(bb)) expect(pot.has(g)).toBe(true);
     // volver al TO-92: el que ya estaba armado
     bb.showGhost({ bin: "bjt", holes: ["20j", "21j", "22j"], ok: true });
@@ -305,5 +305,85 @@ describe("Fantasma al colocar", () => {
     expect(mat.color.getHexString()).toBe(new THREE.Color("#e0261c").getHexString());
     bb.showGhost(null);
     expect(ghostMeshes(bb)).toHaveLength(0);
+  });
+});
+
+describe("Pote de 16 mm (WH148)", () => {
+  beforeAll(stubCanvas);
+  afterAll(() => vi.unstubAllGlobals());
+  /** Las patas en 14j, 16j y 18j, en el marco del protoboard. */
+  const legs = (bb: Breadboard3D) => ["14j", "16j", "18j"].map((h) => bb.holeLocal(h)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+  /** Caja exacta (por vértices) de un objeto, en el marco del pote: X a lo ancho, Y arriba (0 en el protoboard), Z hacia el eje. */
+  function localBox(root: THREE.Object3D, obj: THREE.Object3D): THREE.Box3 {
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    obj.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const pos = m.geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv));
+    });
+    return box;
+  }
+  const geos = (root: THREE.Object3D): THREE.BufferGeometry[] => {
+    const out: THREE.BufferGeometry[] = [];
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) out.push((o as THREE.Mesh).geometry);
+    });
+    return out;
+  };
+
+  it("la carcasa mide lo que la huella de freebuild (POT_BODY) y queda a 4 mm del protoboard", () => {
+    const [a, w, b] = legs(new Breadboard3D());
+    const pot = buildPot(10e3, a, w, b, false);
+    const can = pot.group.getObjectByName("can");
+    expect(can).toBeDefined();
+    const box = localBox(pot.group, can!);
+    expect(Math.abs(box.max.x - box.min.x - POT_BODY.w * MM)).toBeLessThan(0.1 * MM);
+    expect(Math.abs((box.max.x + box.min.x) / 2)).toBeLessThan(0.05 * MM); // centrada en la pata del medio
+    expect(Math.abs(box.min.z + POT_BODY.back * MM)).toBeLessThan(0.1 * MM);
+    expect(Math.abs(box.max.z - POT_BODY.front * MM)).toBeLessThan(0.1 * MM);
+    expect(Math.abs(box.min.y - 4 * MM)).toBeLessThan(0.2 * MM);
+    // el eje sale de la carcasa hacia el frente, a 12,5 mm de alto, y termina 15 mm delante de la cara de montaje
+    const shaft = localBox(pot.group, pot.knob);
+    expect(Math.abs((shaft.max.y + shaft.min.y) / 2 - 12.5 * MM)).toBeLessThan(0.1 * MM);
+    expect(Math.abs(shaft.max.z - (POT_BODY.front + 15) * MM)).toBeLessThan(0.1 * MM);
+  });
+
+  it("en modo ejercicio no lleva el valor impreso", () => {
+    const [a, w, b] = legs(new Breadboard3D());
+    expect(buildPot(10e3, a, w, b, true).group.getObjectByName("marking")).toBeUndefined();
+    expect(buildPot(10e3, a, w, b, false).group.getObjectByName("marking")).toBeDefined();
+  });
+
+  it("dos potes usan las mismas geometrías, y disposeTree no las libera", () => {
+    const [a, w, b] = legs(new Breadboard3D());
+    const p1 = buildPot(10e3, a, w, b, false);
+    const p2 = buildPot(1e6, a, w, b, false);
+    const g1 = geos(p1.group);
+    expect(new Set(geos(p2.group))).toEqual(new Set(g1));
+    for (const g of g1) expect(g.userData.shared, g.type).toBe(true);
+    const disposed: string[] = [];
+    for (const g of g1) g.addEventListener("dispose", () => disposed.push(g.type));
+    disposeTree(p1.group);
+    expect(disposed).toEqual([]);
+  });
+
+  it("el eje gira sobre su propio eje: con el cursor hacia b, en sentido horario visto de frente", () => {
+    let fc = emptyFree(1);
+    fc = addPart(fc, defaultPart(fc, "pot", ["14j", "16j", "18j"]));
+    const bench = new Bench();
+    bench.loadCircuit(fc.def);
+    const bb = new Breadboard3D();
+    bb.build(bench.circuit, bench);
+    bench.setPot("P1", 1);
+    bb.syncPot(bench.pots.get("P1")!);
+    const shaft = bb.group.getObjectByName("shaft")!;
+    expect(shaft.rotation.z).toBeCloseTo(potKnobAngle(1), 9);
+    expect(shaft.rotation.z).toBeLessThan(0); // alrededor de +Z (hacia quien mira de frente): negativo es horario
+    expect(shaft.rotation.x).toBe(0);
+    expect(shaft.rotation.y).toBe(0);
   });
 });

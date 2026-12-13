@@ -560,9 +560,9 @@ export class Breadboard3D {
     const three = bin === "bjt" || bin === "pot";
     // las de dos patas y los puentes con las dos en el mismo agujero no tienen forma: alcanza con el marcador
     if (holes.length === 0 || (!three && (holes.length < 2 || holes[0] === holes[1]))) return;
-    // primera y última pata, en mm (con una sola, el TO-92 y el pote siguen en las dos columnas siguientes)
+    // primera y última pata, en mm (con una sola, el TO-92 sigue en las dos columnas siguientes y el pote en la n+2 y la n+4)
     const first = holeMM(holes[0]);
-    const last = three ? (holes.length >= 3 ? holeMM(holes[2]) : { x: first.x + 2 * P, z: first.z }) : holeMM(holes[1]);
+    const last = three ? (holes.length >= 3 ? holeMM(holes[2]) : { x: first.x + (bin === "pot" ? 4 : 2) * P, z: first.z }) : holeMM(holes[1]);
     const dx = last.x - first.x;
     const dz = last.z - first.z;
     const span = GHOST_FIXED.has(bin) ? 0 : Math.hypot(dx, dz);
@@ -589,7 +589,7 @@ export class Breadboard3D {
    */
   private buildGhost(bin: TrayBin, span: number, arc: number): THREE.Group {
     const three = bin === "bjt" || bin === "pot";
-    const half = ((three ? 2 * P : GHOST_FIXED.has(bin) ? P : span) / 2) * MM;
+    const half = ((bin === "pot" ? 4 * P : three ? 2 * P : GHOST_FIXED.has(bin) ? P : span) / 2) * MM;
     const y = BB_H * MM;
     const a = new THREE.Vector3(-half, y, 0);
     const b = new THREE.Vector3(half, y, 0);
@@ -847,14 +847,14 @@ export class Breadboard3D {
     shadows(o.group, true, false);
     tag(o.group, `pot:${part.id}`);
     o.key = this.potKey(part);
-    o.knob.rotation.y = potKnobAngle(part.pos);
+    o.knob.rotation.z = potKnobAngle(part.pos);
   }
-  /** Gira la perilla a la posición del cursor (y reconstruye si cambió el valor). */
+  /** Gira el eje a la posición del cursor (y reconstruye si cambió el valor). */
   syncPot(part: PotPart): void {
     const o = this.potObjs.get(part.id);
     if (!o) return;
     if (o.key !== this.potKey(part)) this.makePotMeshes(o, part);
-    o.knob.rotation.y = potKnobAngle(part.pos);
+    o.knob.rotation.z = potKnobAngle(part.pos);
   }
   /** Agujeros [a, cursor, b]. */
   potHoles(id: string): [string, string, string] | null {
