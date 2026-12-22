@@ -16,7 +16,7 @@ describe("Bode", () => {
     const b = { f: 20000, db: -26, deg: null };
     expect(bodeSlope(a, b)).toBeCloseTo(-19, 9);
     expect(bodeSlope(b, a)).toBeCloseTo(-19, 9);
-    // media década (×√10) con −10 dB: −20 dB/década
+    // Media década (×√10) con −10 dB.
     expect(bodeSlope({ f: 1000, db: 0, deg: null }, { f: 1000 * Math.sqrt(10), db: -10, deg: null })).toBeCloseTo(-20, 9);
     expect(bodeSlope(a, { f: 2000, db: -9, deg: null })).toBeNull();
   });
@@ -40,7 +40,7 @@ describe("Bode", () => {
       expect(p.db).toBeCloseTo(-10 * Math.log10(1 + x * x), 3);
       expect(p.deg!).toBeCloseTo((-Math.atan(x) * 180) / Math.PI, 2);
     });
-    // no toca el banco del alumno: el generador sigue apagado
+    // El banco del alumno no se toca.
     expect(b.gen.output).toBe(false);
   });
 

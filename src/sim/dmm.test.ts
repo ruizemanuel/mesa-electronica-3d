@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { Multimeter, RANGES, accuracyOf, autoRanges, type Dial } from "./dmm";
 import { Rng } from "./rng";
 
-/** Lectura del multímetro para un valor verdadero `x` (como si integrara una ventana de 1 s). */
 function read(d: Multimeter, x: number): number | null {
   d.updateFrom(1, { duration: 1, vMean: x, vAcRms: x, iMa: x, iA: x }, true);
   return d.display.value;
@@ -15,9 +14,9 @@ describe("Multímetro: especificación", () => {
     expect(autoRanges("VDC", 12.3).map((r) => r.fs)).toEqual([60]);
     expect(autoRanges("mA", 0.0089).map((r) => r.fs)).toEqual([0.06]);
     expect(autoRanges("OHM", 2200).map((r) => r.fs)).toEqual([6e3]);
-    // ±(0,5 % + 2 díg.) en el rango de 6 V: 0,5 % de 4,703 V + 2 mV
+    // ±(0,5 % + 2 díg.) en el rango de 6 V: 0,5 % de 4,703 V + 2 mV.
     expect(accuracyOf(RANGES.VDC[0], 4.703)).toBeCloseTo(0.025515, 9);
-    // ±(0,8 % + 3 díg.) en 60 mA: 0,8 % de 8,9 mA + 3 × 10 µA
+    // ±(0,8 % + 3 díg.) en 60 mA: 0,8 % de 8,9 mA + 3 × 10 µA.
     expect(accuracyOf(RANGES.mA[0], 0.0089)).toBeCloseTo(0.0001012, 9);
   });
 
@@ -30,12 +29,12 @@ describe("Multímetro: especificación", () => {
         const d = new Multimeter(new Rng(cal * 7 + 1), cal);
         RANGES[dial].forEach((r, i) => {
           for (let k = 0; k < 40; k++) {
-            // sobre todo lecturas chicas (40 a 700 cuentas), donde pesan los dígitos
+            // Sobre todo lecturas chicas (de 40 a 700 cuentas), donde pesan los dígitos.
             const counts = k < 36 ? rng.uniform(40, 700) : rng.uniform(700, 0.98 * r.maxCounts);
             const x = counts * r.res;
-            if (i > 0 && x <= RANGES[dial][i - 1].maxCounts * RANGES[dial][i - 1].res) continue; // lo mostraría el rango anterior
+            if (i > 0 && x <= RANGES[dial][i - 1].maxCounts * RANGES[dial][i - 1].res) continue; // Lo mostraría el rango anterior.
             d.setDial("OFF");
-            d.setDial(dial); // la llave recién girada arranca desde el rango más chico
+            d.setDial(dial); // La llave recién girada arranca desde el rango más chico.
             const v = read(d, x);
             if (v === null) continue;
             const tol = accuracyOf(d.display.range!, x);
@@ -45,7 +44,7 @@ describe("Multímetro: especificación", () => {
         });
       }
     }
-    // el error usa buena parte del margen: no es un instrumento ideal (con la calibración anterior llegaba a 1,11)
+    // El error usa buena parte del margen: no es un instrumento ideal.
     expect(worst).toBeGreaterThan(0.6);
   });
 });

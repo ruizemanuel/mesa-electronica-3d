@@ -7,15 +7,13 @@ import { Bench } from "./bench";
 import { netOfHole } from "./circuits";
 import { Transient } from "./transient";
 
-/**
- * Física del transistor bipolar contra soluciones independientes del solver: las ecuaciones del modelo
- * evaluadas a mano con Vbe y Vce impuestas por fuentes ideales, una polarización resuelta por bisección,
- * el transitorio contra la continua y la ganancia de pequeña señal contra el modelo híbrido-π.
- */
+// Contra soluciones independientes del solver: las ecuaciones evaluadas a mano, una polarización por bisección, el
+// transitorio contra la continua y la ganancia contra el híbrido-π.
+
 const VT = VT_25;
 const close = (a: number, b: number, rel = 1e-6, abs = 1e-15) => expect(Math.abs(a - b), `${a} vs ${b}`).toBeLessThanOrEqual(Math.abs(b) * rel + abs);
 
-/** Ebers-Moll de libro (modelo de transporte), sin Early ni alta inyección. */
+/** De libro: sin Early ni alta inyección. */
 const EM: BjtParams = { is: 1e-14, bf: 150, br: 5 };
 function ebersMoll(p: BjtParams, vbe: number, vbc: number) {
   const iF = p.is * (Math.exp(vbe / VT) - 1);
@@ -23,7 +21,7 @@ function ebersMoll(p: BjtParams, vbe: number, vbc: number) {
   return { ic: iF - iR - iR / p.br, ib: iF / p.bf + iR / p.br };
 }
 
-/** Gummel-Poon de continua (como el .model de SPICE), escrito de nuevo a partir de las ecuaciones. */
+/** Escrito de nuevo a partir de las ecuaciones: no comparte código con el solver. */
 function gummelPoon(p: BjtParams, vbe: number, vbc: number) {
   const nf = p.nf ?? 1;
   const nr = p.nr ?? 1;
@@ -37,14 +35,13 @@ function gummelPoon(p: BjtParams, vbe: number, vbc: number) {
   return { ic: (cbe - cbc) / qb - cbc / p.br - cbcn, ib: cbe / p.bf + cben + cbc / p.br + cbcn };
 }
 
-/** Transistor con Vbe y Vce impuestas por fuentes ideales (sin resistencias): Ic e Ib salen de las fuentes. */
 function forced(p: BjtParams, vbe: number, vce: number, pnp = false) {
   const s = pnp ? -1 : 1;
   const net = new Netlist().v("VB", "b", "0", s * vbe).v("VC", "c", "0", s * vce).q("Q1", "c", "b", "0", { ...p, pnp });
   return solve(net, "0");
 }
 
-// 2N2222A: modelo SPICE de la hoja de datos de Fairchild (sin las capacidades)
+// Modelo SPICE de la hoja de datos de Fairchild, sin las capacidades.
 const Q2N2222A: BjtParams = { is: 14.34e-15, bf: 255.9, br: 6.092, ise: 14.34e-15, ne: 1.307, nc: 2, vaf: 74.03, ikf: 0.2847, rb: 10, rc: 1 };
 
 describe("BJT en continua (MNA)", () => {
@@ -52,15 +49,14 @@ describe("BJT en continua (MNA)", () => {
     for (const [vbe, vce] of [
       [0.6, 5],
       [0.7, 2],
-      [0.72, 0.1], // saturación: la juntura B-C también conduce
-      [0.3, 3], // casi cortado
+      [0.72, 0.1], // Saturación: la juntura B-C también conduce.
+      [0.3, 3],
     ]) {
       const sol = forced(EM, vbe, vce);
       const ref = ebersMoll(EM, vbe, vbe - vce);
       close(sol.icQ("Q1"), ref.ic, 1e-6, 1e-16);
       close(sol.ibQ("Q1"), ref.ib, 1e-6, 1e-16);
-      // las mismas corrientes las entregan las fuentes (KCL en los terminales), más el gmin de SPICE
-      // (1 pS de cada nodo a masa y en paralelo con cada juntura)
+      // Las fuentes entregan además el gmin de SPICE: 1 pS de cada nodo a masa y en paralelo con cada juntura.
       close(-sol.iV("VC"), ref.ic, 1e-6, 1e-11);
       close(-sol.iV("VB"), ref.ib, 1e-6, 1e-11);
       close(sol.pQ("Q1"), ref.ic * vce + ref.ib * vbe, 1e-6, 1e-16);
@@ -72,7 +68,7 @@ describe("BJT en continua (MNA)", () => {
     for (const [vbe, vce] of [
       [0.62, 10],
       [0.66, 1],
-      [0.8, 5], // alta inyección: β cae
+      [0.8, 5], // Alta inyección: β cae.
       [0.75, 0.15],
     ]) {
       const sol = forced(p, vbe, vce);
@@ -80,7 +76,7 @@ describe("BJT en continua (MNA)", () => {
       close(sol.icQ("Q1"), ref.ic, 1e-6, 1e-15);
       close(sol.ibQ("Q1"), ref.ib, 1e-6, 1e-15);
     }
-    // Early: la corriente de colector crece con Vce a Vbe constante, ≈ (1 − Vbc/VAF)
+    // Early: a Vbe constante, Ic crece con Vce como ≈ (1 − Vbc/VAF).
     const a = forced(p, 0.62, 2).icQ("Q1");
     const b = forced(p, 0.62, 12).icQ("Q1");
     expect(b / a).toBeCloseTo((1 + (12 - 0.62) / 74.03) / (1 + (2 - 0.62) / 74.03), 3);
@@ -114,7 +110,7 @@ describe("BJT en continua (MNA)", () => {
     const b = solve(outer, "0");
     for (const n of ["b", "c"]) close(a.v(n), b.v(n), 1e-7, 1e-9);
     close(a.icQ("Q1"), b.icQ("Q1"), 1e-7, 1e-12);
-    // la potencia incluye la de las resistencias internas (en bornes del transistor)
+    // En bornes, la potencia incluye la de las resistencias internas.
     close(a.pQ("Q1"), b.pQ("Q1") + b.pR("rb") + b.pR("rc") + b.pR("re"), 1e-6, 1e-12);
   });
 
@@ -123,7 +119,7 @@ describe("BJT en continua (MNA)", () => {
     const vcc = 10;
     const RB = 470e3;
     const RC = 1000;
-    // dado Vbe, Vce sale de vce = Vcc − Ic(vbe, vce)·RC (monótona en vce); Vbe sale de Ib = (Vcc − Vbe)/RB
+    // A mano: dado Vbe, Vce sale de Vcc − Ic·RC (monótona en Vce), y Vbe de Ib = (Vcc − Vbe)/RB.
     const vceAt = (vbe: number) => {
       let lo = 0;
       let hi = vcc;
@@ -210,7 +206,7 @@ describe("BJT en pequeña señal (AC)", () => {
     const net = new Netlist().v("VCC", "vcc", "0", 12).v("VIN", "b", "0", vbe).r("RC", "vcc", "c", RC).q("Q1", "c", "b", "0", p);
     const op = solve(net, "0");
     const vce = op.v("c");
-    // derivadas numéricas de las ecuaciones (independientes de los estampados del solver)
+    // Derivadas numéricas de las ecuaciones: no dependen de los estampados del solver.
     const ic = (be: number, ce: number) => gummelPoon(p, be, be - ce).ic;
     const dv = 1e-6;
     const gm = (ic(vbe + dv, vce) - ic(vbe - dv, vce)) / (2 * dv);
@@ -219,16 +215,15 @@ describe("BJT en pequeña señal (AC)", () => {
     const gain = ac.v("c");
     expect(gain.re).toBeLessThan(0);
     close(mag(gain), (gm * RC) / (1 + go * RC), 1e-4);
-    // gm ≈ Ic / Vt en activa directa (n = 1)
+    // gm ≈ Ic / Vt en activa directa, con n = 1.
     expect(gm / (op.icQ("Q1") / VT)).toBeCloseTo(1, 1);
   });
 });
 
 describe("BJT con la temperatura", () => {
-  // SPICE: BF(T) = BF·(T/T0)^XTB e ISE(T) = ISE·(T/T0)^−XTB·(IS(T)/IS)^(1/NE), así que a Ic constante
-  // toda la corriente de base se divide por (T/T0)^XTB. Con XTB = 1,5, de 25 a 125 °C: (398,15 / 298,15)^1,5
-  // = 1,543, lo que muestran las curvas de hFE de las hojas de datos. La Ib se elige para que la Ic sea la
-  // misma (2 mA) en frío y en caliente.
+  // SPICE: BF(T) = BF·(T/T0)^XTB e ISE(T) = ISE·(T/T0)^−XTB·(IS(T)/IS)^(1/NE): a Ic constante, toda la Ib se divide
+  // por (T/T0)^XTB. Con XTB = 1,5, de 25 a 125 °C da (398,15 / 298,15)^1,5 = 1,543, lo que muestran las curvas de hFE
+  // de las hojas de datos.
   for (const type of ["BC547B", "2N2222A"] as BjtType[]) {
     it(`${type}: a Ic constante, hFE a 125 °C ≈ 1,5 veces la de 25 °C`, () => {
       const q = new BjtPart("Q", type, new Rng(1));
@@ -237,7 +232,7 @@ describe("BJT con la temperatura", () => {
       const hfeAt = (tempC: number) => {
         q.tempC = tempC;
         const p = q.params();
-        // bisección de Ib (en escala logarítmica) hasta Ic = 2 mA con Vce = 5 V
+        // La misma Ic (2 mA) en frío y en caliente, porque β depende de ella.
         let lo = 1e-7;
         let hi = 1e-4;
         for (let i = 0; i < 60; i++) {
@@ -271,7 +266,7 @@ describe("Curva de salida (Ic contra Vce con Ib fija)", () => {
       const vbe = (lo + hi) / 2;
       close(got[k], gummelPoon(p, vbe, vbe - vce).ic, 1e-6, 1e-12);
     });
-    // la forma de libro: casi cero en el origen, sube en saturación y en activa crece apenas (Early)
+    // Casi cero en el origen, sube en saturación y en activa crece apenas, por el Early.
     expect(got[0]).toBeLessThan(0.5 * got[6]);
     expect(got[6] / got[4]).toBeGreaterThan(1.05);
     expect(got[6] / got[4]).toBeLessThan(1.15);
@@ -293,11 +288,11 @@ describe("Curva de salida (Ic contra Vce con Ib fija)", () => {
 describe("Región de trabajo (para la tabla del panel)", () => {
   it("NPN: corte sin corriente, saturado con Vce chica, activo, y activo inverso con Vce < 0 (C y E cambiados)", () => {
     expect(bjtRegion({ vce: 5, ic: 0.4e-9 })).toBe("en corte");
-    expect(bjtRegion({ vce: -3, ic: -2e-7 })).toBe("en corte"); // sin corriente manda el corte, de cualquier lado
+    expect(bjtRegion({ vce: -3, ic: -2e-7 })).toBe("en corte"); // Sin corriente manda el corte, de cualquier lado.
     expect(bjtRegion({ vce: 0.12, ic: 9.5e-3 })).toBe("saturado");
     expect(bjtRegion({ vce: 0.29, ic: 1e-3 })).toBe("saturado");
     expect(bjtRegion({ vce: 4.6, ic: 2.1e-3 })).toBe("activo");
-    // dado vuelta en una llave: el emisor físico quedó del lado de la carga, Vce = −3,7 V y la corriente entra por E
+    // Dado vuelta en una llave: el emisor queda del lado de la carga, Vce = −3,7 V y la corriente entra por E.
     expect(bjtRegion({ vce: -3.7, ic: -1.6e-3 })).toBe("activo inverso");
     expect(bjtRegion({ vce: -0.05, ic: -4e-3 })).toBe("activo inverso");
   });

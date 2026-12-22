@@ -4,15 +4,12 @@ import { NODE, RANGES } from "../dmm";
 import { comma, formatValue, type Band, type DmmMeas, type Mistake, type Reference, type TaskSpec, type Unit } from "./format";
 import { RAILS_V, UNIT_OF, asBuilt, cool, dmmRead, dmmTol, holesOf, inBands, isResistor, mk, target } from "./twin";
 
-// ------------------------------------------------------------------ referencias: multímetro
-
 const netOfTarget = (h: string): string => (h === "psu+" || h === "psu-" ? h : h === "psuGnd" ? "psu:gnd" : netOfHole(h));
 
 function elementLabel(id: string): string {
   return id.startsWith("LED") ? "el LED" : id;
 }
 
-/** Tensiones y corrientes de cada componente sin el multímetro (para los errores típicos). */
 function plainSolution(tw: Bench, vset: number) {
   asBuilt(tw, vset, true);
   cool(tw);
@@ -26,7 +23,6 @@ function plainSolution(tw: Bench, vset: number) {
       const isR = isResistor(def, id);
       return { id, holes: [a, b] as [string, string], v: Math.abs(sol.vab(netOfHole(a), netOfHole(b))), i: Math.abs(isR ? sol.iR(id) : diodeI(sol, tw.diodes.get(id)!)) };
     }),
-    /** Tensiones y corrientes de los transistores: Vbe y Vce (con su explicación), Ic e Ib. */
     bjts: partsOf(def, "bjt")
       .filter((q) => sol.hasBjt(q.id))
       .map((q) => {
@@ -84,7 +80,7 @@ export function dmmReference(tw: Bench, meas: DmmMeas, vset: number): Reference 
     }
     add(p.supplyI, "Esa es la corriente total, la que entrega la fuente.");
   } else {
-    // medido en el circuito: con los otros caminos en paralelo, o con la fuente encendida
+    // Medido en el circuito: con los otros caminos en paralelo, o con la fuente encendida.
     const holes = holesOf(def, meas.element);
     for (const on of [false, true]) {
       asBuilt(tw, vset, on);
@@ -106,7 +102,6 @@ export function dmmReference(tw: Bench, meas: DmmMeas, vset: number): Reference 
   return { value: (lo + hi) / 2, lo, hi, bands: [band], tol, mistakes };
 }
 
-/** Lectura del óhmetro (autorango, ratiométrico) en el gemelo tal como está; null si da OL. */
 function ohmmeter(tw: Bench): number | null {
   const ranges = RANGES.OHM;
   for (let i = 0; i < ranges.length; i++) {
@@ -133,7 +128,7 @@ export function calcReference(tw: Bench, spec: Extract<TaskSpec, { kind: "calc" 
   const unit: Unit = spec.what === "Req" ? "Ω" : "W";
   const name = (m: DmmMeas["m"]) => (m === "V" ? "voltímetro" : m === "I" ? "amperímetro" : "óhmetro");
   const tol = `${comma((ta.tol / A.cold) * 100, 2)} % del ${name(spec.a.m)} + ${comma((tb.tol / B.cold) * 100, 2)} % del ${name(spec.b.m)} = ±${comma(rel * 100, 1)} % (en una cuenta, las exactitudes relativas se suman) → ±${formatValue(rel * hi, unit, 2)}`;
-  // P = V²/R e I²·R, con R medida aparte: también valen
+  // P también sale de V²/R y de I²·R, con R medida aparte.
   if (spec.element && spec.what === "P") {
     const R = dmmRead(tw, { m: "R", element: spec.element }, vset);
     const tr = dmmTol("R", R.cold).tol / R.cold;

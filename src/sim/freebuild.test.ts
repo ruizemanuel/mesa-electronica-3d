@@ -40,7 +40,6 @@ import {
   type FreeCircuit,
 } from "./freebuild";
 
-/** Copia libre de un circuito guía, como la que arma «Editar una copia». */
 function copyOf(id: string, seed = 123): FreeCircuit {
   const b = new Bench();
   b.loadCircuit(id);
@@ -59,7 +58,6 @@ const resistor = (id: string, a: string, b: string): ResistorDef => ({
   sample: 1,
 });
 const pot = (id: string, a: string, w: string, b: string): PotDef => ({ kind: "pot", id, legs: { a, w, b }, nominal: 10000, sample: 1 });
-/** Circuito libre con el tope de 60 puentes. */
 function full(): FreeCircuit {
   let fc = emptyFree(1);
   for (let c = 1; c <= 30; c++) {
@@ -88,7 +86,7 @@ describe("Geometría del protoboard", () => {
   });
 
   it("en los circuitos guía, ni los puentes ni las piezas de dos patas pasan por encima de la carcasa de un pote", () => {
-    // en pasos y en el marco de cada pote (u a lo ancho, v hacia el eje), con la caja de POT_BODY agrandada 0,2 pasos
+    // En pasos y en el marco de cada pote (u a lo ancho, v hacia el eje), con la caja de POT_BODY agrandada 0,2 pasos.
     const m = 0.2;
     const half = POT_BODY.w / 2 / 2.54 + m;
     const front = POT_BODY.front / 2.54 + m;
@@ -115,7 +113,6 @@ describe("Geometría del protoboard", () => {
         for (const [id, h1, h2] of segs) {
           const s1 = local(h1);
           const s2 = local(h2);
-          // el segmento entra en la caja si alguno de sus 200 puntos cae adentro
           const dentro = Array.from({ length: 201 }, (_, i) => i / 200).some((t) => {
             const u = s1.u + (s2.u - s1.u) * t;
             const v = s1.v + (s2.v - s1.v) * t;
@@ -137,19 +134,19 @@ describe("Geometría del protoboard", () => {
   });
 
   it("la huella del pote es la carcasa de buildPot en cada fila, con las patas en 14, 16 y 18", () => {
-    // a mano, con los y de las filas (a 0 … e 4, f 7 … j 11, RT+ −2,5, RB− 13,5, RB+ 14,5) y la carcasa (17 mm de
-    // ancho, de 2,2 mm detrás a 8,8 mm delante de las patas): de y − 0,866 a y + 3,465 pasos y de la columna 12,65 a
-    // la 19,35. En la fila de las patas tapa las columnas 13 a 19; en los rieles no hay agujeros en la 13 ni en la 19.
+    // A mano, con la y de las filas (a 0 … e 4, f 7 … j 11, RT+ −2,5, RB− 13,5, RB+ 14,5) y la carcasa de 17 mm de ancho,
+    // de 2,2 mm detrás a 8,8 mm delante de las patas: de y − 0,866 a y + 3,465 pasos y de la columna 12,65 a la 19,35. En
+    // la fila de las patas tapa las columnas 13 a 19; en los rieles no hay agujeros en la 13 ni en la 19.
     const tapa: Record<string, string[]> = {
       a: ["b", "c", "d"],
       b: ["c", "d", "e"],
       c: ["d", "e"],
       d: ["e"],
-      e: ["f"], // d (y = 3) queda 0,13 pasos afuera
+      e: ["f"], // d (y = 3) queda 0,13 pasos afuera.
       f: ["g", "h", "i"],
       g: ["h", "i", "j"],
       h: ["i", "j"],
-      i: ["j"], // RB− (y = 13,5) queda 0,035 pasos afuera
+      i: ["j"], // RB− (y = 13,5) queda 0,035 pasos afuera.
       j: ["RB-"],
     };
     const todas = [13, 14, 15, 16, 17, 18, 19];
@@ -160,7 +157,7 @@ describe("Geometría del protoboard", () => {
       expect(fp.every(isValidHole), `patas en ${row}`).toBe(true);
       expect(new Set(fp).size, `patas en ${row}`).toBe(fp.length);
     }
-    // con las patas en j: 12 agujeros, y quedan libres la fila i y el riel + de abajo
+    // Quedan libres la fila i y el riel + de abajo.
     const j = footprint(pot("P1", "14j", "16j", "18j"));
     expect(j).toHaveLength(12);
     expect(j).not.toContain("16i");
@@ -168,12 +165,12 @@ describe("Geometría del protoboard", () => {
   });
 
   it("la huella sigue a la carcasa si el pote está girado, y solo cuenta los agujeros que existen", () => {
-    // con a en la columna mayor el pote está girado 180°: la carcasa va hacia el riel + de arriba (RT− queda afuera)
+    // Con a en la columna mayor el pote está girado 180°: la carcasa va hacia el riel + de arriba, y RT− queda afuera.
     const arriba = footprint(pot("P1", "18a", "16a", "14a"));
     expect(arriba).toHaveLength(12);
     expect([...arriba].sort()).toEqual([...[13, 14, 15, 16, 17, 18, 19].map((c) => `${c}a`), ...[14, 15, 16, 17, 18].map((c) => `RT+:${c}`)].sort());
     expect([...footprint(pot("P1", "18j", "16j", "14j"))].sort()).toEqual(COLS([13, 14, 15, 16, 17, 18, 19], ["g", "h", "i", "j"]));
-    // en el borde: lo que cae fuera del protoboard no cuenta, y la carcasa tapa RB-:2, el pin de la fuente
+    // Lo que cae fuera del protoboard no cuenta, y la carcasa tapa RB−:2, el pin de la fuente.
     const borde = footprint(pot("P1", "1j", "3j", "5j"));
     expect(borde.every(isValidHole)).toBe(true);
     expect([...borde].sort()).toEqual([...COLS([1, 2, 3, 4, 5, 6], ["j"]), ...[2, 3, 4, 5, 6].map((c) => `RB-:${c}`)].sort());
@@ -239,32 +236,32 @@ describe("Geometría del protoboard", () => {
     fc = addPart(fc, defaultPart(fc, "resistor", ["14d", "14g"]));
     const dup: CircuitDef = { ...fc.def, jumpers: [{ id: "J1", a: "14d", b: "20a", color: WIRE.red }] };
     expect(overlaps(dup)).toEqual(["14d"]);
-    // un pote encima de la pata de otra pieza: la huella también cuenta
+    // La huella del pote también cuenta.
     const sobre: CircuitDef = { ...fc.def, parts: [resistor("R1", "15j", "20j"), pot("P1", "14j", "16j", "18j")] };
     expect(overlaps(sobre)).toEqual(["15j"]);
   });
 });
 
 describe("checkPlacement", () => {
-  const ohm = () => copyOf("ohm").def; // R1 14d–14g, J1 RT+:14–14a, J2 14j–RB-:14
+  const ohm = () => copyOf("ohm").def; // R1 14d–14g, J1 RT+:14–14a, J2 14j–RB-:14.
 
   it("da el mensaje exacto", () => {
     const def = ohm();
     expect(checkPlacement(def, ["20a", "22a"])).toBeNull();
     expect(checkPlacement(def, ["31a", "22a"])).toBe("Fuera del protoboard.");
-    expect(checkPlacement(def, ["RT+:7"])).toBe("Fuera del protoboard."); // sin agujero de riel en la columna 7
+    expect(checkPlacement(def, ["RT+:7"])).toBe("Fuera del protoboard."); // No hay agujero de riel en la columna 7.
     expect(checkPlacement(def, ["14d", "20a"])).toBe("El agujero 14d ya está ocupado por R1.");
     expect(checkPlacement(def, ["20a", "RT+:14"])).toBe("El agujero RT+:14 ya está ocupado por J1.");
     expect(checkPlacement(def, ["20a", "20a"])).toBe("Las dos patas no pueden ir en el mismo agujero.");
     expect(checkPlacement(def, ["1a", "12a"])).toBe("Demasiado largo: las patas no llegan (máx. 10 agujeros).");
-    expect(checkPlacement(def, ["1a", "11a"])).toBeNull(); // justo 10 pasos
+    expect(checkPlacement(def, ["1a", "11a"])).toBeNull(); // Justo 10 pasos.
     const lleno = full();
     expect(lleno.def.jumpers).toHaveLength(LIMITS.items);
     expect(checkPlacement(lleno.def, ["1e", "1f"])).toBe("Llegaste al máximo de 60 piezas y puentes.");
   });
 
   it("los agujeros de los pines de la fuente (RT+:2 y RB−:2) están ocupados por la fuente", () => {
-    // los cables de la fuente terminan en un pin clavado ahí (PSU_PIN): ni una pata ni un puente entran
+    // Los cables de la fuente terminan en un pin clavado ahí: no entran ni una pata ni un puente.
     expect(PSU_PIN).toEqual({ "psu+": "RT+:2", "psu-": "RB-:2" });
     for (const h of Object.values(PSU_PIN)) expect(checkPlacement(emptyFree(1).def, [h])).toMatch(/la fuente/);
     const fc = emptyFree(1);
@@ -275,11 +272,11 @@ describe("checkPlacement", () => {
     expect(occupancy(fc.def).get("RB-:2")).toBe("la fuente");
     expect(() => addJumper(fc, "RT+:2", "2a")).toThrow("El agujero RT+:2 ya está ocupado por la fuente.");
     expect(() => setGenClip(fc, "neg", "RB-:2")).toThrow("ocupado por la fuente");
-    // los otros agujeros de esos rieles siguen libres, y un link con una pata en el pin no valida
+    // Los otros agujeros de esos rieles siguen libres.
     expect(checkPlacement(fc.def, ["RT+:3", "3a"], undefined, { jumper: true })).toBeNull();
     const linked: FreeCircuit = { ...fc, def: { ...fc.def, jumpers: [{ id: "J1", a: "RT+:2", b: "2a", color: WIRE.red }] } };
     expect(validateFree(linked)).toBe("El agujero RT+:2 está ocupado por más de una pieza.");
-    // ningún circuito guía usa esos agujeros: sus copias siguen validando (los links ?ejercicio= no pasan por acá)
+    // Ningún circuito guía usa esos agujeros: sus copias siguen validando.
     for (const c of CIRCUITS) expect(overlaps(c), c.id).toEqual([]);
   });
 
@@ -297,8 +294,8 @@ describe("checkPlacement", () => {
     expect(checkPlacement(def, ["14d", "14g"], "J1")).toBe("El agujero 14d ya está ocupado por R1.");
     expect(checkPlacement(def, ["14a"], "gen+")).toBe("El agujero 14a ya está ocupado por J1.");
     const lleno = full();
-    expect(checkPlacement(lleno.def, ["1e", "1f"], "J1")).toBeNull(); // mover uno no suma ítems
-    expect(checkPlacement(lleno.def, ["1e"], "gen+")).toBeNull(); // las pinzas no son ítems
+    expect(checkPlacement(lleno.def, ["1e", "1f"], "J1")).toBeNull(); // Mover uno no suma ítems.
+    expect(checkPlacement(lleno.def, ["1e"], "gen+")).toBeNull(); // Las pinzas no son ítems.
   });
 
   it("los puentes no tienen tope de largo", () => {
@@ -331,7 +328,7 @@ describe("Ids, valores por defecto y alta de piezas", () => {
     fc = addJumper(fc, "6a", "6b");
     expect(fc.def.jumpers[0].id).toBe("J1");
     expect(nextId(fc.def, "J")).toBe("J2");
-    // todos cumplen el formato del link
+    // El formato que exige el link.
     for (const id of ["R1", "LED12", "Q60", "J59"]) expect(ID_RE.test(id)).toBe(true);
   });
 
@@ -343,7 +340,7 @@ describe("Ids, valores por defecto y alta de piezas", () => {
     expect(defaultPart(fc, "led", ["2a", "2b"])).toEqual({ kind: "diode", id: "LED1", legs: { a: "2a", k: "2b" }, type: "led-rojo", sample: 7 });
     expect(defaultPart(fc, "diode", ["3a", "3b"])).toEqual({ kind: "diode", id: "D1", legs: { a: "3a", k: "3b" }, type: "1N4007", sample: 7 });
     expect(defaultPart(fc, "capacitor", ["4a", "4b"])).toEqual({ kind: "capacitor", id: "C1", legs: { a: "4a", b: "4b" }, nominal: 100e-9, sample: 7 });
-    // BC547B: C-B-E de izquierda a derecha, con la primera pata en la columna más chica
+    // C-B-E de izquierda a derecha, con la primera pata en la columna más chica.
     expect(defaultPart(fc, "bjt", ["5f", "6f", "7f"])).toEqual({ kind: "bjt", id: "Q1", legs: { c: "5f", b: "6f", e: "7f" }, type: "BC547B", sample: 7 });
     expect(defaultPart(fc, "pot", ["8f", "10f", "12f"])).toEqual({ kind: "pot", id: "P1", legs: { a: "8f", w: "10f", b: "12f" }, nominal: 10000, pos: 0.5, sample: 7 });
   });
@@ -380,13 +377,12 @@ describe("Ids, valores por defecto y alta de piezas", () => {
     expect(fc.nextSample).toBe(1);
     expect(fc2.def.parts).toHaveLength(1);
     expect(fc2.nextSample).toBe(2);
-    // el siguiente ya sale con otra muestra
     const p2 = defaultPart(fc2, "resistor", ["16d", "16g"]);
     expect(p2.sample).toBe(2);
-    // al volver a clavar una pieza movida con su muestra vieja, el contador no baja
+    // Al volver a clavar una pieza movida, con su muestra vieja, el contador no baja.
     const fc3 = addPart(addPart(fc2, p2), { ...resistor("R3", "20d", "20g"), sample: 1 });
     expect(fc3.nextSample).toBe(3);
-    // mutar la pieza que se pasó no cambia el circuito
+    // Mutar la pieza que se pasó no cambia el circuito.
     (p as ResistorDef).legs.a = "1a";
     expect(part<ResistorDef>(fc2, "R1").legs.a).toBe("14d");
   });
@@ -399,9 +395,9 @@ describe("Ids, valores por defecto y alta de piezas", () => {
     expect(() => addPart(fc, resistor("R9", "1a", "13a"))).toThrow("Demasiado largo: las patas no llegan (máx. 10 agujeros).");
     expect(() => addJumper(fc, "14g", "20a")).toThrow("El agujero 14g ya está ocupado por R1.");
     expect(() => addJumper(fc, "3a", "3a")).toThrow("Las dos patas no pueden ir en el mismo agujero.");
-    // un puente puede ser largo
+    // Un puente puede ser largo.
     expect(addJumper(fc, "1a", "30a").def.jumpers).toHaveLength(1);
-    // una pieza que no cabe en el protoboard no deja rastro
+    // Una pieza que no cabe en el protoboard no deja rastro.
     expect(fc.def.parts).toHaveLength(1);
   });
 });
@@ -413,14 +409,13 @@ describe("Puentes", () => {
     expect(fc.def.jumpers[0].color).toBe(WIRE.red);
     fc = addJumper(fc, "8a", "RB-:8");
     expect(fc.def.jumpers[1].color).toBe(WIRE.black);
-    // los dos sin riel: amarillo, verde, azul, naranja y de nuevo amarillo
     const colores: string[] = [];
     for (let c = 10; c <= 18; c += 2) {
       fc = addJumper(fc, `${c}a`, `${c}b`);
       colores.push(fc.def.jumpers[fc.def.jumpers.length - 1].color);
     }
     expect(colores).toEqual([WIRE.yellow, WIRE.green, WIRE.blue, WIRE.orange, WIRE.yellow]);
-    // si un extremo va a un riel +, rojo aunque el otro vaya a un riel −
+    // Con un extremo en un riel +, rojo aunque el otro vaya a un riel −.
     expect(jumperColor(fc.def, "RT+:20", "RB-:20")).toBe(WIRE.red);
     expect(jumperColor(fc.def, "RB+:20", "20a")).toBe(WIRE.red);
     expect(jumperColor(fc.def, "RT-:20", "20a")).toBe(WIRE.black);
@@ -432,8 +427,7 @@ describe("Puentes", () => {
     const largos = ["6a", "8a", "12a", "20a", "30a"].map((h) => jumperArc("5a", h));
     for (let i = 1; i < largos.length; i++) expect(largos[i]).toBeGreaterThan(largos[i - 1]);
     expect(largos[0]).toBeGreaterThan(0);
-    expect(largos[largos.length - 1]).toBeLessThan(30); // mm: un cable razonable
-    // un puente de arriba abajo en la misma columna es más largo que uno al lado
+    expect(largos[largos.length - 1]).toBeLessThan(30); // En mm: un cable razonable.
     expect(jumperArc("5a", "5j")).toBeGreaterThan(jumperArc("5a", "6a"));
   });
 
@@ -447,29 +441,25 @@ describe("Puentes", () => {
 
 describe("Editar piezas", () => {
   it("flipPart intercambia a/k, a/b solo en el electrolítico y c/e", () => {
-    const rect = copyOf("rectificador"); // D1 12d→12g, C1 electrolítico 12i/13i
+    const rect = copyOf("rectificador"); // D1 12d→12g y C1, electrolítico, 12i/13i.
     const d = part<DiodeDef>(flipPart(rect, "D1"), "D1");
     expect(d.legs).toEqual({ a: "12g", k: "12d" });
     expect(part<CapacitorDef>(flipPart(rect, "C1"), "C1").legs).toEqual({ a: "13i", b: "12i" });
-    // y no cambia el original
     expect(part<DiodeDef>(rect, "D1").legs).toEqual({ a: "12d", k: "12g" });
-    // dos veces vuelve a donde estaba
     expect(part<DiodeDef>(flipPart(flipPart(rect, "D1"), "D1"), "D1").legs).toEqual({ a: "12d", k: "12g" });
 
-    // el cerámico no tiene polaridad
+    // El cerámico no tiene polaridad.
     const rc = copyOf("rc");
     expect(part<CapacitorDef>(flipPart(rc, "C1"), "C1").legs).toEqual({ a: "14e", b: "14f" });
-    // un resistor tampoco
     expect(part<ResistorDef>(flipPart(rc, "R1"), "R1").legs).toEqual({ a: "8d", b: "14d" });
 
     const llave = copyOf("llave");
     expect(part<BjtDef>(flipPart(llave, "Q1"), "Q1").legs).toEqual({ c: "15f", b: "14f", e: "13f" });
-    // el LED de la llave (a: 12i, k: 13i)
     expect(part<DiodeDef>(flipPart(llave, "LED1"), "LED1").legs).toEqual({ a: "13i", k: "12i" });
   });
 
   it("setPartValue de BC547B a 2N2222A intercambia C y E en las patas; replacePart da sample nuevo; setPartValue lo conserva", () => {
-    const llave = copyOf("llave"); // Q1: C 13f, B 14f, E 15f; nextSample = 5
+    const llave = copyOf("llave"); // Q1: C 13f, B 14f, E 15f; nextSample = 5.
     const q0 = part<BjtDef>(llave, "Q1");
     expect(q0.legs).toEqual({ c: "13f", b: "14f", e: "15f" });
     const a = setPartValue(llave, "Q1", { type: "2N2222A" });
@@ -478,24 +468,21 @@ describe("Editar piezas", () => {
     expect(qa.legs).toEqual({ c: "15f", b: "14f", e: "13f" });
     expect(qa.sample).toBe(q0.sample);
     expect(a.nextSample).toBe(llave.nextSample);
-    // pasar al mismo tipo no toca las patas, y volver al BC547B las restituye
     expect(part<BjtDef>(setPartValue(a, "Q1", { type: "2N2222A" }), "Q1").legs).toEqual(qa.legs);
     expect(part<BjtDef>(setPartValue(a, "Q1", { type: "BC547B" }), "Q1").legs).toEqual(q0.legs);
-    // el original queda como estaba
     expect(q0.type).toBe("BC547B");
 
     const r = replacePart(llave, "Q1");
     expect(part<BjtDef>(r, "Q1").sample).toBe(llave.nextSample);
     expect(r.nextSample).toBe(llave.nextSample + 1);
-    // las otras no cambian de muestra
     for (const id of ["RC", "RB", "LED1"]) expect(part(r, id).sample).toBe(part(llave, id).sample);
     expect(part<BjtDef>(r, "Q1").legs).toEqual(q0.legs);
-    // cambiar el valor después de reemplazar conserva la muestra nueva
+    // Cambiar el tipo después de reemplazar conserva la muestra nueva.
     expect(part<BjtDef>(setPartValue(r, "Q1", { type: "2N2222A" }), "Q1").sample).toBe(llave.nextSample);
   });
 
   it("setPartValue cambia el valor de cada tipo de pieza y conserva la muestra", () => {
-    const fc = copyOf("salida"); // RC 100 Ω ±1 %, RB, Q1, P2, P1
+    const fc = copyOf("salida"); // RC 100 Ω ±1 %, RB, Q1, P2, P1.
     const rc0 = part<ResistorDef>(fc, "RC");
     const a = part<ResistorDef>(setPartValue(fc, "RC", { nominal: 2200 }), "RC");
     expect(a.spec).toEqual({ nominal: 2200, tolerance: 0.01, power: 0.25 });
@@ -511,9 +498,8 @@ describe("Editar piezas", () => {
     const zener = copyOf("zener");
     expect(part<DiodeDef>(setPartValue(zener, "DZ1", { type: "1N4007" }), "DZ1").type).toBe("1N4007");
     expect(part<CapacitorDef>(setPartValue(copyOf("rc"), "C1", { nominal: 47e-6 }), "C1").nominal).toBe(47e-6);
-    // un tipo que no es de la pieza se ignora
+    // Un tipo que no es de la pieza se ignora.
     expect(part<DiodeDef>(setPartValue(zener, "DZ1", { type: "BC547B" }), "DZ1").type).toBe("BZX79-C5V1");
-    // un id que no existe no cambia nada
     expect(setPartValue(fc, "X9", { nominal: 1 })).toBe(fc);
   });
 
@@ -524,11 +510,9 @@ describe("Editar piezas", () => {
     expect(sin.def.parts).toHaveLength(0);
     expect(occupancy(sin.def).has("14d")).toBe(false);
     expect(checkPlacement(sin.def, ["14d", "14g"])).toBeNull();
-    // los puentes también
     const sinJ = removeItem(fc, "J1");
     expect(sinJ.def.jumpers.map((j) => j.id)).toEqual(["J2"]);
     expect(checkPlacement(sinJ.def, ["RT+:14"])).toBeNull();
-    // el original no se toca; un id desconocido no cambia nada
     expect(fc.def.parts).toHaveLength(1);
     expect(fc.def.jumpers).toHaveLength(2);
     expect(removeItem(fc, "X9")).toBe(fc);
@@ -543,15 +527,12 @@ describe("Pinzas del generador y datos del circuito", () => {
     expect(fc.def.gen).toEqual({ pos: "12a", neg: "RB-:28", wave: "sine", freq: 1000, vpp: 1, offset: 0 });
     expect(occupancy(fc.def).get("12a")).toBe("gen+");
     expect(() => addJumper(fc, "12a", "13a")).toThrow("El agujero 12a ya está ocupado por gen+.");
-    // mover la pinza a otro agujero libera el anterior
     const mov = setGenClip(fc, "pos", "20a");
     expect(mov.def.gen!.pos).toBe("20a");
     expect(occupancy(mov.def).has("12a")).toBe(false);
-    // dejarla en el mismo lugar no es un choque consigo misma
+    // Dejarla en el mismo lugar no es un choque consigo misma.
     expect(setGenClip(fc, "pos", "12a").def.gen!.pos).toBe("12a");
-    // no entra en un agujero ocupado por otra cosa (ni por la otra pinza)
     expect(() => setGenClip(fc, "pos", "RB-:28")).toThrow("El agujero RB-:28 ya está ocupado por gen-.");
-    // soltarla deja el generador con la otra pinza y sin la clave
     const suelta = setGenClip(fc, "pos", null);
     expect(suelta.def.gen).toEqual({ neg: "RB-:28", wave: "sine", freq: 1000, vpp: 1, offset: 0 });
     expect("pos" in suelta.def.gen!).toBe(false);
@@ -570,7 +551,6 @@ describe("Pinzas del generador y datos del circuito", () => {
     expect(fc.def.name).toBe("Mi circuito");
     expect(fc.def.tasks).toEqual([]);
     expect(fc.hidden).toBe(false);
-    // lo que no se pasa queda como estaba
     const b = setMeta(a, { title: "Otro" });
     expect(b.def.tasks).toEqual(["Medí R1.", "Medí R2."]);
     expect(b.hidden).toBe(true);
@@ -584,12 +564,12 @@ describe("Pistas", () => {
     expect(floatingRails(fc.def)).toEqual(["RT-"]);
     const con = addJumper(fc, "RT-:10", "RB-:10");
     expect(floatingRails(con.def)).toEqual([]);
-    // a través de otra tira: RT− → 20a, 20b (misma tira) → RB−
+    // A través de otra tira: RT− → 20a, 20b (la misma tira) → RB−.
     let via = addJumper(fc, "RT-:10", "20a");
     expect(floatingRails(via.def)).toEqual(["RT-"]);
     via = addJumper(via, "20b", "RB-:20");
     expect(floatingRails(via.def)).toEqual([]);
-    // un puente quitado no conecta
+    // Un puente quitado no conecta.
     const quitado: CircuitDef = { ...con.def, jumpers: con.def.jumpers.map((j) => ({ ...j, present: false })) };
     expect(floatingRails(quitado)).toEqual(["RT-"]);
   });
@@ -598,16 +578,13 @@ describe("Pistas", () => {
     expect(floatingRails(emptyFree(1).def)).toEqual([]);
     const solo = addPart(emptyFree(1), defaultPart(emptyFree(1), "resistor", ["RT-:5", "5a"]));
     expect(floatingRails(solo.def)).not.toContain("RB+");
-    // una pinza del generador en RB+
     const pinza = setGenClip(emptyFree(1), "neg", "RB+:5");
     expect(floatingRails(pinza.def)).toEqual(["RB+"]);
-    // un puente que lleva el riel a RT+ lo conecta con la fuente
     expect(floatingRails(addJumper(pinza, "RB+:9", "RT+:9").def)).toEqual([]);
-    // un puente entre RT− y RB+ tampoco los une a la fuente
+    // Unirlos entre sí no los une a la fuente.
     expect(floatingRails(addJumper(emptyFree(1), "RT-:3", "RB+:3").def)).toEqual(["RT-", "RB+"]);
-    // RT+ y RB− son los de la fuente: nunca están sueltos
+    // Los de la fuente nunca están sueltos.
     expect(floatingRails(addJumper(emptyFree(1), "RT+:3", "RB-:3").def)).toEqual([]);
-    // ningún circuito guía tiene un riel suelto
     for (const c of CIRCUITS) expect(floatingRails(c), c.id).toEqual([]);
   });
 
@@ -627,7 +604,6 @@ describe("Pistas", () => {
     fc = addPart(fc, resistor("R1", "RT+:3", "RT+:4"));
     fc = addPart(fc, resistor("R2", "RB-:3", "3j"));
     expect(shortedParts(fc.def)).toEqual(["Q1", "R1"]);
-    // ningún circuito guía tiene una pieza en corto
     for (const c of CIRCUITS) expect(shortedParts(c), c.id).toEqual([]);
   });
 });
@@ -652,7 +628,7 @@ describe("Nombre de la tira y piezas en corto", () => {
     fc = addPart(fc, resistor("R1", "14a", "14c"));
     fc = addPart(fc, resistor("R2", "20f", "20h"));
     fc = addPart(fc, resistor("R3", "RT+:3", "RT+:4"));
-    fc = addPart(fc, resistor("R4", "25a", "26a")); // columnas distintas: no está en corto
+    fc = addPart(fc, resistor("R4", "25a", "26a")); // Columnas distintas: no está en corto.
     expect(shortedStrips(fc.def)).toEqual([
       { id: "R1", strip: "14a–e", threeLeg: false },
       { id: "R2", strip: "20f–j", threeLeg: false },
@@ -669,7 +645,7 @@ describe("Nombre de la tira y piezas en corto", () => {
       { id: "Q1", strip: "14f–j", threeLeg: true },
       { id: "P1", strip: "20a–e", threeLeg: true },
     ]);
-    // la que se nombra es la primera tira repetida, siguiendo el orden de las patas
+    // Se nombra la primera tira repetida, siguiendo el orden de las patas.
     const raro = addPart(emptyFree(1), { kind: "bjt", id: "Q1", legs: { c: "9a", b: "10a", e: "9b" }, type: "BC547B", sample: 1 });
     expect(shortedStrips(raro.def)).toEqual([{ id: "Q1", strip: "9a–e", threeLeg: true }]);
   });
@@ -693,11 +669,9 @@ describe("Vaciar el protoboard", () => {
     const v = clearBoard(fc);
     expect(v.def.parts).toEqual([]);
     expect(v.def.jumpers).toEqual([]);
-    // el generador queda como estaba, sin las pinzas
     const { pos, neg, ...resto } = fc.def.gen!;
     expect([pos, neg]).toEqual(["26a", "RB-:27"]);
     expect(v.def.gen).toEqual(resto);
-    // el título, las consignas, lo tapado, la semilla, la fuente y la cuenta de muestras siguen
     expect(v.def.name).toBe("Mi llave");
     expect(v.def.tasks).toEqual(["Medí Vce."]);
     expect(v.hidden).toBe(true);
@@ -707,14 +681,13 @@ describe("Vaciar el protoboard", () => {
     expect(v.nextSample).toBe(fc.nextSample);
     expect(v.def.id).toBe(FREE_ID);
     expect(overlaps(v.def)).toEqual([]);
-    // no toca el original
     expect(fc).toEqual(antes);
   });
 
   it("un protoboard que ya está vacío devuelve el mismo objeto (no hay nada que deshacer)", () => {
     const fc = emptyFree(1);
     expect(clearBoard(fc)).toBe(fc);
-    // con una sola pinza puesta ya no está vacío
+    // Con una sola pinza puesta ya no está vacío.
     const pinza = setGenClip(fc, "neg", "RB-:3");
     const v = clearBoard(pinza);
     expect(v).not.toBe(pinza);
@@ -755,7 +728,7 @@ describe("Copias", () => {
     expect(part<CapacitorDef>(fc, "C1").legs).toEqual({ a: "13i", b: "12i" });
     expect(part<CapacitorDef>(fc, "C1").nominal).toBe(220e-6);
     expect(part<ResistorDef>(fc, "R1").spec).toEqual({ nominal: 1000, tolerance: 0.01, power: 0.5 });
-    // el guía no cambió ni se comparte
+    // El guía no cambia ni se comparte.
     const guia = CIRCUITS.find((c) => c.id === "rectificador")!;
     expect(partsOf(guia, "diode")[0].legs).toEqual({ a: "12d", k: "12g" });
     expect(partsOf(guia, "resistor")[0].spec.nominal).toBe(4700);
@@ -769,15 +742,14 @@ describe("Copias", () => {
   it("los puentes de la copia conservan el id, las consignas siguen igual y el arco sale de jumperArc", () => {
     for (const c of CIRCUITS) {
       const fc = copyOf(c.id);
-      // «salida» tiene JC y JB, «zener» y «pote» tienen JL: las consignas los nombran con ese id
+      // «salida» tiene JC y JB, «zener» y «pote» tienen JL: las consignas los nombran con ese id.
       expect(
         fc.def.jumpers.map((j) => j.id),
         c.id,
       ).toEqual(c.jumpers.map((j) => j.id));
       expect(fc.def.tasks, c.id).toEqual(c.tasks);
-      // el arco no es el del guía (puesto a mano): sale de la geometría, como el de cualquier puente de la mesa libre
+      // El arco del guía está puesto a mano; el de la mesa libre sale de la geometría.
       for (const j of fc.def.jumpers) expect(j.arc, `${c.id}:${j.id}`).toBe(jumperArc(j.a, j.b));
-      // y los puentes siguen siendo los mismos (agujeros, color y si están puestos), en el mismo orden
       c.jumpers.forEach((g, i) => {
         const j = fc.def.jumpers[i];
         expect([j.a, j.b, j.color, j.present ?? true], `${c.id}:${g.id}`).toEqual([g.a, g.b, g.color, g.present ?? true]);
@@ -814,8 +786,8 @@ describe("Copias", () => {
     r.scope.trig.src = 1;
     r.scope.trig.slope = "fall";
     r.probes.ch2 = { kind: "hole", hole: "14b" };
-    r.probes.sgnd = { kind: "post", post: "psu-" }; // fuera del protoboard: no se guarda
-    r.probes.red = { kind: "hole", hole: "8a" }; // el multímetro no se guarda
+    r.probes.sgnd = { kind: "post", post: "psu-" }; // Fuera del protoboard: no se guarda.
+    r.probes.red = { kind: "hole", hole: "8a" }; // El multímetro no se guarda.
     const rc = freeFromGuided(r, 1);
     expect(rc.def.gen).toEqual({ pos: "8b", neg: "RB-:28", wave: "sine", freq: 2000, vpp: 3, offset: 1 });
     expect(rc.def.scope).toEqual({
@@ -829,7 +801,6 @@ describe("Copias", () => {
       ],
       trig: { src: 1, level: 1.5, slope: "fall" },
     });
-    // sin generador en el guía: el generador queda sin pinzas
     const sin = freeFromGuided(new Bench(), 1);
     expect(sin.def.gen).toEqual({ wave: "sine", freq: 1000, vpp: 2, offset: 0 });
     expect(sin.def.scope).toBeDefined();
@@ -852,7 +823,6 @@ describe("Copias", () => {
     expect(fc.def.vset).toBe(12);
     expect(fc.def.gen!.vpp).toBe(0.5);
     expect(b.psu.vset).toBe(9);
-    // los demás datos se conservan
     expect(s.def.parts).toEqual(fc.def.parts);
     expect(s.nextSample).toBe(fc.nextSample);
   });
@@ -876,7 +846,6 @@ describe("Copias", () => {
     expect(t.def.seed).toBe(999);
     expect(t.hidden).toBe(false);
     expect(t.def.parts).toEqual(base.def.parts);
-    // los de entrada no se tocan
     expect(abierto.def.id).toBe(SHARED_ID);
     expect(tapado.def.seed).toBe(555);
     expect(tapado.hidden).toBe(true);

@@ -5,7 +5,6 @@ import { AMBIENT_C, formatSI } from "../resistor";
 import { ADC_PER_DIV, VDIVS, nextUp } from "../scope";
 import { comma, type Band, type DmmMeas, type Exercise, type GenSetup, type Mistake, type Unit } from "./format";
 
-/** Agujeros de las dos patas de un componente de dos terminales (en el orden de sus pines). */
 export function holesOf(def: CircuitDef, id: string): [string, string] {
   const p = def.parts.find((x) => x.id === id);
   if (!p) throw new Error(`Componente ${id} desconocido`);
@@ -29,7 +28,6 @@ export function setGen(b: Bench, g: GenSetup): void {
 }
 
 export const target = (h: string): ProbeTarget => (h === "psu+" || h === "psu-" || h === "psuGnd" ? { kind: "post", post: h as PsuPost } : { kind: "hole", hole: h });
-/** Circuito como se armó, la fuente a `vset` (encendida o no), el multímetro apagado y sus puntas guardadas. */
 export function asBuilt(tw: Bench, vset: number, on: boolean): void {
   for (const j of tw.circuit.jumpers) tw.jumperPresent.set(j.id, j.present ?? true);
   tw.psu.vset = vset;
@@ -45,7 +43,6 @@ export function cool(tw: Bench): void {
   for (const d of tw.diodes.values()) d.tempC = AMBIENT_C;
   for (const q of tw.bjts.values()) q.tempC = AMBIENT_C;
 }
-/** Régimen térmico: la temperatura de cada resistor y diodo (en un zener, con la potencia de la ruptura) y transistor con la potencia que disipa así conectado. */
 export function settle(tw: Bench): void {
   for (let k = 0; k < 30; k++) {
     const { sol } = tw.solveAt(tw.dmm.ohmRangeForStep());
@@ -85,7 +82,6 @@ export function configure(tw: Bench, meas: Exclude<DmmMeas, { m: "R" }>, vset: n
     tw.probes.black = target(j.b);
   }
 }
-/** Valor verdadero en las bornas del multímetro (V o A). */
 export function readDmm(tw: Bench): number {
   const { sol } = tw.solveAt(-1);
   return Math.abs(tw.dmm.dial === "mA" ? sol.iR("dmm:shMa") : sol.vab(NODE.VOhm, NODE.COM));
@@ -94,14 +90,13 @@ export function readDmm(tw: Bench): number {
 interface Reading {
   cold: number;
   hot: number;
-  /** Lecturas ideales posibles (de frío a caliente; en Ω, con y sin REL). */
+  /** En Ω, también con las puntas (0,1 Ω) y sin ellas, si se usó REL. */
   lo: number;
   hi: number;
 }
-/** Lectura ideal de una medición, recién conectada (fría) y en régimen térmico (caliente). */
 export function dmmRead(tw: Bench, meas: DmmMeas, vset: number): Reading {
   if (meas.m === "R") {
-    // aislado: el resistor más las dos puntas (0,1 Ω, lo que anula REL); caliente si se mide recién apagada la fuente
+    // Aislado y con las dos puntas, que son lo que anula REL. Caliente si se mide recién apagada la fuente.
     const part = tw.parts.get(meas.element)!;
     cool(tw);
     const cold = part.ohms + 2 * LEAD_PROBE;
@@ -124,7 +119,7 @@ export function dmmRead(tw: Bench, meas: DmmMeas, vset: number): Reading {
 const DIAL_OF: Record<DmmMeas["m"], "VDC" | "mA" | "OHM"> = { V: "VDC", I: "mA", R: "OHM" };
 export const UNIT_OF: Record<DmmMeas["m"], Unit> = { V: "V", I: "A", R: "Ω" };
 
-/** Exactitud del multímetro para un valor: la del rango más grueso en el que lo puede mostrar el autorango. */
+/** La del rango más grueso en el que el autorango puede mostrar el valor. */
 export function dmmTol(m: DmmMeas["m"], x: number): { tol: number; range: Range; text: string } {
   const rs = autoRanges(DIAL_OF[m], x);
   const r = rs[rs.length - 1];
@@ -134,7 +129,6 @@ export function dmmTol(m: DmmMeas["m"], x: number): { tol: number; range: Range;
   return { tol, range: r, text: `±(${comma(r.pct, 1)} % + ${r.dgt} díg.) en el rango de ${where}` };
 }
 
-/** Banda relativa ±rel alrededor de un valor (para los errores típicos). */
 const around = (x: number, rel: number): Band => ({ lo: Math.abs(x) * (1 - rel), hi: Math.abs(x) * (1 + rel) });
 
 export function mk(x: number, rel: number, why: string): Mistake | null {
@@ -142,14 +136,16 @@ export function mk(x: number, rel: number, why: string): Mistake | null {
   return { ...around(x, rel), why };
 }
 
-/** Escala vertical razonable: la más fina en la que la señal ocupa hasta 5 divisiones. */
+/**
+ * La más fina en la que la señal ocupa hasta 5 divisiones, y no la que eligió el alumno: una más gruesa le daría
+ * más tolerancia.
+ */
 export const vdivFor = (vpp: number) => nextUp(VDIVS, vpp / 5);
 export const lsbFor = (vpp: number) => vdivFor(vpp) / ADC_PER_DIV;
 
-/** Gemelo listo para medir señales: el generador encendido, la fuente apagada, CH2 en `probe`. */
 export function asSignal(tw: Bench, ex: Exercise, probe?: string): void {
   for (const j of tw.circuit.jumpers) tw.jumperPresent.set(j.id, j.present ?? true);
-  tw.psu.output = tw.bjts.size > 0; // un transistor necesita la fuente para polarizarse
+  tw.psu.output = tw.bjts.size > 0; // Un transistor necesita la fuente para polarizarse.
 
   tw.dmm.setDial("OFF");
   tw.probes.red = null;

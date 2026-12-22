@@ -4,9 +4,8 @@ import { CIRCUITS } from "./circuits";
 import { applyExercise, generateExercise } from "./exercise";
 
 /**
- * Las muestras de componentes (los valores reales de cada resistor, diodo y capacitor) salen de un
- * sorteo con semilla. Un link de ejercicio ya compartido tiene que armar siempre el mismo circuito, así
- * que estos valores quedan fijados: si un cambio los mueve, cambió el orden en que se consume el sorteo.
+ * Un link de ejercicio ya compartido tiene que armar siempre el mismo circuito, así que estos valores quedan fijados:
+ * si un cambio los mueve, cambió el orden en que se consume el sorteo.
  */
 const snap = (b: Bench) =>
   [

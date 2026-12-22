@@ -14,7 +14,7 @@ function settle(b: Bench, seconds = 1): void {
 const D1N4007 = diodeParams(DIODE_MODELS["1N4007"]);
 const RED = diodeParams(DIODE_MODELS["led-rojo"]);
 
-/** Solución "a mano" de fuente + R + diodo: bisección sobre la corriente (independiente del MNA). */
+/** Por bisección sobre la corriente: independiente del MNA. */
 function seriesByHand(v: number, r: number, p: DiodeParams): number {
   let lo = 0;
   let hi = v / r;
@@ -32,7 +32,7 @@ describe("MNA con diodos (Newton-Raphson)", () => {
     const i = seriesByHand(5, 1000, D1N4007);
     expect(s.converged).toBe(true);
     expect(Math.abs(s.iD("D") - i)).toBeLessThan(i * 1e-6);
-    expect(Math.abs(s.iR("R") - i)).toBeLessThan(i * 1e-6); // KCL: la misma corriente
+    expect(Math.abs(s.iR("R") - i)).toBeLessThan(i * 1e-6); // KCL: la misma corriente.
     expect(s.v("a")).toBeGreaterThan(0.6);
     expect(s.v("a")).toBeLessThan(0.65);
   });
@@ -48,7 +48,7 @@ describe("MNA con diodos (Newton-Raphson)", () => {
     const s = solve(new Netlist().v("V", "in", "0", 30).r("cable", "in", "a", 0.05).d("D", "a", "0", RED), "0");
     expect(s.converged).toBe(true);
     expect(s.iterations).toBeLessThan(150);
-    // con Rs = 2,5 Ω la corriente queda limitada solo por la resistencia interna
+    // La corriente la limita solo la resistencia interna, Rs = 2,5 Ω.
     expect(s.iD("D")).toBeGreaterThan(9);
     expect(Math.abs(s.iD("D") * 0.05 + vfAt(RED, s.iD("D")) - 30)).toBeLessThan(1e-4);
   });
@@ -67,7 +67,7 @@ describe("MNA con diodos (Newton-Raphson)", () => {
     );
     expect(s.converged).toBe(true);
     expect(s.iD("D1")).toBeGreaterThan(8e-3);
-    expect(Math.abs(s.iD("D2"))).toBeLessThan(1e-11); // solo la de gmin (1 pS)
+    expect(Math.abs(s.iD("D2"))).toBeLessThan(1e-11); // Solo la de gmin (1 pS).
   });
 
   it("arrancar desde la solución anterior (warm start) ahorra iteraciones", () => {
@@ -184,8 +184,8 @@ describe("Circuitos con diodos", () => {
         expect([d.a, d.k].every(isValidHole), `${c.id}/${id}`).toBe(true);
         expect(netOfHole(d.a)).not.toBe(netOfHole(d.k));
         if (DIODE_MODELS[type].led) {
-          expect(d.a.slice(-1)).toBe(d.k.slice(-1)); // misma fila
-          expect(Math.abs(parseInt(d.a) - parseInt(d.k))).toBe(1); // 2,54 mm entre patas
+          expect(d.a.slice(-1)).toBe(d.k.slice(-1));
+          expect(Math.abs(parseInt(d.a) - parseInt(d.k))).toBe(1); // Las patas están a 2,54 mm.
         }
       }
     }
@@ -332,7 +332,7 @@ describe("Multímetro: prueba de diodos", () => {
     expect(DIAL_POSITIONS).toHaveLength(7);
     expect(positionOf("CONT")).toBe("OHM");
     b.dmm.setDial("VDC");
-    b.dmm.pressSelect(); // en V⎓ no hace nada
+    b.dmm.pressSelect(); // En V⎓, SELECT no hace nada.
     expect(b.dmm.dial).toBe("VDC");
   });
 

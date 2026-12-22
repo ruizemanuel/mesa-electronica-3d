@@ -13,7 +13,7 @@ describe("MNA", () => {
     const s = solve(net, "0");
     close(s.v("mid"), 7.5);
     close(s.iR("R1"), 2.5e-3);
-    close(s.iV("V1"), -2.5e-3); // la fuente entrega corriente: iV negativa
+    close(s.iV("V1"), -2.5e-3); // La fuente entrega corriente: iV negativa.
     close(s.pR("R2"), 7.5 * 2.5e-3);
   });
 
@@ -134,7 +134,6 @@ describe("Circuitos", () => {
   });
 });
 
-/** Helpers de banco */
 function measure(b: Bench, settle = 1): void {
   for (let t = 0; t < settle; t += 0.05) b.step(0.05);
   b.refreshDmm();

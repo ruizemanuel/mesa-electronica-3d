@@ -9,9 +9,7 @@ import { Transient } from "../transient";
 import { comma, fmtDiv, type Exercise, type Mistake, type Reference, type TaskSpec } from "./format";
 import { asSignal, dmmRead, dmmTol, inBands, lsbFor, mk, vdivFor } from "./twin";
 
-// ------------------------------------------------------------------ referencias: osciloscopio
-
-/** Búsqueda en escala logarítmica de la frecuencia donde fn cruza `target` (fn decreciente). */
+/** `fn` tiene que ser decreciente. */
 function findFreq(fn: (f: number) => number, targetVal: number, lo = 1, hi = 1e6): number {
   let a = Math.log(lo);
   let b = Math.log(hi);
@@ -40,7 +38,7 @@ function acProbe(tw: Bench, input: string, output: string): (f: number) => AcPoi
   };
 }
 
-/** Error de fase (grados) de un cruce por cero leído con ±1,5 niveles del conversor en cada canal. */
+/** En grados, con cada cruce por cero leído a ±1,5 niveles del conversor. */
 const phaseErr = (lsb1: number, a1: number, lsb2: number, a2: number) => (180 / Math.PI) * 1.5 * (lsb1 / a1 + lsb2 / a2);
 
 export function fcReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "fc" }>): Reference {
@@ -53,12 +51,12 @@ export function fcReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { k
   const a2 = amp * mag(p.vout);
   const l1 = lsbFor(2 * a1);
   const l2 = lsbFor(2 * a2);
-  // método de la relación: Vpp de cada canal con ±2 niveles
+  // Método de la relación: el Vpp de cada canal se lee con ±2 niveles.
   const dr = Math.SQRT1_2 * ((2 * l1) / (2 * a1) + (2 * l2) / (2 * a2));
   const k = 1.01;
   const dH = Math.abs(mag(at(fc * k).h) - mag(at(fc / k).h)) / (fc * (k - 1 / k));
   const dfRatio = dr / dH;
-  // método de la fase (−45°)
+  // Método de la fase (−45°). La tolerancia es la del más impreciso de los dos.
   const dPh = Math.abs(argDeg(at(fc * k).h) - argDeg(at(fc / k).h)) / (fc * (k - 1 / k));
   const dfPhase = phaseErr(l1, a1, l2, a2) / dPh;
   const tolF = Math.max(dfRatio, dfPhase);
@@ -131,9 +129,8 @@ export function attenReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, 
 }
 
 /**
- * Pendiente de la caída entre f1 y f2 (dB por década, positiva si la salida cae): sale de dos
- * atenuaciones, cada una con la tolerancia de la consigna de atenuación (±2 niveles del conversor en el
- * Vpp de cada canal), y las dos se reparten en las décadas que hay entre las frecuencias.
+ * Positiva si la salida cae. La tolerancia de las dos atenuaciones (±2 niveles del conversor en cada Vpp) se
+ * reparte en las décadas que hay entre f1 y f2.
  */
 export function slopeReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "slope" }>): Reference {
   asSignal(tw, ex, spec.output);
@@ -169,10 +166,8 @@ export function slopeReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, 
 
 interface TauModel {
   tau: number;
-  /** Tensión en CH2 al empezar la subida y al terminarla (régimen periódico). */
   v0: number;
   vEnd: number;
-  /** Instante en que la subida cruza un nivel. */
   cross(level: number): number;
   lo: number;
   hi: number;
@@ -180,10 +175,8 @@ interface TauModel {
   tol: string;
 }
 /**
- * Carga del capacitor con la cuadrada en régimen periódico (circuito lineal de un solo capacitor):
- * τ = C·R_Thévenin y la subida v(t) = Vh + (v0 − Vh)·e^(−t/τ), con Vh la tensión de Thévenin con el
- * generador arriba. Lo que se mide con cursores es el tiempo hasta el 63,2 % del salto: del que programa
- * el generador o del que se ve en CH2 (si el semiperíodo no alcanza para cargarlo del todo, difieren).
+ * Si el semiperíodo no alcanza para cargar el capacitor del todo, el 63,2 % del salto programado y el del que se ve
+ * en CH2 caen en tiempos distintos: valen los dos. La cuenta: docs/simulacion.md.
  */
 function tauModel(tw: Bench, ex: Exercise, spec: { cap: string; probe: string }): TauModel {
   asSignal(tw, ex, spec.probe);
@@ -252,13 +245,12 @@ export function capReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { 
 }
 
 type OutputStats = { max: number; min: number; ripple: number; rippleAc: number; mean: number; rmsAc: number };
-/** La última simulación (el ripple y la media salen de la misma; la clave son los componentes reales). */
+/** El ripple y la media salen de la misma simulación, que es larga. */
 let simCache: { key: string; val: OutputStats } | null = null;
 
 /**
- * Simula el gemelo con el generador encendido y devuelve la tensión de CH2 en régimen (y filtrada como
- * en AC). El capacitor se carga en los picos a través de los 50 Ω del generador: en pocos ciclos llega
- * al régimen, aunque la descarga por la carga sea lenta.
+ * El capacitor se carga en los picos a través de los 50 Ω del generador: en pocos ciclos llega al régimen, aunque
+ * la descarga por la carga sea lenta.
  */
 function simulateOutput(tw: Bench, ex: Exercise, probe: string): OutputStats {
   const key = [ex.circuit, ex.seed, probe, [...tw.parts.values()].map((p) => p.r25).join(), [...tw.caps.values()].map((c) => c.farads).join(), [...tw.diodes.values()].map((d) => d.type + d.vfOffset).join()].join("|");
@@ -272,7 +264,7 @@ function runOutput(tw: Bench, ex: Exercise, probe: string): OutputStats {
   asSignal(tw, ex, probe);
   const f = ex.setup.gen!.freq;
   tw.scope.setTdiv(nextUp(TDIVS, 2.5 / (f * HDIVS)));
-  tw.scope.running = false; // el gemelo no necesita redibujar la pantalla
+  tw.scope.running = false; // Nadie mira la pantalla del gemelo: armarla es trabajo perdido.
   for (let t = 0; t < 0.6 - 1e-9; t += 0.02) tw.step(0.02);
   const t0 = tw.time;
   const ts: number[] = [];
@@ -284,13 +276,13 @@ function runOutput(tw: Bench, ex: Exercise, probe: string): OutputStats {
   const periods = 16;
   for (let t = 0; t < periods / f - 1e-9; t += 0.02) tw.step(0.02);
   tw.sampler = null;
-  // acoplamiento AC del osciloscopio: pasaaltos de 1.er orden de ≈ 7 Hz (τ = 22,7 ms)
+  // El acoplamiento AC del osciloscopio: un pasaaltos de 1.er orden de ≈ 7 Hz (τ = 22,7 ms).
   const hp = new Float64Array(vs.length);
   for (let i = 1; i < vs.length; i++) {
     const a = 0.0227 / (0.0227 + (ts[i] - ts[i - 1]));
     hp[i] = a * (hp[i - 1] + vs[i] - vs[i - 1]);
   }
-  // estadística de los últimos 8 períodos (el pasaaltos ya se asentó)
+  // Los últimos 8 períodos: el pasaaltos ya se asentó.
   const from = t0 + (periods - 8) / f;
   let max = -Infinity;
   let min = Infinity;

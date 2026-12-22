@@ -3,11 +3,9 @@ import { formatSI } from "../resistor";
 import { comma, fmtDiv, formatValue, type Band, type DmmMeas, type Exercise, type Mistake, type Reference, type TaskSpec } from "./format";
 import { asSignal, configure, cool, dmmRead, dmmTol, inBands, lsbFor, mk, readDmm, settle, target, vdivFor } from "./twin";
 
-// ------------------------------------------------------------------ referencias: transistores y zener
-
 const pctOf = (x: number) => `${comma(x * 100, 2)} %`;
 
-/** β (o Ic/Ib en saturación) con las lecturas del multímetro: todas las combinaciones de frío y caliente. */
+/** Vale cualquier combinación de frío y caliente: Ic e Ib se miden en momentos distintos. */
 export function betaReference(tw: Bench, spec: Extract<TaskSpec, { kind: "beta" }>, vset: number): Reference {
   const C = dmmRead(tw, spec.ic, vset);
   const tc = dmmTol("I", C.cold).tol / C.cold;
@@ -49,7 +47,7 @@ export function betaReference(tw: Bench, spec: Extract<TaskSpec, { kind: "beta" 
   return { value, lo, hi, bands, tol, mistakes };
 }
 
-/** Clave de las muestras de componentes del gemelo (para no repetir una simulación larga). */
+/** Para no repetir una simulación larga. */
 const samplesKey = (tw: Bench) =>
   [
     [...tw.parts.values()].map((p) => p.r25).join(),
@@ -60,10 +58,7 @@ const samplesKey = (tw: Bench) =>
   ].join("|");
 let gainCache: { key: string; val: { vpp1: number; vpp2: number } } | null = null;
 
-/**
- * Ganancia como la mide el osciloscopio: Vpp de CH2 sobre Vpp de CH1 en régimen, simulando el circuito
- * en el tiempo (con la distorsión que tenga a esa amplitud), no con el modelo lineal.
- */
+/** Simula en el tiempo y no con el modelo lineal: cuenta la distorsión que haya a esa amplitud. */
 export function gainReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "gain" }>): Reference {
   const key = [ex.circuit, ex.seed, spec.input, spec.output, spec.freq, tw.psu.vset, samplesKey(tw)].join("|");
   let r = gainCache?.key === key ? gainCache.val : null;
@@ -72,7 +67,7 @@ export function gainReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, {
     tw.probes.ch1 = target(spec.input);
     tw.probes.ch2 = target(spec.output);
     tw.gen.setFreq(spec.freq);
-    tw.scope.running = false; // el gemelo no necesita redibujar la pantalla
+    tw.scope.running = false; // Nadie mira la pantalla del gemelo: armarla es trabajo perdido.
     for (let t = 0; t < 0.15 - 1e-9; t += 0.02) tw.step(0.02);
     let lo1 = Infinity;
     let hi1 = -Infinity;
@@ -115,9 +110,8 @@ export function gainReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, {
 }
 
 /**
- * Condición de ensayo: la fuente se ajusta (de a 10 mV) hasta que el amperímetro marque la corriente
- * pedida, con su exactitud y su última cifra, en frío o con el componente ya caliente. La respuesta es la
- * tensión que se mide después (con el puente de vuelta) o la de la fuente.
+ * La fuente se ajusta de a 10 mV y la corriente se lee con la exactitud y la última cifra del amperímetro, con el
+ * componente frío o ya caliente: de ahí sale el intervalo de tensiones.
  */
 export function atCurrentReference(tw: Bench, ex: Exercise, spec: Extract<TaskSpec, { kind: "atCurrent" }>): Reference {
   const iMeas: DmmMeas = { m: "I", via: spec.via };
@@ -149,7 +143,7 @@ export function atCurrentReference(tw: Bench, ex: Exercise, spec: Extract<TaskSp
   const iText = `la corriente se ajusta con ±${formatSI(dI, "A", 2)} (${tI.text} y la última cifra) y la fuente de a 10 mV`;
   const asked = asBuiltReading(tw, spec.meas, ex.setup.vset);
   if (spec.meas === "psu") {
-    const d = (v: number) => 0.005 * v + 0.02; // display de la fuente: ±(0,5 % + 2 díg.)
+    const d = (v: number) => 0.005 * v + 0.02; // El display de la fuente: ±(0,5 % + 2 díg.).
     const band = { lo: vMin - d(vMin), hi: vMax + d(vMax) };
     const rel = (band.hi - band.lo) / 2 / vMid;
     const mistakes: Mistake[] = [];
@@ -179,7 +173,6 @@ export function atCurrentReference(tw: Bench, ex: Exercise, spec: Extract<TaskSp
   return { value: (lo + hi) / 2, lo, hi, bands: [band], tol, mistakes };
 }
 
-/** Lo que se leería sin ajustar nada: el voltímetro con la fuente del ejercicio, o esa misma tensión. */
 function asBuiltReading(tw: Bench, meas: Extract<DmmMeas, { m: "V" }> | "psu", vset: number): number {
   if (meas === "psu") return vset;
   const r = dmmRead(tw, meas, vset);

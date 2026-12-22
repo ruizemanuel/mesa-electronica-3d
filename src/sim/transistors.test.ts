@@ -17,14 +17,13 @@ function load(id: string, seed = 7): Bench {
   b.scope.running = false;
   return b;
 }
-/** Punto de operación con la fuente encendida y sin instrumentos. */
 function op(b: Bench): Solution {
   b.psu.output = true;
   return b.solveAt(-1, { withDmm: false }).sol;
 }
 const vab = (s: Solution, a: string, z: string) => s.vab(netOfHole(a), netOfHole(z));
 
-/** Avanza el banco en cuadros de 20 ms y junta CH1 y CH2 de los últimos `keep` segundos. */
+/** En cuadros de 20 ms, como el bucle de la app. */
 function capture(b: Bench, settle: number, keep: number): { ch1: number[]; ch2: number[] } {
   for (let t = 0; t < settle - 1e-9; t += 0.02) b.step(0.02);
   const ch1: number[] = [];
@@ -61,7 +60,7 @@ describe("Circuitos guía nuevos", () => {
     const ib = s.ibQ("Q1");
     expect(ic).toBeGreaterThan(8.5e-3);
     expect(ic).toBeLessThan(10e-3);
-    // Ib a mano: lo que cae en RB sobre su valor real
+    // Ib a mano: lo que cae en RB sobre su valor real.
     expect(ib).toBeCloseTo(vab(s, "18a", "14f") / b.parts.get("RB")!.ohms, 7);
     expect(ib).toBeGreaterThan(0.39e-3);
     expect(ib).toBeLessThan(0.46e-3);
@@ -74,7 +73,7 @@ describe("Circuitos guía nuevos", () => {
     expect(off.icQ("Q1")).toBeLessThan(1e-6);
     expect(vab(off, "13f", "15f")).toBeGreaterThan(3);
 
-    // con RB de 470 kΩ sale de saturación: región activa, Ic ≈ β·Ib
+    // Con RB de 470 kΩ sale de saturación: región activa, Ic ≈ β·Ib.
     b.jumperPresent.set("J3", true);
     b.setResistor("RB", { nominal: 470e3, tolerance: 0.05, power: 0.25 });
     const act = op(b);
@@ -98,14 +97,14 @@ describe("Circuitos guía nuevos", () => {
     expect(hand).toBeGreaterThan(4);
     expect(hand).toBeLessThan(5);
 
-    // con el generador (senoidal de 1 kHz) y el osciloscopio de la guía: CH1 en la entrada, CH2 en el colector
+    // Los ajustes de la guía: senoidal de 1 kHz, CH1 en la entrada y CH2 en el colector.
     expect(b.gen.freq).toBe(1000);
     expect(b.gen.vpp).toBeCloseTo(0.5, 9);
     b.gen.setOutput(true);
     const { ch1, ch2 } = capture(b, 0.1, 0.04);
     const g = span(ch2) / span(ch1);
     expect(Math.abs(g / hand - 1)).toBeLessThan(0.04);
-    // inversora: cuando la entrada está en su máximo, la salida está cerca de su mínimo
+    // Inversora: con la entrada en su máximo, la salida está cerca de su mínimo.
     const iMax = ch1.indexOf(Math.max(...ch1));
     expect(ch2[iMax]).toBeLessThan(Math.min(...ch2) + 0.2 * span(ch2));
   });
@@ -119,7 +118,7 @@ describe("Circuitos guía nuevos", () => {
     const up = Math.max(...ch2) - vc;
     const down = vc - Math.min(...ch2);
     expect(Math.max(...ch2)).toBeLessThan(12);
-    expect(down).toBeLessThan(0.8 * up); // el semiciclo de abajo queda achatado
+    expect(down).toBeLessThan(0.8 * up); // El semiciclo de abajo queda achatado.
   });
 
   it("salida: P1 fija Ib y P2 mueve Vce; en la región activa Ic casi no cambia y con mucha R de colector satura", () => {
@@ -129,14 +128,14 @@ describe("Circuitos guía nuevos", () => {
     b.setPot("P2", 0);
     const a = op(b);
     const ib = a.ibQ("Q1");
-    // Ib a mano: 10 V − Vbe sobre RB + la parte de P1 en uso
+    // Ib a mano: 10 V − Vbe sobre RB más la parte de P1 en uso.
     const rb = b.parts.get("RB")!.ohms + potAW(b.pots.get("P1")!.r25, b.pots.get("P1")!.pos);
     expect(ib).toBeCloseTo((10 - vab(a, "17f", "18j")) / rb, 8);
     expect(ib).toBeGreaterThan(15e-6);
     expect(ib).toBeLessThan(25e-6);
     const vceA = vab(a, "16j", "18j");
     expect(vceA).toBeGreaterThan(8);
-    // bajando Vce a ≈ 3 V (más R de colector), Ic baja apenas (efecto Early)
+    // Con Vce ≈ 3 V (más R de colector), Ic baja apenas: el efecto Early.
     let pos = 0;
     while (vab(op(b), "16j", "18j") > 3 && pos < 1) b.setPot("P2", (pos += 0.005));
     const m = op(b);
@@ -145,7 +144,7 @@ describe("Circuitos guía nuevos", () => {
     const drop = 1 - m.icQ("Q1") / a.icQ("Q1");
     expect(drop).toBeGreaterThan(0.02);
     expect(drop).toBeLessThan(0.15);
-    // todo P2: saturado
+    // Todo P2: saturado.
     b.setPot("P2", 1);
     expect(vab(op(b), "16j", "18j")).toBeLessThan(0.3);
   });
@@ -191,7 +190,7 @@ describe("Circuitos guía nuevos", () => {
   });
 
   it("teoría y solución real: el transistor (Vbe, Vce, Ic, Ib, P) y las dos mitades del potenciómetro", () => {
-    // llave con valores nominales: KVL en la malla del colector con lo que dan las propias filas
+    // Con valores nominales: KVL en la malla del colector con lo que dan las propias filas.
     const b = load("llave");
     b.psu.output = true;
     const th = b.theory();
@@ -201,12 +200,11 @@ describe("Circuitos guía nuevos", () => {
     expect(q.ic).toBeCloseTo((5 - led.v - q.vce) / 330, 5);
     expect(q.ib).toBeCloseTo((5 - q.vbe) / 10e3, 6);
     expect(q.p).toBeCloseTo(q.vce * q.ic + q.vbe * q.ib, 4);
-    // la solución real coincide con la del banco en el mismo estado
     const sol = op(b);
     const t = b.truth().bjts.find((x) => x.id === "Q1")!;
     expect(t.ic).toBeCloseTo(sol.icQ("Q1"), 9);
     expect(t.vbe).toBeCloseTo(vab(sol, "14f", "15f"), 9);
-    // pote al medio y sin carga: 2,5 V en cada mitad con los nominales, y la misma corriente
+    // Al medio y sin carga: 2,5 V en cada mitad con los nominales, y la misma corriente.
     const pb = load("pote");
     pb.psu.output = true;
     const pt = pb.theory().pots.find((x) => x.id === "P1")!;
@@ -214,7 +212,7 @@ describe("Circuitos guía nuevos", () => {
     expect(pt.vwb).toBeCloseTo(2.5, 6);
     expect(pt.iaw).toBeCloseTo(2.5 / 5000, 9);
     expect(pt.iwb).toBeCloseTo(pt.iaw, 9);
-    // con la carga, por la mitad de abajo circula menos (parte se va por RL)
+    // Con la carga, por la mitad de abajo circula menos: parte se va por RL.
     pb.jumperPresent.set("JL", true);
     const pl = pb.truth().pots.find((x) => x.id === "P1")!;
     const rl = pb.truth().parts.find((x) => x.id === "RL")!;
@@ -237,7 +235,6 @@ describe("Circuitos guía nuevos", () => {
 
 describe("Dar vuelta el TO-92", () => {
   const q1 = (b: Bench) => partsOf(b.circuit, "bjt").find((x) => x.id === "Q1")!;
-  /** Corriente del LED1 de «llave» en la solución real, con la fuente encendida. */
   const ledCurrent = (b: Bench) => {
     b.psu.output = true;
     return b.truth().diodes.find((d) => d.id === "LED1")!.i;
@@ -246,7 +243,7 @@ describe("Dar vuelta el TO-92", () => {
   it("dado vuelta, el BC547B de «llave» da lo mismo que el netlist con C y E intercambiados a mano", () => {
     const b = load("llave");
     b.flipBjt("Q1");
-    // referencia: el mismo circuito, con Q1 armado a mano con el colector en la tira 15 y el emisor en la 13
+    // Referencia: el mismo circuito, con Q1 armado a mano con el colector en la tira 15 y el emisor en la 13.
     const base = def("llave");
     const swapped: CircuitDef = { ...base, parts: base.parts.map((p) => (p.kind === "bjt" && p.id === "Q1" ? { ...p, legs: { c: "15f", b: "14f", e: "13f" } } : p)) };
     const b2 = new Bench();
@@ -267,7 +264,7 @@ describe("Dar vuelta el TO-92", () => {
   it("dado vuelta en «llave», el LED conduce ≈ βR·Ib (activa inversa)", () => {
     const up = load("llave");
     const iUp = ledCurrent(up);
-    expect(iUp).toBeGreaterThan(8.5e-3); // al derecho: ≈ 9,5 mA
+    expect(iUp).toBeGreaterThan(8.5e-3); // Al derecho: ≈ 9,5 mA.
 
     const b = load("llave");
     b.flipBjt("Q1");
@@ -290,7 +287,7 @@ describe("Dar vuelta el TO-92", () => {
     b.psu.output = true;
     for (const reading of [b.truth(), b.theory()]) {
       const q = reading.bjts.find((x) => x.id === "Q1")!;
-      // el colector del modelo quedó del lado de masa: Vce < 0 y la corriente sale por el colector
+      // El colector del modelo quedó del lado de masa: Vce < 0 y la corriente sale por el colector.
       expect(q.vce).toBeLessThan(0);
       expect(q.ic).toBeLessThan(0);
       expect(bjtRegion(q)).toBe("activo inverso");
@@ -303,15 +300,14 @@ describe("Dar vuelta el TO-92", () => {
     b.setBjt("Q1", "2N2222A");
     const holes = b.bjtHoles(q1(b));
     expect(holes).toEqual({ c: "15f", b: "14f", e: "13f" });
-    // la cara plana no se movió: la pata E del pinout E-B-C queda en la columna menor
+    // La cara plana no se movió: la pata E del pinout E-B-C queda en la columna menor.
     expect(flatFaceFront(BJT_MODELS["2N2222A"].pinout, holes)).toBe(true);
-    // el colector quedó en la tira de RB-: el LED brilla mucho menos, en activa inversa (βR del 2N2222A)
+    // El colector quedó en la tira de RB−: el LED brilla mucho menos, en activa inversa (βR del 2N2222A).
     const sol = op(b);
     const iLed = Math.abs(ledCurrent(b));
     const expected = BJT_MODELS["2N2222A"].spice.br! * Math.abs(sol.ibQ("Q1"));
     expect(Math.abs(iLed / expected - 1)).toBeLessThan(0.25);
     expect(iLed).toBeLessThan(0.4 * ledCurrent(load("llave")));
-    // y al volver a BC547B, la orientación sigue conservada
     b.setBjt("Q1", "BC547B");
     expect(b.bjtHoles(q1(b))).toEqual({ c: "13f", b: "14f", e: "15f" });
     expect(flatFaceFront(BJT_MODELS.BC547B.pinout, b.bjtHoles(q1(b)))).toBe(true);

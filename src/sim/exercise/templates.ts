@@ -8,12 +8,8 @@ import { HDIVS, TDIVS, nextUp } from "../scope";
 import { comma, type DmmMeas, type Exercise, type ExerciseSetup, type Task } from "./format";
 import { RAILS_V, holesOf, isResistor, setGen, vMeas, vdivFor } from "./twin";
 
-// ------------------------------------------------------------------ generación
-
-
 const pick = <T,>(rng: Rng, list: readonly T[]): T => list[Math.floor(rng.next() * list.length) % list.length];
 const e12 = (min: number, max: number) => eSeriesValues(min, max, E12);
-/** Frecuencia redondeada a 2 cifras: 2347 → 2300 Hz. */
 const niceFreq = (f: number) => {
   const p = 10 ** (Math.floor(Math.log10(f)) - 1);
   return Math.round(f / p) * p;
@@ -68,7 +64,6 @@ const pinTask = (): Task => ({
   how: "Medí la tensión entre los rieles + y − y la corriente total (quitando J1) con el multímetro, y multiplicá: P = V·I. Tiene que dar la suma de las potencias de los resistores.",
 });
 
-/** ¿El circuito de continua es razonable? (fuente en CV, corrientes medibles, resistores frescos) */
 function dcOk(b: Bench, o: { iMin: number; iMax: number; branchMin?: number; vMin?: number; ledMin?: number; ledMax?: number }): boolean {
   b.psu.output = true;
   const t = b.truth();
@@ -76,7 +71,7 @@ function dcOk(b: Bench, o: { iMin: number; iMax: number; branchMin?: number; vMi
   if (t.mode !== "CV" || t.itotal < o.iMin || t.itotal > o.iMax) return false;
   for (const p of t.parts) {
     const part = b.parts.get(p.id)!;
-    if (p.p > 0.32 * part.spec.power) return false; // a ¼ W, hasta 80 mW: tibio, sin humo
+    if (p.p > 0.32 * part.spec.power) return false; // A ¼ W, hasta 80 mW: tibio, sin humo.
     if (o.branchMin !== undefined && p.i < o.branchMin) return false;
     if (o.vMin !== undefined && p.v < o.vMin) return false;
   }
@@ -84,12 +79,12 @@ function dcOk(b: Bench, o: { iMin: number; iMax: number; branchMin?: number; vMi
     if (o.ledMin !== undefined && d.i < o.ledMin) return false;
     if (o.ledMax !== undefined && d.i > o.ledMax) return false;
   }
-  // los transistores, frescos: lejos de su potencia máxima
+  // Los transistores, frescos: lejos de su potencia máxima.
   for (const q of b.bjts.values()) if (bjtPoint(b, q.id).p > 0.25 * q.model.pd) return false;
   return true;
 }
 
-/** Punto de trabajo de un transistor con la fuente encendida y sin instrumentos (tensiones respecto del riel −). */
+/** Las tensiones, respecto del riel −. */
 function bjtPoint(b: Bench, id: string): { vc: number; vb: number; ve: number; ic: number; ib: number; p: number } {
   const q = partsOf(b.circuit, "bjt").find((x) => x.id === id)!;
   const on = b.psu.output;
@@ -217,12 +212,12 @@ const TEMPLATES: Record<string, Template> = {
   rc: {
     setup: (rng) => {
       for (;;) {
-        // desde 220 Ω: con R1 chica, los 50 Ω del generador pesan en τ (y en C = τ/R)
+        // Desde 220 Ω: con una R1 chica, los 50 Ω del generador pesan en τ (y en C = τ/R).
         const R = pick(rng, e12(220, 47000));
         const C = pick(rng, CERAMICS);
         const tau = R * C;
         if (tau < 50e-6 || tau > 5e-3) continue;
-        // la frecuencia más alta que deja cargar al capacitor: medio período de por lo menos 7τ
+        // La frecuencia más alta que deja cargar al capacitor: medio período de por lo menos 7τ.
         const f = [2000, 1000, 500, 200, 100, 50, 20, 10, 5].find((x) => 0.5 / x >= 7 * tau * 1.15)!;
         const vpp = pick(rng, [3, 4, 5, 6]);
         const tdiv = nextUp(TDIVS, 1 / f / HDIVS);
@@ -268,7 +263,7 @@ const TEMPLATES: Record<string, Template> = {
           iset: 0.1,
           gen: { wave: "sine", freq: 100, vpp: 4, offset: 0 },
           scope: { tdiv: 2e-3, hpos: 0, vdiv: [1, 1], pos: [0, 0], trigLevel: 0 },
-          // tope en el máximo del generador (el sorteo se consume igual: los demás links no cambian)
+          // Tope en el máximo del generador. El sorteo se consume igual: los demás links no cambian.
           freqs: [niceFreq(fc * pick(rng, [1.5, 2, 2.5, 3])), Math.min(GEN_F_MAX, niceFreq(fc * pick(rng, [4, 5, 6, 8])))],
         } as ExerciseSetup & { freqs: number[] };
       }
@@ -276,7 +271,7 @@ const TEMPLATES: Record<string, Template> = {
     valid: () => true,
     tasks: (_def, s) => {
       const [f1, f2] = (s as ExerciseSetup & { freqs: number[] }).freqs;
-      // pendiente: desde 2·fc (nominal) hasta una década más arriba, o hasta donde llega el generador
+      // Desde 2·fc la curva todavía no llegó a la asíntota: la pendiente medida no es la del libro.
       const fa = niceFreq(2 / (2 * Math.PI * s.resistors.R1 * s.caps.C1));
       const fb = Math.min(GEN_F_MAX, 10 * fa);
       const dec = Math.log10(fb / fa);
@@ -313,7 +308,7 @@ const TEMPLATES: Record<string, Template> = {
     valid: (b) => {
       if (!dcOk(b, { iMin: 5e-3, iMax: 0.03, ledMin: 5e-3, ledMax: 0.02 })) return false;
       const q = bjtPoint(b, "Q1");
-      return q.vc - q.ve < 0.2 && q.ic / q.ib < 60; // saturado, con corriente de base de sobra
+      return q.vc - q.ve < 0.2 && q.ic / q.ib < 60; // Saturado, con corriente de base de sobra.
     },
     tasks: (def) => [
       {
@@ -359,7 +354,7 @@ const TEMPLATES: Record<string, Template> = {
       if (!dcOk(b, { iMin: 0.5e-3, iMax: 0.02 })) return false;
       const q = bjtPoint(b, "Q1");
       const swing = ((b.parts.get("RC")!.ohms / b.parts.get("RE")!.ohms) * s.gen!.vpp) / 2;
-      // región activa con lugar para la señal: ni satura abajo ni se corta arriba
+      // En la región activa y con lugar para la señal: ni satura abajo ni se corta arriba.
       return q.ic > 0.4e-3 && q.ic < 4e-3 && q.vc - swing > q.ve + 1.2 && q.vc + swing < s.vset - 0.8;
     },
     tasks: (def, s) => [
@@ -406,7 +401,7 @@ const TEMPLATES: Record<string, Template> = {
   },
   zener: {
     setup: (rng) => dc(pick(rng, [9, 10, 12]), 0.1, { R1: pick(rng, e12(270, 1000)) }),
-    // con la fuente del ejercicio, bastante más que 5 mA: la tercera consigna es otro punto de la curva
+    // Bastante más que 5 mA con la fuente del ejercicio: la tercera consigna es otro punto de la curva.
     valid: (b, s) => dcOk(b, { iMin: 3e-3, iMax: 0.03 }) && (s.vset - 5.4) / s.resistors.R1 > 8e-3,
     tasks: (def, s) => {
       const v = (n: number) => `${comma(n, n % 1 ? 1 : 0)} V`;
@@ -431,10 +426,9 @@ const TEMPLATES: Record<string, Template> = {
   },
 };
 
-/** Circuitos que tienen modo ejercicio: los guía con plantilla (el divisor con potenciómetro no tiene). */
 export const EXERCISE_CIRCUITS = CIRCUITS.filter((c) => c.id in TEMPLATES).map((c) => c.id);
 
-/** Arma el ejercicio de un circuito guía para una semilla (siempre el mismo para la misma semilla). */
+/** El link lleva solo el circuito y la semilla: la misma tiene que dar siempre el mismo ejercicio. */
 export function generateExercise(circuit: string, seed: number): Exercise {
   const tpl = TEMPLATES[circuit];
   const def = CIRCUITS.find((c) => c.id === circuit);
@@ -452,10 +446,7 @@ export function generateExercise(circuit: string, seed: number): Exercise {
   throw new Error(`No encontré valores válidos para ${circuit}`);
 }
 
-/**
- * Arma el ejercicio en el banco: el circuito con los valores elegidos (muestras reales sorteadas con
- * la semilla del ejercicio), la fuente y el generador apagados con sus ajustes, y el osciloscopio.
- */
+/** Las muestras reales también salen de la semilla del ejercicio. */
 export function applyExercise(b: Bench, ex: Exercise): void {
   const def = CIRCUITS.find((c) => c.id === ex.circuit)!;
   b.reseedParts(hashSeed(`partes:${ex.circuit}`, ex.seed >>> 0));
@@ -478,7 +469,7 @@ export function applyExercise(b: Bench, ex: Exercise): void {
   }
 }
 
-/** Lo que el alumno ve del ejercicio (fuente, generador): sin valores de componentes. */
+/** Sin los valores de los componentes, que son lo que hay que medir. */
 export function setupText(ex: Exercise): string {
   const s = ex.setup;
   const g = s.gen;
@@ -490,7 +481,7 @@ export function setupText(ex: Exercise): string {
     const vpp = comma(g.vpp, g.vpp >= 1 && g.vpp % 1 === 0 ? 0 : 1);
     const range = g.offset === 0 ? `${vpp} Vpp` : `de ${comma(lo, lo % 1 ? 1 : 0)} a ${comma(g.offset + g.vpp / 2, (g.offset + g.vpp / 2) % 1 ? 1 : 0)} V`;
     const gen = `Generador: ${wave} ${range}, ${formatSI(g.freq, "Hz", 3)}.`;
-    // con un transistor también importa la fuente (alimenta el circuito)
+    // El transistor se alimenta de la fuente: también importa.
     return active ? `${psu} ${gen}` : gen;
   }
   if (ex.circuit === "curva") return `Fuente con límite de ${formatSI(s.iset, "A")}: la tensión la pide cada consigna.`;

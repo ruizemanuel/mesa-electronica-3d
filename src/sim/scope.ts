@@ -1,30 +1,17 @@
 import { Rng } from "./rng";
 
-/**
- * Osciloscopio digital de 2 canales, 8 divisiones verticales × 10 horizontales, con puntas ×10
- * (10 MΩ). Las escalas se indican en la punta, como en los reales.
- *
- * Adquisición: el banco le pasa una muestra por paso de la simulación (`push`). Se guardan en un
- * buffer circular espaciadas por lo menos un intervalo de muestreo (10·t/div ÷ 1000), así a escalas
- * lentas se diezma (y, como en un osciloscopio real, una señal rápida puede aparecer "alias"). La
- * pantalla se arma interpolando 1001 puntos alrededor del instante de disparo, que se calcula con
- * precisión de fracción de muestra: así la traza queda quieta.
- *
- * Disparo por flanco con histéresis (0,15 div), modos AUTO / NORMAL / SINGLE y RUN/STOP. A partir de
- * 100 ms/div pasa a modo ROLL. Acoplamiento DC, AC (pasaaltos de ≈ 7 Hz) o GND por canal. El
- * conversor es de 8 bits (25 niveles por división) con ruido de ≈ 0,4 niveles y recorta a ±5 div.
- */
+// Adquisición, disparo, conversor y mediciones: docs/simulacion.md.
+
 export const VDIVS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10];
 export const TDIVS = [1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2, 0.1, 0.2, 0.5, 1];
 export const HDIVS = 10;
 export const VDIVS_ON_SCREEN = 8;
-/** Puntos de la traza en pantalla (0…POINTS). */
 export const POINTS = 1000;
-/** Niveles del conversor por división (8 bits sobre ±5,12 div). */
+/** 8 bits sobre ±5,12 div. */
 export const ADC_PER_DIV = 25;
 export const ADC_LIMIT = 5.12;
 export const ROLL_TDIV = 0.1;
-/** Impedancia de entrada con la punta ×10. */
+/** Con la punta ×10. */
 export const PROBE_R = 10e6;
 
 export type Coupling = "DC" | "AC" | "GND";
@@ -36,7 +23,6 @@ export type ScopeStatus = "AUTO" | "TRIG'D" | "WAIT" | "STOP" | "ROLL";
 export interface Channel {
   on: boolean;
   vdiv: number;
-  /** Posición vertical (div): la traza se corre esta cantidad de divisiones. */
   pos: number;
   coupling: Coupling;
 }
@@ -48,27 +34,21 @@ export interface Measure {
   mean: number;
   rms: number;
   freq: number | null;
-  /** Instante (desde el comienzo de la pantalla) del primer cruce subiendo por el nivel medio. */
   cross: number | null;
-  /** La señal se sale del rango del conversor: las mediciones no son válidas. */
   clipped: boolean;
 }
 
 export interface ScopeRecord {
-  /** Tensión de cada punto (V, ya con acoplamiento y ruido); NaN donde no hay datos. */
   volts: [Float32Array, Float32Array];
-  /** Instante del primer punto respecto del disparo (s) y separación entre puntos. */
   t0: number;
   dt: number;
   triggered: boolean;
-  /** Cambia con cada adquisición nueva (para redibujar solo cuando hace falta). */
+  /** Para redibujar solo cuando hay una adquisición nueva. */
   stamp: number;
 }
 
-/** Primer valor de la lista (de menor a mayor) que no es menor que x: la escala que elegiría AUTOSET. */
 export const nextUp = (list: number[], x: number): number => list.find((v) => v >= x * 0.999) ?? list[list.length - 1];
 
-/** Estadística rápida de cada canal para AUTOSET (ventana de 0,2 s en dos mitades). */
 type Half = { max: number; min: number; sum: number; dur: number; t0: number; crosses: number; first: number; last: number };
 const emptyHalf = (): Half => ({ max: -Infinity, min: Infinity, sum: 0, dur: 0, t0: 0, crosses: 0, first: NaN, last: NaN });
 function clearHalf(h: Half, t0: number): void {
@@ -82,7 +62,7 @@ function clearHalf(h: Half, t0: number): void {
   h.last = NaN;
 }
 class Tracker {
-  // dos mitades que se turnan (sin alocar al pasar de una a otra)
+  // Dos mitades que se turnan, para no alocar al pasar de una a la otra.
   private cur = emptyHalf();
   private prev = emptyHalf();
   private above = false;
@@ -139,23 +119,21 @@ export class Oscilloscope {
     { on: true, vdiv: 1, pos: 0, coupling: "DC" },
   ];
   tdiv = 1e-3;
-  /** Posición horizontal: corrimiento del instante de disparo respecto del centro (s). */
   hpos = 0;
   readonly trig: { src: 0 | 1; slope: Slope; level: number; mode: TrigMode } = { src: 0, slope: "rise", level: 0, mode: "AUTO" };
   running = true;
-  /** Cursores: posiciones como fracción de la pantalla (0…1, de izquierda a derecha o de abajo arriba). */
+  /** `a` y `b` van de 0 a 1: de izquierda a derecha, o de abajo hacia arriba en los de tensión. */
   readonly cursor: { mode: CursorMode; a: number; b: number; sel: 0 | 1; chan: 0 | 1 } = { mode: "off", a: 0.3, b: 0.6, sel: 0, chan: 0 };
   measure = true;
   status: ScopeStatus = "AUTO";
   record: ScopeRecord;
   measures: [Measure | null, Measure | null] = [null, null];
-  /** Desfasaje de CH2 respecto de CH1 (grados; negativo = CH2 atrasa). */
+  /** Negativo si CH2 atrasa. */
   phase: number | null = null;
 
   private readonly cap = 8192;
   private readonly tBuf = new Float64Array(this.cap);
   private readonly vBuf: [Float32Array, Float32Array] = [new Float32Array(this.cap), new Float32Array(this.cap)];
-  /** Índice absoluto de la muestra más nueva (-1: vacío). */
   private head = -1;
   private count = 0;
   private hp = [
@@ -172,10 +150,9 @@ export class Oscilloscope {
   private stampN = 0;
   private readonly rng: Rng;
   private readonly trackers = [new Tracker(), new Tracker()];
-  /** Ajustes que cambian lo que se mide (por canal: encendido, V/div, posición, acoplamiento; y la base de tiempo y su posición). */
   private readonly setNow = new Float64Array(10);
   private readonly setPrev = new Float64Array(10).fill(NaN);
-  /** Puntos cuantizados de un canal para las mediciones (se reusa: no se aloca por cuadro). */
+  /** Se reusa, para no alocar por cuadro. */
   private readonly q = new Float64Array(POINTS + 1);
 
   constructor(seed = 7) {
@@ -183,7 +160,6 @@ export class Oscilloscope {
     this.record = { volts: [new Float32Array(POINTS + 1).fill(NaN), new Float32Array(POINTS + 1).fill(NaN)], t0: -5 * this.tdiv, dt: (HDIVS * this.tdiv) / POINTS, triggered: false, stamp: 0 };
   }
 
-  /** Intervalo de muestreo para la base de tiempo actual. */
   get ts(): number {
     return (HDIVS * this.tdiv) / POINTS;
   }
@@ -193,12 +169,11 @@ export class Oscilloscope {
   get roll(): boolean {
     return this.tdiv >= ROLL_TDIV * 0.999;
   }
-  /** Muestras guardadas (para tests y diagnóstico). */
   get stored(): number {
     return this.count;
   }
 
-  /** Borra lo adquirido (al cambiar la base de tiempo, como un osciloscopio real). */
+  /** Como en uno real, al cambiar la base de tiempo se borra lo adquirido. */
   clear(): void {
     this.head = -1;
     this.count = 0;
@@ -225,13 +200,10 @@ export class Oscilloscope {
     const i = VDIVS.indexOf(this.ch[c].vdiv);
     const old = this.ch[c].vdiv;
     this.ch[c].vdiv = VDIVS[Math.max(0, Math.min(VDIVS.length - 1, i + dir))];
-    // la posición se mantiene en volts (el nivel de 0 V no salta al cambiar de escala)
+    // La posición se mantiene en volts: la tensión del centro de la pantalla no cambia con la escala.
     this.ch[c].pos = Math.max(-4, Math.min(4, (this.ch[c].pos * old) / this.ch[c].vdiv));
   }
 
-  // ------------------------------------------------------------------ adquisición
-
-  /** Muestra de los dos canales (tensión de la punta respecto de la tierra) en el instante t. */
   push(t: number, v1: number, v2: number): void {
     this.trackers[0].feed(t, v1);
     this.trackers[1].feed(t, v2);
@@ -246,7 +218,7 @@ export class Oscilloscope {
       const ch = this.ch[c];
       let v = c === 0 ? v1 : v2;
       const hp = this.hp[c];
-      // pasaaltos de 1.er orden de ≈ 7 Hz (el capacitor de acoplamiento de la entrada)
+      // El capacitor de acoplamiento de la entrada: un pasaaltos de 1.er orden de ≈ 7 Hz.
       const a = dt > 0 ? 0.0227 / (0.0227 + dt) : 1;
       hp.y = a * (hp.y + v - hp.x);
       hp.x = v;
@@ -284,12 +256,10 @@ export class Oscilloscope {
     return this.count === 0 ? NaN : this.tBuf[(this.head - this.count + 1 + this.cap * 4) % this.cap];
   }
 
-  /** Interpola el buffer en los instantes t0 + i·dt. */
   private sample(t0: number, dt: number, out: [Float32Array, Float32Array]): void {
     const n = this.count;
     const base = this.head - n + 1;
     const at = (i: number) => this.tBuf[(base + i + this.cap * 4) % this.cap];
-    // primera muestra con t ≥ t0 (búsqueda binaria)
     let lo = 0;
     let hi = n - 1;
     while (lo < hi) {
@@ -328,7 +298,7 @@ export class Oscilloscope {
     this.computeMeasures();
   }
 
-  /** ¿Cambió algún ajuste desde el cuadro anterior? (sin alocar: se llama en cada cuadro). */
+  /** Sin alocar: se llama en cada cuadro. */
   private settingsChanged(): boolean {
     const n = this.setNow;
     for (let c = 0; c < 2; c++) {
@@ -350,7 +320,6 @@ export class Oscilloscope {
     return changed;
   }
 
-  /** Decide qué mostrar (una vez por cuadro). */
   update(): void {
     const settingsChanged = this.settingsChanged();
     if (!this.running) {
@@ -388,11 +357,11 @@ export class Oscilloscope {
       return;
     }
     const waited = tN - this.lastShownAt;
-    const timeout = this.span + 0.06; // un barrido más un margen: la traza sin disparo no se demora
+    const timeout = this.span + 0.06; // Un barrido más un margen: la traza sin disparo no se demora.
     if (this.trig.mode === "AUTO") {
       if (waited > timeout) {
-        // sin disparo se dispara solo y vuelve a esperar el mismo plazo (el timeout de AUTO de los reales),
-        // en lugar de rearmar el registro en cada cuadro
+        // El timeout de AUTO de los reales: se dispara solo y vuelve a esperar el mismo plazo, en lugar de
+        // rearmar el registro en cada cuadro.
         if (tN - this.span >= tOld || this.count > 1) this.build(tN, false);
         this.lastShownAt = tN;
         this.status = "AUTO";
@@ -403,7 +372,6 @@ export class Oscilloscope {
     } else if (settingsChanged) this.computeMeasures();
   }
 
-  /** RUN/STOP. En SINGLE, RUN vuelve a armar el disparo. */
   toggleRun(): void {
     this.running = !this.running;
     if (this.running) this.lastShownTrig = this.newest;
@@ -415,13 +383,9 @@ export class Oscilloscope {
     this.status = "WAIT";
   }
 
-  // ------------------------------------------------------------------ pantalla y mediciones
-
-  /** Posición vertical en divisiones (desde el centro) de una tensión del canal c, sin recortar. */
   toDiv(c: 0 | 1, v: number): number {
     return v / this.ch[c].vdiv + this.ch[c].pos;
   }
-  /** Lo que muestra el conversor: cuantizado a 25 niveles/div y recortado a ±5,12 div. */
   adcDiv(c: 0 | 1, v: number): number {
     const d = Math.round(this.toDiv(c, v) * ADC_PER_DIV) / ADC_PER_DIV;
     return Math.max(-ADC_LIMIT, Math.min(ADC_LIMIT, d));
@@ -476,7 +440,7 @@ export class Oscilloscope {
           }
         }
       }
-      // promedio y valor eficaz sobre un número entero de períodos si se puede
+      // Sobre períodos enteros si se puede: un pedazo de período correría el promedio y el valor eficaz.
       const [i0, i1] = crosses.length >= 2 ? [Math.ceil(crosses[0] / r.dt), Math.floor(crosses[crosses.length - 1] / r.dt)] : [0, POINTS];
       let s = 0;
       let s2 = 0;
@@ -500,7 +464,6 @@ export class Oscilloscope {
     } else this.phase = null;
   }
 
-  /** Lecturas de los cursores para la pantalla y el panel. */
   cursorValues(): { mode: CursorMode; ta: number; tb: number; dt: number; va: number | null; vb: number | null; dv: number | null } {
     const cu = this.cursor;
     const c = cu.chan;
@@ -513,7 +476,7 @@ export class Oscilloscope {
         const b = r.volts[c][Math.max(0, Math.min(POINTS, i + 1))];
         const v = a + (b - a) * (x - i);
         if (isNaN(v)) return null;
-        // la tensión que muestra el conversor en ese punto
+        // Lo que muestra el conversor en ese punto, no la tensión exacta.
         return (this.adcDiv(c, v) - this.ch[c].pos) * this.ch[c].vdiv;
       };
       const ta = r.t0 + cu.a * this.span;
@@ -528,18 +491,14 @@ export class Oscilloscope {
     return { mode: cu.mode, ta: 0, tb: 0, dt: 0, va, vb, dv: vb - va };
   }
 
-  /**
-   * AUTOSET: escala vertical para que la señal ocupe ≈ 6 div, base de tiempo para ver 2 a 3 períodos
-   * y disparo en el nivel medio del canal con señal periódica. Como en los reales, necesita una señal
-   * de más de ≈ 10 Hz para encontrar el período.
-   */
+  /** Como los reales, necesita una señal de más de ≈ 10 Hz para encontrar el período. */
   autoset(): void {
     let trigCh: 0 | 1 | null = null;
     let period: number | null = null;
     for (const c of [0, 1] as const) {
       const s = this.trackers[c].stats();
       const ch = this.ch[c];
-      // el acoplamiento se respeta: en AC (una señal chica sobre mucha continua) se ve solo la parte que varía
+      // En AC se respeta el acoplamiento: de una señal chica sobre mucha continua se ve solo lo que varía.
       if (ch.coupling === "GND") ch.coupling = "DC";
       if (!s) continue;
       const vpp = s.max - s.min;
@@ -547,13 +506,13 @@ export class Oscilloscope {
       const peak = Math.abs(mid) + vpp / 2;
       if (vpp < 0.01 && peak < 0.01) continue;
       ch.on = true;
-      // la escala más fina en la que la señal ocupa ≈ 6 div y, con la posición (±4 div), entra entera
+      // La escala más fina en la que la señal ocupa ≈ 6 div y, con la posición (±4 div), entra entera.
       ch.vdiv = nextUp(VDIVS, Math.max(vpp > 0.02 ? vpp / 6 : peak / 3, peak / VDIVS_ON_SCREEN));
       ch.pos = Math.max(-4, Math.min(4, -mid / ch.vdiv));
       if (s.period && trigCh === null) {
         trigCh = c;
         period = s.period;
-        // redondeado a un nivel del conversor (si no, quedaría "0,13 nV" en vez de 0)
+        // Redondeado a un nivel del conversor: si no, quedaría "0,13 nV" en vez de 0.
         const q = ch.vdiv / ADC_PER_DIV;
         this.trig.level = Math.round(mid / q) * q + 0;
       }

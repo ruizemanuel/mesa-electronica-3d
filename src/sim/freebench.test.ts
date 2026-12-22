@@ -5,7 +5,6 @@ import { addJumper, addPart, defaultPart, emptyFree, removeItem, setGenClip, set
 
 const SEED = 20261209;
 
-/** Agrega al circuito una pieza del compartimento dado, con sus valores por defecto y la muestra que toca. */
 function put(fc: FreeCircuit, bin: Parameters<typeof defaultPart>[1], holes: string[]): FreeCircuit {
   return addPart(fc, defaultPart(fc, bin, holes));
 }
@@ -14,7 +13,6 @@ const part = (def: CircuitDef, id: string): PartDef => {
   if (!p) throw new Error(`No hay ${id}`);
   return p;
 };
-/** Los valores reales de todas las piezas de un banco, en una sola cadena para comparar. */
 function reals(b: Bench): string {
   const num = (x: number) => x.toPrecision(17);
   return [
@@ -27,7 +25,6 @@ function reals(b: Bench): string {
     .sort()
     .join(" ");
 }
-/** Circuito libre con una pieza de cada tipo, todas con la misma muestra. */
 function lot(sample: number): CircuitDef {
   const base = emptyFree(SEED).def;
   const parts: PartDef[] = [
@@ -42,9 +39,9 @@ function lot(sample: number): CircuitDef {
 
 describe("Sorteo por pieza", () => {
   it("valores fijos de la v1 del sorteo por pieza (no cambiar nunca)", () => {
-    // Estos valores salen de la primera corrida y quedan fijados: cambiarlos rompe los links compartidos (?practico= y
-    // ?armado=), porque cada pieza se reproduce desde (semilla, id, muestra). Si cambia a propósito la física de un
-    // modelo (tolerancias, dispersión de β, Vf), se actualizan acá y se avisa en las notas de la versión.
+    // Cambiarlos rompe los links compartidos (`?practico=` y `?armado=`): cada pieza se reproduce desde (semilla, id,
+    // muestra). Si cambia a propósito la física de un modelo (tolerancias, dispersión de β, Vf), se actualizan acá y se
+    // avisa en las notas de la versión.
     const golden: Record<number, { r1: number; d1: number; c1: number; q1: number; p1: number }> = {
       1: { r1: 1004.8042889444546, d1: -0.004827626054709204, c1: 9.326237974423092e-8, q1: 1.3281562214622147, p1: 11232.186412933732 },
       2: { r1: 1010.3721329288248, d1: -0.003977979249768198, c1: 9.986590966706191e-8, q1: 0.9721520320431914, p1: 11471.646666578026 },
@@ -66,43 +63,40 @@ describe("Sorteo por pieza", () => {
 
   it("agregar o quitar otras piezas no cambia los valores reales de R1, y otro Bench con el mismo def da lo mismo", () => {
     let fc = emptyFree(SEED);
-    fc = put(fc, "resistor", ["8d", "14d"]); // R1, muestra 1
+    fc = put(fc, "resistor", ["8d", "14d"]); // R1, muestra 1.
     const solo = new Bench();
     solo.loadCircuit(fc.def);
     const r1 = solo.parts.get("R1")!;
 
-    // otras piezas ANTES de R1 en la lista, entre ellas otro resistor: con un sorteo secuencial (en el orden de la lista,
-    // o por clase como en los circuitos guía) R2 se llevaría los números que le tocan a R1
+    // Van antes que R1, y entre ellas hay otro resistor: con un sorteo secuencial (en el orden de la lista, o por clase
+    // como en los circuitos guía), R2 se llevaría los números que le tocan a R1.
     let more = emptyFree(SEED);
-    more = put(more, "resistor", ["20d", "24d"]); // R1 en la lista de este circuito
+    more = put(more, "resistor", ["20d", "24d"]); // Acá es R1.
     more = put(more, "diode", ["8a", "12a"]);
     more = put(more, "capacitor", ["8g", "12g"]);
     more = put(more, "bjt", ["15g", "16g", "17g"]);
     more = put(more, "pot", ["22j", "23j", "24j"]);
-    more = put(more, "resistor", ["2a", "6a"]); // R2
-    const parts = [...more.def.parts].reverse(); // R2 primero y R1 al final
+    more = put(more, "resistor", ["2a", "6a"]); // R2.
+    const parts = [...more.def.parts].reverse(); // R2 primero y R1 al final.
     expect(parts.filter((p) => p.kind === "resistor").map((p) => p.id)).toEqual(["R2", "R1"]);
-    // sin tocar el id ni la muestra de R1 (1 y "R1"): lo que cambia es todo lo demás
+    // R1 conserva el id y la muestra: cambia todo lo demás.
     const moved: CircuitDef = { ...more.def, parts: parts.map((p) => (p.id === "R1" ? { ...p, legs: { a: "8d", b: "14d" } } : p)) as PartDef[] };
     const withMore = new Bench();
     withMore.loadCircuit(moved);
     expect(withMore.parts.get("R1")!.r25).toBe(r1.r25);
     expect(withMore.parts.get("R1")!.tcr).toBe(r1.tcr);
 
-    // quitar otras: el circuito con todo menos el pote
     const sinPote = removeItem(more, "P1");
     const b2 = new Bench();
     b2.loadCircuit(sinPote.def);
     expect(b2.parts.get("R1")!.r25).toBe(r1.r25);
 
-    // otro Bench con el mismo def: todos los valores, pieza por pieza
     const x = new Bench(111);
-    const y = new Bench(222); // la semilla del banco no importa: manda la del circuito
+    const y = new Bench(222); // La semilla del banco no importa: manda la del circuito.
     x.loadCircuit(moved);
     y.loadCircuit(moved);
     expect(reals(x)).toBe(reals(y));
     expect(reals(x)).toBe(reals(withMore));
-    // y una muestra distinta de la misma pieza da otros valores
     const otra: CircuitDef = { ...fc.def, parts: fc.def.parts.map((p) => ({ ...p, sample: 2 })) as PartDef[] };
     const z = new Bench();
     z.loadCircuit(otra);
@@ -111,7 +105,7 @@ describe("Sorteo por pieza", () => {
 
   it("partKey: clase, id, muestra y valor (la tolerancia y la potencia cuentan en el resistor)", () => {
     const r: ResistorDef = { kind: "resistor", id: "R1", legs: { a: "1a", b: "2a" }, spec: { nominal: 1000, tolerance: 0.05, power: 0.25 }, sample: 4 };
-    expect(partKey(r)).toBe(partKey({ ...r, legs: { a: "9d", b: "12d" } })); // dónde está no cuenta
+    expect(partKey(r)).toBe(partKey({ ...r, legs: { a: "9d", b: "12d" } })); // Dónde está no cuenta.
     expect(partKey(r)).not.toBe(partKey({ ...r, spec: { nominal: 2200, tolerance: 0.05, power: 0.25 } }));
     expect(partKey(r)).not.toBe(partKey({ ...r, spec: { nominal: 1000, tolerance: 0.01, power: 0.25 } }));
     expect(partKey(r)).not.toBe(partKey({ ...r, spec: { nominal: 1000, tolerance: 0.05, power: 0.5 } }));
@@ -126,8 +120,8 @@ describe("Sorteo por pieza", () => {
     expect(partKey(c)).not.toBe(partKey({ ...c, nominal: 220e-9 }));
     const p: PotDef = { kind: "pot", id: "P1", legs: { a: "1a", w: "2a", b: "3a" }, nominal: 10e3, pos: 0.5, sample: 1 };
     expect(partKey(p)).not.toBe(partKey({ ...p, nominal: 50e3 }));
-    expect(partKey(p)).toBe(partKey({ ...p, pos: 0.9 })); // el cursor no cambia la pieza
-    // las cinco clases con el mismo id y muestra no chocan
+    expect(partKey(p)).toBe(partKey({ ...p, pos: 0.9 })); // El cursor no cambia la pieza.
+    // Las cinco clases con el mismo id y la misma muestra no chocan.
     expect(new Set([r, d, q, c, p].map((x) => partKey({ ...x, id: "X1", sample: 1 } as PartDef))).size).toBe(5);
   });
 });
@@ -176,7 +170,6 @@ describe("editCircuit", () => {
     b.editCircuit(sin.def);
     expect(b.parts.has("R1")).toBe(false);
 
-    // vuelve en otros agujeros, con la misma muestra y los mismos valores
     const moved = addPart(sin, { ...original, legs: { a: "9d", b: "15d" } } as PartDef);
     b.editCircuit(moved.def);
     expect(b.parts.get("R1")).toBe(r1);
@@ -193,7 +186,7 @@ describe("editCircuit", () => {
     b.editCircuit(setPartValue(fc, "R1", { nominal: 2200 }).def);
     expect(b.parts.get("R1")).not.toBe(r1);
     expect(b.parts.get("R1")!.tempC).toBe(25);
-    b.editCircuit(fc.def); // deshacer
+    b.editCircuit(fc.def); // Deshacer.
     expect(b.parts.get("R1")).toBe(r1);
     expect(r1.tempC).toBe(70);
   });
@@ -204,9 +197,9 @@ describe("editCircuit", () => {
     const b = new Bench();
     b.loadCircuit(fc.def);
     b.parts.get("R1")!.tempC = 90;
-    b.editCircuit(removeItem(fc, "R1").def); // R1 queda en el caché
-    b.loadCircuit(emptyFree(SEED).def); // otra carga completa
-    b.editCircuit(fc.def); // R1 vuelve a entrar, pero como pieza nueva
+    b.editCircuit(removeItem(fc, "R1").def); // R1 queda en el caché.
+    b.loadCircuit(emptyFree(SEED).def); // Otra carga completa.
+    b.editCircuit(fc.def); // R1 vuelve a entrar, pero como pieza nueva.
     expect(b.parts.get("R1")!.tempC).toBe(25);
   });
 
@@ -225,7 +218,7 @@ describe("editCircuit", () => {
       prev = setPartValue(prev, "R1", { nominal: 1000 + n });
       b.editCircuit(prev.def);
     }
-    // vuelve el último valor anterior (recién retirado) y no el primero (hace 150 ediciones)
+    // Vuelve el último valor, recién retirado, y no el primero, de hace 150 ediciones.
     b.editCircuit(setPartValue(prev, "R1", { nominal: 1000 + 149 }).def);
     expect(b.parts.get("R1")).toBe(ultima);
     expect(ultima.tempC).toBe(70);
@@ -251,7 +244,6 @@ describe("editCircuit", () => {
     edit = setPartValue(edit, "D1", { type: "led-verde" });
     edit = setPartValue(edit, "Q1", { type: "2N2222A" });
     edit = setPartValue(edit, "P1", { nominal: 50e3 });
-    // el sample sigue siendo el mismo en todas
     for (const p of edit.def.parts) expect(p.sample).toBe(part(fc.def, p.id).sample);
     b.editCircuit(edit.def);
 
@@ -259,7 +251,7 @@ describe("editCircuit", () => {
     fresh.loadCircuit(edit.def);
     expect(reals(b)).toBe(reals(fresh));
     expect(b.parts.get("R1")).not.toBe(r1);
-    // el mismo sorteo normalizado: el desvío relativo del resistor es el mismo con otro valor nominal
+    // El sorteo da el desvío relativo: es el mismo con otro valor nominal.
     expect(b.parts.get("R1")!.r25 / 2200).toBeCloseTo(rel, 12);
     expect(b.diodes.get("D1")!.type).toBe("led-verde");
     expect(b.bjts.get("Q1")!.type).toBe("2N2222A");
@@ -268,19 +260,19 @@ describe("editCircuit", () => {
 
   it("los puentes: los que ya estaban mantienen si están puestos, los nuevos toman present ?? true", () => {
     let fc = emptyFree(SEED);
-    fc = addJumper(fc, "8a", "14a"); // J1
+    fc = addJumper(fc, "8a", "14a"); // J1.
     const b = new Bench();
     b.loadCircuit(fc.def);
     expect(b.jumperPresent.get("J1")).toBe(true);
-    b.jumperPresent.set("J1", false); // el alumno lo sacó
-    fc = addJumper(fc, "9a", "15a"); // J2
-    fc = addJumper(fc, "10a", "16a"); // J3
+    b.jumperPresent.set("J1", false); // El alumno lo sacó.
+    fc = addJumper(fc, "9a", "15a"); // J2.
+    fc = addJumper(fc, "10a", "16a"); // J3.
     fc.def.jumpers[2].present = false;
     b.editCircuit(fc.def);
     expect(b.jumperPresent.get("J1")).toBe(false);
     expect(b.jumperPresent.get("J2")).toBe(true);
     expect(b.jumperPresent.get("J3")).toBe(false);
-    // un puente que sale de la lista sale también del mapa, y si vuelve con el mismo id arranca de cero
+    // Un puente que sale de la lista sale también del mapa: si vuelve con el mismo id, arranca de cero.
     b.editCircuit(removeItem(fc, "J1").def);
     expect(b.jumperPresent.has("J1")).toBe(false);
     b.editCircuit(fc.def);
@@ -301,11 +293,11 @@ describe("editCircuit", () => {
     for (let i = 0; i < 5; i++) b.step(0.02);
     const capState = (b as unknown as { capState: Map<string, { v: number }> }).capState;
     expect(Math.abs(capState.get("C1")!.v)).toBeGreaterThan(0.01);
-    // C1 cambia de valor: es otra pieza (nueva), descargada
+    // Con otro valor es otra pieza: descargada.
     b.editCircuit(setPartValue(fc, "C1", { nominal: 220e-9 }).def);
     expect(capState.has("C1")).toBe(false);
 
-    // lo mismo con la juntura de un diodo: arranca de cero
+    // Lo mismo con la juntura de un diodo.
     let dc = emptyFree(SEED);
     dc = addJumper(dc, "RT+:5", "8a");
     dc = put(dc, "resistor", ["8d", "12d"]);
@@ -319,7 +311,7 @@ describe("editCircuit", () => {
     const guess = (d as unknown as { guess: Map<string, number> }).guess;
     expect(guess.get("D1")).toBeGreaterThan(0.3);
     const dio = d.diodes.get("D1")!;
-    d.editCircuit(dc.def); // sin cambios: sigue el mismo diodo y su suposición
+    d.editCircuit(dc.def); // Sin cambios: sigue el mismo diodo, con su `guess`.
     expect(d.diodes.get("D1")).toBe(dio);
     expect(guess.has("D1")).toBe(true);
     d.editCircuit(setPartValue(dc, "D1", { type: "led-verde" }).def);
@@ -328,7 +320,7 @@ describe("editCircuit", () => {
   });
 
   it("editar con la fuente y el generador andando no da NaN", () => {
-    // RC libre: R1 en 8d–14d, C1 en 14e–14f, puente 14j–RB−:14, pinzas en 8b y RB−:28
+    // R1 en 8d–14d, C1 en 14e–14f, puente 14j–RB−:14 y pinzas en 8b y RB−:28.
     let fc = emptyFree(SEED);
     fc = put(fc, "resistor", ["8d", "14d"]);
     fc = put(fc, "capacitor", ["14e", "14f"]);
@@ -357,14 +349,14 @@ describe("editCircuit", () => {
     expect(samples).toBeGreaterThan(0);
     const antes = samples;
     expect(bad).toBe(0);
-    expect(peak1).toBeGreaterThan(0.2); // el generador llega a la entrada del RC (CH1 en 8c)
+    expect(peak1).toBeGreaterThan(0.2); // El generador llega a la entrada del RC (CH1 en 8c).
     const r1 = b.parts.get("R1")!;
     peak1 = 0;
 
-    // agrega R2 en paralelo con el capacitor y lo muda a otras filas de la misma columna
+    // R2 queda en paralelo con el capacitor, que pasa a otras filas de la misma columna.
     const original = part(fc.def, "C1");
     let edit = removeItem(fc, "C1");
-    edit = put(edit, "resistor", ["14a", "14i"]); // R2
+    edit = put(edit, "resistor", ["14a", "14i"]); // R2.
     edit = addPart(edit, { ...original, legs: { a: "14c", b: "14h" } } as PartDef);
     b.editCircuit(edit.def);
     b.refreshDmm();
@@ -376,12 +368,11 @@ describe("editCircuit", () => {
     const finite = [t.itotal, t.vout, ...t.parts.flatMap((r) => [r.v, r.i, r.p])];
     expect(t.parts.map((r) => r.id)).toEqual(["R1", "R2"]);
     for (const x of finite) expect(Number.isFinite(x), String(x)).toBe(true);
-    // la lectura existe y es un número (con `?? 0`, una lectura null pasaba)
+    // Con un `?? 0`, una lectura null pasaría por buena.
     const reading = b.dmm.display.value;
     expect(reading).not.toBeNull();
     expect(Number.isFinite(reading), String(reading)).toBe(true);
     expect(b.dmm.display.text).not.toMatch(/nan/i);
-    // R1 sigue siendo la misma pieza y el generador y la fuente siguen andando (la señal sigue llegando a CH1)
     expect(b.parts.get("R1")).toBe(r1);
     expect(peak1).toBeGreaterThan(0.2);
     expect(b.gen.output).toBe(true);
@@ -420,10 +411,9 @@ describe("Una sola pinza del generador", () => {
       expect(bad, clip).toBe(0);
       const t = b.truth();
       for (const r of t.parts) expect(Number.isFinite(r.v) && Number.isFinite(r.i), clip).toBe(true);
-      // sin pinza negra no hay con qué comparar la masa del osciloscopio: nunca hay lazo
+      // Sin pinza negra no hay con qué comparar la masa del osciloscopio: nunca hay lazo.
       expect(b.groundLoop(), clip).toBe(clip === "neg");
     }
-    // sin ninguna pinza: ni cables ni lazo
     const none = rc("pos");
     none.editCircuit(setGenClip({ def: none.circuit, nextSample: 2, hidden: false }, "pos", null).def);
     expect(ids(none).some((id) => id.startsWith("lead:gen"))).toBe(false);

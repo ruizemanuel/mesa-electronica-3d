@@ -14,23 +14,21 @@ import { Transient, type CapState } from "./transient";
 
 export type PsuPost = "psu+" | "psu-" | "psuGnd";
 export type ProbeTarget = { kind: "hole"; hole: string } | { kind: "post"; post: PsuPost } | null;
-/** Puntas del multímetro. */
 export type ProbeColor = "red" | "black";
-/** Todo lo que se puede apoyar en el circuito: puntas del multímetro, del osciloscopio y su pinza de masa. */
 export type ProbeId = ProbeColor | "ch1" | "ch2" | "sgnd";
 export const PROBE_IDS: ProbeId[] = ["red", "black", "ch1", "ch2", "sgnd"];
 
 export const GROUND = "psu-";
 /** Tierra del enchufe: la comparten la masa del osciloscopio, la del generador y el borne GND de la fuente. */
 export const EARTH = "earth";
-const LEAD_PSU = 0.03; // Ω, cable banana–cocodrilo + contacto
-export const LEAD_PROBE = 0.05; // Ω por punta de prueba
-const JUMPER = 0.015; // Ω, puente de protoboard
-const LEAD_GEN = 0.05; // Ω, cable BNC–cocodrilo
-const LEAD_SCOPE_GND = 0.1; // Ω, cablecito de masa de la punta del osciloscopio
+const LEAD_PSU = 0.03; // Ω, cable banana–cocodrilo y su contacto.
+export const LEAD_PROBE = 0.05; // Ω por punta de prueba.
+const JUMPER = 0.015; // Ω, puente de protoboard.
+const LEAD_GEN = 0.05; // Ω, cable BNC–cocodrilo.
+const LEAD_SCOPE_GND = 0.1; // Ω, cablecito de masa de la punta del osciloscopio.
 /** Ancho de banda (−3 dB) del convertidor TRUE RMS del multímetro: −1 % a 1 kHz, −30 % a 8 kHz. */
 export const DMM_AC_BW = 8000;
-/** Pasos de Euler implícito después de una discontinuidad (alcanzan para apagar los modos rígidos). */
+/** Alcanzan para apagar los modos rígidos después de una discontinuidad. */
 export const BE_STEPS = 3;
 
 export interface ResistorReading {
@@ -39,14 +37,14 @@ export interface ResistorReading {
   i: number;
   p: number;
 }
-/** Diodo: tensión y corriente de ánodo a cátodo (negativas en inversa). */
+/** De ánodo a cátodo: negativas en inversa. */
 export interface DiodeReading {
   id: string;
   v: number;
   i: number;
   p: number;
 }
-/** Transistor: Vbe y Vce, corrientes que entran por colector y base, y potencia. */
+/** `ic` e `ib` entran al transistor: en un PNP en activa son negativas. */
 export interface BjtReading {
   id: string;
   vbe: number;
@@ -55,7 +53,7 @@ export interface BjtReading {
   ib: number;
   p: number;
 }
-/** Potenciómetro: tensión y corriente en cada mitad de la pista (de a hacia el cursor y del cursor hacia b). */
+/** De la pata a hacia el cursor y del cursor hacia la b. */
 export interface PotReading {
   id: string;
   vaw: number;
@@ -73,35 +71,31 @@ export type BenchEvent =
   | { kind: "capBurst"; id: string }
   | { kind: "cc"; on: boolean };
 
-/** Lecturas de diodos comunes a la continua y al transitorio. */
 export interface DiodeReader {
   iD(id: string): number;
   pD(id: string): number;
 }
-/** Corriente de ánodo a cátodo de un diodo; en un zener, menos la de ruptura (que va al revés). */
+/** De ánodo a cátodo: la ruptura del zener va al revés y se resta. */
 export function diodeI(s: DiodeReader, d: DiodePart): number {
   return d.model.zener ? s.iD(d.id) - s.iD(d.bvId) : s.iD(d.id);
 }
-/** Potencia del diodo, con la de la ruptura si es zener. */
 export function diodeP(s: DiodeReader, d: DiodePart): number {
   return d.model.zener ? s.pD(d.id) + s.pD(d.bvId) : s.pD(d.id);
 }
 
-/** Fila de los cálculos teóricos de un circuito con capacitores. */
 export interface AnalysisRow {
   label: string;
   theory: string;
   real: string;
 }
 
-/** Cuántos pasos de simulación se permiten por cuadro (si no alcanzan, la simulación va en cámara lenta). */
+/** Si no alcanza, la simulación va en cámara lenta. */
 export interface StepBudget {
   maxSteps: number;
-  /** Tope de tiempo de CPU por cuadro (ms); sin tope si no se indica (tests, grabador). */
+  /** Sin tope en los tests y en el grabador. */
   maxMs?: number;
 }
 
-/** Acumuladores de un cuadro de análisis transitorio. */
 interface FrameStats {
   t: number;
   iMa2: number;
@@ -124,14 +118,11 @@ const fmt = (x: number, unit: string, digits = 3) => {
   return `${Number((x / s).toPrecision(digits)).toString().replace(".", ",")} ${p}${unit}`;
 };
 
-/** Las piezas físicas que puede tener el banco. */
 type Part = ResistorPart | DiodePart | CapacitorPart | BjtPart | PotPart;
 
 /**
- * Identidad de una pieza para `editCircuit`: `clase|id|muestra|valor`. El valor es el nominal, la tolerancia y la
- * potencia en el resistor; el tipo en el diodo y el TO-92; el nominal en el capacitor y el pote. Donde están las
- * patas y la posición del cursor no cuentan: mover una pieza no la cambia. Dos piezas con la misma clave tienen los
- * mismos valores reales, porque salen del mismo sorteo (ver `pieceRng`).
+ * Con la misma clave los valores reales son los mismos: salen del mismo sorteo (`pieceRng`). Los agujeros y
+ * la posición del cursor no cuentan: mover una pieza no la cambia.
  */
 export function partKey(p: PartDef): string {
   let value: string;
@@ -152,13 +143,11 @@ export function partKey(p: PartDef): string {
 }
 
 /**
- * Generador de los valores reales de una pieza de un circuito libre: sale de la semilla del circuito, el id y la
- * muestra, así que no depende de las otras piezas ni del orden de la lista. ES PARTE DEL FORMATO DE LOS LINKS: no
- * cambiar la cadena ni el orden en que cada pieza consume los sorteos (lo fija freebench.test.ts).
+ * Es parte del formato de los links: no cambiar la cadena ni el orden en que cada pieza consume los sorteos
+ * (lo fija freebench.test.ts). No depende de las otras piezas ni del orden de la lista.
  */
 const pieceRng = (p: PartDef, seed: number | undefined): Rng => new Rng(hashSeed(`${p.id}:${p.sample ?? 0}`, seed));
 
-/** Cuántas piezas sueltas recuerda `editCircuit` para devolverlas si vuelven (las más viejas se olvidan primero). */
 const RETIRED_MAX = 100;
 
 export class Bench {
@@ -176,34 +165,24 @@ export class Bench {
   readonly probes: Record<ProbeId, ProbeTarget> = { red: null, black: null, ch1: null, ch2: null, sgnd: null };
   time = 0;
   sol: Solution | null = null;
-  /** Potencia media de cada resistor en el último cuadro (W). */
   readonly power = new Map<string, number>();
-  /** Velocidad de la simulación respecto del tiempo real en el último cuadro (1 = tiempo real). */
   speed = 1;
-  /** Paso de integración del último cuadro (s); 0 si el circuito se resolvió en continua. */
   lastH = 0;
   budget: StepBudget = { maxSteps: 20000 };
-  /**
-   * Recibe cada muestra que ve el osciloscopio (tensión de CH1 y CH2 respecto de tierra), antes de
-   * su acoplamiento y su conversor. Para calcular referencias (ejercicios); null en la app.
-   */
+  /** Ve las muestras antes del acoplamiento y del conversor: con eso se calculan las referencias. */
   sampler: ((t: number, ch1: number, ch2: number) => void) | null = null;
   private listeners: ((e: BenchEvent) => void)[] = [];
   private rngParts: Rng;
   private lastMode: PsuMode = "OFF";
-  /** Tensiones de juntura de la última solución: arrancan Newton-Raphson cerca del resultado. */
   private guess = new Map<string, number>();
-  /** Estado de los capacitores (tensión y corriente), que sobrevive entre cuadros. */
   private capState = new Map<string, CapState>();
   private lastSig = "";
-  /** Clave (ver `partKey`) de la pieza que hay en el banco para cada id. */
   private readonly partKeys = new Map<string, string>();
-  /** Piezas que salieron del circuito con `editCircuit`, por clave: si vuelven (mover, deshacer) se reusan con su estado. */
   private readonly retired = new Map<string, Part>();
   private lastGenRev = -1;
   private tCarry = 0;
   private lastTaus: number[] = [];
-  /** Fase del generador como contador entero de pasos dentro del período (así los flancos caen justo en un paso). */
+  /** Entero y no una fase en segundos: así los flancos caen justo en un paso. */
   private genStep = 0;
   private genSteps = 1;
   private dmmWin: DmmWindow & { y: number; sumV: number; sumY: number; sumY2: number; sumIma: number; sumIA: number } = this.emptyWindow();
@@ -223,7 +202,6 @@ export class Bench {
     for (const l of this.listeners) l(e);
   }
 
-  /** Arma un circuito guía (por id) o uno dado por su definición. */
   loadCircuit(id: string | CircuitDef): void {
     const def = typeof id === "string" ? CIRCUITS.find((c) => c.id === id) : id;
     if (!def) throw new Error(`Circuito ${id} desconocido`);
@@ -236,10 +214,9 @@ export class Bench {
     this.partKeys.clear();
     this.retired.clear();
     if (def.seed !== undefined) {
-      // circuito libre: cada pieza se sortea por separado (ver `pieceRng`)
       for (const p of def.parts) this.samplePart(p, pieceRng(p, def.seed));
     } else {
-      // circuitos guía y ejercicios: las muestras se sortean por tipo, no en el orden de la lista (ver SAMPLE_ORDER)
+      // Por tipo y no en el orden de la lista: los links de ejercicio dependen de eso (ver SAMPLE_ORDER).
       for (const kind of SAMPLE_ORDER) for (const p of partsOf(def, kind)) this.samplePart(p, this.rngParts);
     }
     this.capState.clear();
@@ -282,7 +259,6 @@ export class Bench {
     this.dmmWin = this.emptyWindow();
   }
 
-  /** Saca del generador la muestra de una pieza (sus valores reales) y la pone en el banco. */
   private samplePart(p: PartDef, rng: Rng): void {
     switch (p.kind) {
       case "resistor":
@@ -307,7 +283,6 @@ export class Bench {
     this.partKeys.set(p.id, partKey(p));
   }
 
-  /** Pone en el banco una pieza ya sorteada (la que volvió del caché de `retired`). */
   private restorePart(p: PartDef, part: Part): void {
     switch (p.kind) {
       case "resistor":
@@ -329,7 +304,7 @@ export class Bench {
     this.partKeys.set(p.id, partKey(p));
   }
 
-  /** Saca una pieza del banco (por id) y la devuelve; los ids son únicos entre todas las clases. */
+  /** Los ids son únicos entre todas las clases de piezas. */
   private removePart(id: string): Part | undefined {
     const part = this.parts.get(id) ?? this.diodes.get(id) ?? this.caps.get(id) ?? this.bjts.get(id) ?? this.pots.get(id);
     this.parts.delete(id);
@@ -343,25 +318,20 @@ export class Bench {
   }
 
   /**
-   * Acepta un circuito libre editado SIN reiniciar la mesa (a diferencia de `loadCircuit`): la fuente, el generador,
-   * el osciloscopio, el multímetro y las puntas quedan como estaban. Las piezas cuya `partKey` no cambió siguen siendo
-   * los mismos objetos, con su temperatura y su estado; las que salen van a un caché (`retired`) y, si vuelven con la
-   * misma clave (mover una pieza, deshacer), se reusan; las nuevas salen del sorteo por pieza, con su `guess` y su
-   * `capState` en blanco. Se llama una vez por edición, no por cuadro.
+   * No reinicia la mesa. Una pieza que sale queda en `retired` y, si vuelve con la misma clave (al moverla o
+   * deshacer), es la misma, con su temperatura y su estado. Corre una vez por edición, no por cuadro.
    */
   editCircuit(def: CircuitDef): void {
     const wanted = new Map<string, string>();
     for (const p of def.parts) wanted.set(p.id, partKey(p));
-    // las que salen o cambian de clave
     for (const [id, key] of this.partKeys) {
       if (wanted.get(id) === key) continue;
       const part = this.removePart(id);
       if (!part) continue;
-      this.retired.delete(key); // si ya estaba, que quede como la más reciente
+      this.retired.delete(key); // Si ya estaba, que quede como la más reciente.
       this.retired.set(key, part);
       if (this.retired.size > RETIRED_MAX) this.retired.delete(this.retired.keys().next().value!);
     }
-    // las que entran: del caché si vuelven, del sorteo si son nuevas
     for (const p of def.parts) {
       const key = wanted.get(p.id)!;
       if (this.partKeys.get(p.id) === key) continue;
@@ -375,7 +345,6 @@ export class Bench {
         for (const k of [p.id, `${p.id}:rev`, `${p.id}:bv`, `${p.id}:be`, `${p.id}:bc`]) this.guess.delete(k);
       }
     }
-    // los puentes: los que ya estaban conservan si están puestos; los nuevos, lo que diga el circuito
     const jumpers = new Set<string>();
     for (const j of def.jumpers) jumpers.add(j.id);
     for (const id of this.jumperPresent.keys()) if (!jumpers.has(id)) this.jumperPresent.delete(id);
@@ -385,16 +354,14 @@ export class Bench {
     this.lastSig = "";
   }
 
-  /** Reinicia el sorteo de las muestras de componentes (el mismo ejercicio da los mismos valores reales). */
+  /** La misma semilla da los mismos valores reales: los links de ejercicio dependen de eso. */
   reseedParts(seed: number): void {
     this.rngParts = new Rng(seed);
   }
 
   /**
-   * Banco gemelo para calcular referencias: el mismo circuito y las mismas muestras de componentes
-   * (los valores reales), pero sanos, a temperatura ambiente y puestos como en el circuito original.
-   * La fuente y el generador quedan con los mismos ajustes, apagados; las puntas del multímetro,
-   * guardadas, y las del osciloscopio, donde las deja el circuito.
+   * Para calcular referencias: las mismas muestras, pero sanas, a temperatura ambiente y en su orientación
+   * original, con la fuente y el generador apagados.
    */
   twin(): Bench {
     const b = new Bench(this.seed);
@@ -444,23 +411,20 @@ export class Bench {
     this.parts.get(id)?.renew(spec);
   }
 
-  /** Coloca un diodo nuevo (del mismo tipo u otro) en el mismo lugar y orientación. */
   setDiode(id: string, type?: DiodeType): void {
     this.diodes.get(id)?.renew(type);
     this.guess.delete(id);
   }
-  /** Saca el diodo y lo vuelve a poner al revés. */
   flipDiode(id: string): void {
     this.diodes.get(id)?.flip();
     this.guess.delete(id);
   }
-  /** Coloca un capacitor nuevo (descargado), opcionalmente de otro valor. */
   setCapacitor(id: string, nominal?: number): void {
     this.caps.get(id)?.renew(nominal);
     this.capState.delete(id);
     this.guess.delete(`${id}:rev`);
   }
-  /** Saca el electrolítico y lo vuelve a poner al revés (conserva la carga, con el signo cambiado). */
+  /** Conserva la carga, con el signo cambiado. */
   flipCapacitor(id: string): void {
     const c = this.caps.get(id);
     if (!c?.polarized) return;
@@ -470,9 +434,8 @@ export class Bench {
     this.guess.delete(`${id}:rev`);
   }
   /**
-   * Coloca un transistor nuevo (otra muestra del lote), opcionalmente de otro tipo. Va en los mismos agujeros
-   * y con la cara plana para el mismo lado: si el otro tipo tiene el pinout al revés (C-B-E ↔ E-B-C), el colector
-   * y el emisor quedan cambiados de tira.
+   * La cara plana queda para el mismo lado: si el otro tipo tiene el pinout al revés (C-B-E ↔ E-B-C), el
+   * colector y el emisor cambian de tira.
    */
   setBjt(id: string, type?: BjtType): void {
     const q = this.bjts.get(id);
@@ -482,50 +445,42 @@ export class Bench {
     this.guess.delete(`${id}:be`);
     this.guess.delete(`${id}:bc`);
   }
-  /** Saca el transistor y lo vuelve a poner dado vuelta (el colector y el emisor cambian de tira). */
   flipBjt(id: string): void {
     this.bjts.get(id)?.flip();
     this.guess.delete(`${id}:be`);
     this.guess.delete(`${id}:bc`);
   }
-  /** Mueve el cursor del potenciómetro (0 = junto a la pata a, 1 = junto a la pata b). */
+  /** 0 es junto a la pata a y 1 junto a la b. */
   setPot(id: string, pos: number): void {
     const p = this.pots.get(id);
     if (p) p.pos = Math.min(1, Math.max(0, pos));
   }
-  /** Coloca un potenciómetro nuevo (otra muestra), opcionalmente de otro valor; el cursor queda donde estaba. */
   setPotNominal(id: string, nominal?: number): void {
     this.pots.get(id)?.renew(nominal);
   }
-  /** Descarga el capacitor (un corto con la punta de un destornillador, como en el taller). */
   dischargeCapacitor(id: string): void {
     this.capState.set(id, { v: 0, i: 0 });
   }
 
-  /** Agujeros donde quedaron el ánodo y el cátodo (según la orientación actual). */
   diodeHoles(def: DiodeDef): { a: string; k: string } {
     const part = this.diodes.get(def.id);
     const { a, k } = def.legs;
     return part?.reversed ? { a: k, k: a } : { a, k };
   }
-  /** Agujeros donde quedaron el colector, la base y el emisor (según la orientación actual: dado vuelta, C y E se cambian). */
   bjtHoles(def: BjtDef): { c: string; b: string; e: string } {
     const part = this.bjts.get(def.id);
     const { c, b, e } = def.legs;
     return part?.reversed ? { c: e, b, e: c } : { c, b, e };
   }
-  /** Agujeros de la pata + y de la pata − del capacitor (según la orientación actual). */
   capHoles(def: CapacitorDef): { p: string; n: string } {
     const part = this.caps.get(def.id);
     const { a, b } = def.legs;
     return part?.reversed ? { p: b, n: a } : { p: a, n: b };
   }
 
-  /** ¿Los puentes están como en el circuito original? (ninguno quitado ni agregado) */
   jumpersAsBuilt(): boolean {
     return this.circuit.jumpers.every((j) => this.jumperPresent.get(j.id) === (j.present ?? true));
   }
-  /** ¿Se quitó algún puente que venía puesto? (para medir corriente en serie) */
   jumperRemoved(): boolean {
     return this.circuit.jumpers.some((j) => (j.present ?? true) && !this.jumperPresent.get(j.id));
   }
@@ -536,14 +491,13 @@ export class Bench {
     return t.post === "psuGnd" ? "psu:gnd" : t.post;
   }
 
-  /** ¿El circuito necesita análisis transitorio? (capacitores, o el generador encendido) */
   get transient(): boolean {
     return this.caps.size > 0 || (!!this.circuit.gen && this.gen.output);
   }
 
   /**
-   * La masa del osciloscopio está apoyada en otro nodo que la masa del generador: como las dos van a
-   * la tierra del enchufe, ese nodo queda en corto con la masa del generador (el clásico lazo de masa).
+   * Lazo de masa: la del osciloscopio y la del generador van a la tierra del enchufe, así que el nodo donde se
+   * apoya la pinza queda en corto con la masa del generador.
    */
   groundLoop(): boolean {
     const g = this.circuit.gen;
@@ -551,7 +505,6 @@ export class Bench {
     return this.netOf(this.probes.sgnd, "probe:sgnd") !== netOfHole(g.neg);
   }
 
-  /** Netlist completo: protoboard + fuente + generador + osciloscopio + multímetro con sus puntas. */
   build(ohmRange: number, psuMode: PsuMode, opts: { withDmm?: boolean; ideal?: boolean; genValue?: number } = {}): Netlist {
     const withDmm = opts.withDmm ?? true;
     const ideal = opts.ideal ?? false;
@@ -565,7 +518,7 @@ export class Bench {
       const b = netOfHole(j.b);
       if (a !== b) net.r(`jumper:${j.id}`, a, b, small(JUMPER));
     }
-    // por tipo y sin partsOf (que arma un arreglo): build() corre en cada cuadro
+    // Sin `partsOf`, que arma un arreglo: `build` corre en cada cuadro.
     const parts = this.circuit.parts;
     for (const r of parts) {
       if (r.kind !== "resistor") continue;
@@ -575,19 +528,19 @@ export class Bench {
     for (const d of parts) {
       if (d.kind !== "diode") continue;
       const part = this.diodes.get(d.id)!;
-      if (!ideal && part.state === "quemado") continue; // abierto
+      if (!ideal && part.state === "quemado") continue; // Quemado queda abierto.
       const h = this.diodeHoles(d);
       const a = netOfHole(h.a);
       const k = netOfHole(h.k);
       net.d(d.id, a, k, ideal ? diodeParams(part.model) : part.params());
-      // zener: la ruptura es otra exponencial sobre la misma juntura, de cátodo a ánodo
+      // La ruptura del zener es otra exponencial sobre la misma juntura, de cátodo a ánodo.
       const z = part.model.zener;
       if (z) net.d(part.bvId, k, a, ideal ? zenerParams(z) : part.breakdownParams()!);
     }
     for (const c of parts) {
       if (c.kind !== "capacitor") continue;
       const part = this.caps.get(c.id)!;
-      if (!ideal && part.state === "inflado") continue; // la válvula se abrió: queda abierto
+      if (!ideal && part.state === "inflado") continue; // La válvula se abrió: queda abierto.
       const h = this.capHoles(c);
       const p = netOfHole(h.p);
       const n = netOfHole(h.n);
@@ -600,7 +553,7 @@ export class Bench {
     for (const q of parts) {
       if (q.kind !== "bjt") continue;
       const part = this.bjts.get(q.id)!;
-      if (!ideal && part.state === "quemado") continue; // abierto
+      if (!ideal && part.state === "quemado") continue; // Quemado queda abierto.
       const h = this.bjtHoles(q);
       net.q(q.id, netOfHole(h.c), netOfHole(h.b), netOfHole(h.e), ideal ? part.model.spice : part.params());
     }
@@ -618,7 +571,7 @@ export class Bench {
       this.psu.stamp(net, psuMode, "psu+", "psu-");
     }
     net.r("psu:gndEarth", "psu:gnd", EARTH, 0.01);
-    // generador: salida de 50 Ω referida a tierra; con OUTPUT apagado el relé la desconecta
+    // Con OUTPUT apagado, el relé desconecta la salida.
     const g = this.circuit.gen;
     if (g) {
       if (g.neg) net.r("lead:gen-", EARTH, netOfHole(g.neg), small(LEAD_GEN));
@@ -628,7 +581,6 @@ export class Bench {
         if (g.pos) net.r("lead:gen+", "gen:out", netOfHole(g.pos), small(LEAD_GEN));
       }
     }
-    // osciloscopio: 10 MΩ de cada punta a tierra, y el cablecito de masa
     if (!ideal) {
       net.r("scope:r1", this.netOf(this.probes.ch1, "probe:ch1"), EARTH, PROBE_R);
       net.r("scope:r2", this.netOf(this.probes.ch2, "probe:ch2"), EARTH, PROBE_R);
@@ -642,7 +594,6 @@ export class Bench {
     return net;
   }
 
-  /** Resuelve con la lógica CV/CC de la fuente. */
   solveAt(ohmRange: number, opts: { withDmm?: boolean } = {}): { sol: Solution; mode: PsuMode } {
     const so = { guess: this.guess };
     if (!this.psu.output) {
@@ -657,7 +608,6 @@ export class Bench {
     return { sol, mode: "CV" };
   }
 
-  /** Avanza la simulación dt segundos (circuito, térmica, fusibles, instrumentos). */
   step(dt: number): void {
     if (this.transient) {
       this.stepTransient(dt);
@@ -684,7 +634,7 @@ export class Bench {
     if (this.dmm.fuseMa.step(sol.iR("dmm:shMa"), dt)) this.emit({ kind: "fuse", which: "mA" });
     if (this.dmm.fuseA.step(sol.iR("dmm:shA"), dt)) this.emit({ kind: "fuse", which: "A" });
 
-    // el osciloscopio ve una continua: dos muestras por cuadro (un cambio se ve como un escalón)
+    // En continua alcanzan dos muestras por cuadro: un cambio se ve como un escalón.
     const v1 = sol.vab(this.netOf(this.probes.ch1, "probe:ch1"), EARTH);
     const v2 = sol.vab(this.netOf(this.probes.ch2, "probe:ch2"), EARTH);
     this.scope.push(t0 + Math.min(this.scope.ts, dt / 2), v1, v2);
@@ -719,14 +669,9 @@ export class Bench {
     if (part.state === "quemado" && before !== "quemado") this.emit({ kind: "bjtBurn", id: part.id, peak: part.peak });
   }
 
-  // ------------------------------------------------------------------ análisis transitorio
-
   /**
-   * Paso de integración: lo bastante fino para la señal del generador (64 puntos por período), para la
-   * base de tiempo del osciloscopio (250 puntos por pantalla) y para las constantes de tiempo del
-   * circuito (16 puntos por τ: el trapezoidal es de 2.º orden, con eso el error queda en ≈ 0,1 %).
-   * Con el generador, el período queda dividido en una cantidad entera de pasos (par, con la cuadrada)
-   * para que los flancos caigan justo al principio de un paso.
+   * 64 puntos por período, 250 por pantalla y 16 por τ: con el trapezoidal, el error queda en ≈ 0,1 %. El
+   * período tiene una cantidad entera de pasos, par en la cuadrada, para que los flancos caigan justo en uno.
    */
   private chooseH(): { h: number; steps: number } {
     let target = 1e-3;
@@ -756,7 +701,6 @@ export class Bench {
   private stepTransient(dt: number): void {
     const { h, steps } = this.chooseH();
     this.lastH = h;
-    // remapear la fase del generador si cambió la cantidad de pasos por período
     if (steps !== this.genSteps) {
       this.genStep = Math.round((this.genStep / this.genSteps) * steps) % steps;
       this.genSteps = steps;
@@ -773,10 +717,9 @@ export class Bench {
       }
       return s;
     };
-    // firma de la topología: si cambió algo (un puente, una punta, la llave), el primer paso va con Euler
+    // Un puente, una punta o la llave que cambian son una discontinuidad: el primer paso va con Euler.
     const net = this.build(ohm, mode);
     const sig = net.elements.map((e) => `${e.kind}${e.id}`).join("|") + `|${this.probesKey()}`;
-    // después de una discontinuidad se dan BE_STEPS pasos de Euler implícito (ver transient.ts)
     let beLeft = sig !== this.lastSig || this.gen.revision !== this.lastGenRev ? BE_STEPS : 0;
     this.lastSig = sig;
     this.lastGenRev = this.gen.revision;
@@ -802,11 +745,11 @@ export class Bench {
     const qB = new Float64Array(bjts.length);
     const qP = new Float64Array(bjts.length);
     const cP = new Float64Array(capIds.length);
-    // índices de lectura, que dependen del sistema (CV y CC numeran distinto los nodos)
+    // Los índices dependen del sistema: CV y CC numeran distinto los nodos.
     const ch1 = this.netOf(this.probes.ch1, "probe:ch1");
     const ch2 = this.netOf(this.probes.ch2, "probe:ch2");
     let tap = this.taps(sys, ch1, ch2, resIds);
-    const alpha = 1 - Math.exp(-h / (1 / (2 * Math.PI * DMM_AC_BW))); // ancho de banda de V~
+    const alpha = 1 - Math.exp(-h / (1 / (2 * Math.PI * DMM_AC_BW)));
     const w = this.dmmWin;
 
     const available = dt + this.tCarry;
@@ -823,7 +766,7 @@ export class Bench {
       if (be) beLeft--;
       if (genOn) sys.setSource("gen:V", this.gen.valueAt(this.genStep / this.genSteps, true));
       sys.step(be ? "be" : "trap");
-      // fuente de laboratorio: pasa a CC si se supera el límite y vuelve a CV cuando la tensión llega a Vset
+      // En CC, si la tensión llega a Vset la carga ya no pide la corriente límite: vuelve a CV.
       if (mode !== "OFF") {
         const vo = sys.vab("psu+", "psu-");
         const sw = mode === "CV" ? -sys.iV("psu:V") > this.psu.iset : vo > this.psu.vset;
@@ -843,7 +786,6 @@ export class Bench {
       st.t += h;
       const x = sys.x;
       const xv = (k: number) => (k >= 0 ? x[k] : 0);
-      // instrumentos
       const earth = xv(tap.earth);
       const s1 = xv(tap.ch1) - earth;
       const s2 = xv(tap.ch2) - earth;
@@ -912,7 +854,6 @@ export class Bench {
     this.sol = null;
     this.scope.update();
 
-    // multímetro: lo que integró desde la última lectura
     if (w.duration > 0) {
       const mean = w.sumV / w.duration;
       const my = w.sumY / w.duration;
@@ -944,10 +885,9 @@ export class Bench {
     };
   }
 
-  /** Fuerza una lectura inmediata del multímetro (al cambiar de modo o mover puntas). */
   refreshDmm(): void {
     if (this.transient) {
-      // con señales variables, la próxima lectura sale de lo que integre desde ahora
+      // Con señales variables, la lectura sale de lo que se integre a partir de acá.
       this.dmmWin = this.emptyWindow();
       this.dmmForce = true;
       return;
@@ -975,7 +915,7 @@ export class Bench {
     return partsOf(this.circuit, "bjt").map((q) => {
       const v = (a: string, z: string) => sol.vab(netOfHole(a), netOfHole(z));
       const h = this.bjtHoles(q);
-      const on = sol.hasBjt(q.id); // quemado: abierto
+      const on = sol.hasBjt(q.id); // Quemado no está en el netlist: queda abierto.
       return { id: q.id, vbe: v(h.b, h.e), vce: v(h.c, h.e), ic: on ? sol.icQ(q.id) : 0, ib: on ? sol.ibQ(q.id) : 0, p: on ? sol.pQ(q.id) : 0 };
     });
   }
@@ -989,14 +929,12 @@ export class Bench {
     }));
   }
 
-  /** Valores teóricos: componentes nominales (y sanos), fuente ideal a Vset, sin instrumento. */
   theory(): { parts: ResistorReading[]; diodes: DiodeReading[]; bjts: BjtReading[]; pots: PotReading[]; itotal: number; ptotal: number } {
     const sol = solve(this.build(-1, "CV", { withDmm: false, ideal: true }), GROUND);
     const itotal = -sol.iV("psu:V");
     return { parts: this.readingsFrom(sol), diodes: this.diodeReadingsFrom(sol), bjts: this.bjtReadingsFrom(sol), pots: this.potReadingsFrom(sol), itotal, ptotal: itotal * this.psu.vset };
   }
 
-  /** Valores "verdaderos" del circuito real, sin el multímetro conectado. */
   truth(): { parts: ResistorReading[]; diodes: DiodeReading[]; bjts: BjtReading[]; pots: PotReading[]; itotal: number; vout: number; mode: PsuMode } {
     const { sol, mode } = this.solveAt(-1, { withDmm: false });
     const vout = sol.vab("psu+", "psu-");
@@ -1004,10 +942,6 @@ export class Bench {
     return { parts: this.readingsFrom(sol), diodes: this.diodeReadingsFrom(sol), bjts: this.bjtReadingsFrom(sol), pots: this.potReadingsFrom(sol), itotal, vout, mode };
   }
 
-  /**
-   * Cálculos de los circuitos con capacitores: teóricos (valores nominales, generador ideal) y con los
-   * valores reales de los componentes y los 50 Ω del generador en serie.
-   */
   analysis(): AnalysisRow[] {
     const kind = this.circuit.analysis;
     const R = this.parts.get("R1");
@@ -1022,7 +956,7 @@ export class Bench {
       rows.push({ label: "63,2 % del salto", theory: fmt(0.632 * this.gen.vpp, "V"), real: "" });
       rows.push({ label: "Semiciclo / τ", theory: (0.5 / this.gen.freq / tN).toFixed(1).replace(".", ","), real: (0.5 / this.gen.freq / tR).toFixed(1).replace(".", ",") });
     } else if (kind === "lowpass") {
-      // CH2/CH1: CH1 mide la entrada del filtro, después de los 50 Ω del generador (no cuentan)
+      // CH1 mide después de los 50 Ω del generador: en CH2 / CH1 no cuentan.
       const fcN = 1 / (2 * Math.PI * R.spec.nominal * C.nominal);
       const fcR = 1 / (2 * Math.PI * R.ohms * C.farads);
       const f = this.gen.freq;
@@ -1039,7 +973,7 @@ export class Bench {
       rows.push({ label: "Ganancia", theory: `${(20 * Math.log10(gain(fcN))).toFixed(1).replace(".", ",")} dB`, real: `${(20 * Math.log10(gain(fcR))).toFixed(1).replace(".", ",")} dB` });
     } else {
       const vp = this.gen.vpp / 2 + this.gen.offset;
-      const vd = 0.7; // caída típica del 1N4007 con los pulsos de corriente de carga
+      const vd = 0.7; // Caída típica del 1N4007 con los pulsos de corriente de carga.
       const vpk = vp - vd;
       const filt = this.jumperPresent.get("J1") && C.state === "ok";
       const rip = (Rl: number, c: number) => vpk / Rl / (this.gen.freq * c);

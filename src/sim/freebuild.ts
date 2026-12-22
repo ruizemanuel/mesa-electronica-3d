@@ -27,53 +27,41 @@ import { POT_VALUES } from "./pot";
 import { eSeriesValues, type PowerRating } from "./resistor";
 import { HDIVS, TDIVS, VDIVS } from "./scope";
 
-/**
- * Modelo de edición del armado libre: funciones puras sobre un circuito libre. Las que editan devuelven un
- * circuito nuevo (copia profunda de lo que cambian) y no tocan el de entrada, así deshacer es una pila de
- * instantáneas. Si la edición no cambia nada (id desconocido, pieza sin nada que dar vuelta) devuelven el mismo
- * objeto, para que el que llama pueda saltearse el paso de deshacer.
- */
+// Las ediciones devuelven otro circuito y no tocan el de entrada: deshacer es una pila de instantáneas. Si no
+// cambia nada devuelven el mismo objeto, y el que llama se saltea el paso de deshacer.
 
-/** Compartimentos de la bandeja. */
 export type TrayBin = "resistor" | "led" | "diode" | "capacitor" | "bjt" | "pot" | "jumper";
 
-/** Un circuito libre: la definición, el contador de muestras (solo crece) y si va con los valores tapados. */
 export interface FreeCircuit {
-  /** `def.name` es el título, `def.tasks` las consignas y `def.seed` la semilla. `def.gen` está siempre. */
+  /** `def.gen` está siempre. */
   def: CircuitDef;
-  /** Próximo número de muestra libre: cada pieza lleva el suyo, que fija su sorteo de valores reales. */
+  /** Solo crece: reusar un número repetiría los valores reales de una pieza que ya salió. */
   nextSample: number;
   hidden: boolean;
 }
 
-/** Lo que se puede cambiar del valor de una pieza desde el panel. */
 export type PartValue = {
   nominal?: number;
   tolerance?: 0.05 | 0.01;
   power?: PowerRating;
   type?: DiodeType | BjtType;
-  /** Posición del cursor del potenciómetro (0…1). */
   pos?: number;
 };
 
-/** Id del circuito libre en curso y del práctico compartido (para el selector de circuito). */
 export const FREE_ID = "libre";
 export const SHARED_ID = "practico";
 
-/** Topes de largo del título y de las consignas (en total), de ítems (piezas y puentes) y de las patas (en agujeros). */
+/** `title` y `tasks` en caracteres (las consignas, sumadas) y `span` en agujeros. */
 export const LIMITS = { title: 80, tasks: 2000, items: 60, span: 10 } as const;
-/** Formato de los ids de piezas y puentes (también lo exige el link). */
+/** También lo exige el link. */
 export const ID_RE = /^[A-Za-z][A-Za-z0-9]{0,5}$/;
-
-// ------------------------------------------------------------------ geometría
 
 const HOLE_RE = /^(\d+)([a-j])$/;
 const RAIL_RE = /^(R[TB][+-]):(\d+)$/;
-/** Posición de cada fila en pasos de 2,54 mm desde la fila a (hay 3 pasos de hueco entre e y f). */
+/** En pasos de 2,54 mm: entre e y f hay 3. */
 const ROW_Y: Record<string, number> = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 7, g: 8, h: 9, i: 10, j: 11 };
 const RAIL_Y: Record<string, number> = { "RT-": -3.5, "RT+": -2.5, "RB-": 13.5, "RB+": 14.5 };
 
-/** Posición de un agujero en pasos de 2,54 mm: x es la columna e y, la fila (a = 0). */
 export function holePitch(hole: string): { x: number; y: number } {
   const m = HOLE_RE.exec(hole);
   if (m) return { x: Number(m[1]), y: ROW_Y[m[2]] };
@@ -84,32 +72,24 @@ export function holePitch(hole: string): { x: number; y: number } {
 
 const PITCH_MM = 2.54;
 /**
- * Carcasa del potenciómetro de 16 mm (WH148), en mm: ancho (el diámetro) y cuánto llega por delante y por detrás de
- * la fila de patas (la cara de montaje está 8,8 mm delante; la tapa trasera, 2,2 mm detrás). TIENEN QUE COINCIDIR con
- * `POT` (can, front, back) de src/scene/semis3d.ts, que es lo que dibuja `buildPot` (un test de breadboard3d.test.ts
- * lo controla); no se importa de ahí para que src/sim no dependa de three.js. El buje y el eje quedan a ≈ 9 mm de
- * altura y no tapan agujeros.
+ * En mm, de un WH148 de 16 mm. Tiene que coincidir con `POT` (can, front, back) de src/scene/semis3d.ts, que es lo
+ * que se dibuja: lo controla breadboard3d.test.ts. No se importa, para que src/sim no dependa de three.js.
  */
 export const POT_BODY = { w: 17, front: 8.8, back: 2.2 } as const;
-/** Todos los agujeros de una columna: las diez filas y los cuatro rieles (si la columna tiene agujero de riel). */
 const columnHoles = (col: number): string[] => [
   ...Object.keys(ROW_Y).map((row) => `${col}${row}`),
   ...(railHasCol(col) ? RAILS.map((rail) => `${rail}:${col}`) : []),
 ];
 
 /**
- * Agujeros que tapa la carcasa de un potenciómetro (sin contar sus patas): los que existen y cuyo centro cae dentro de
- * la proyección de la carcasa que dibuja `buildPot`. La caja está centrada en la pata del medio (el cursor), mide
- * `POT_BODY.w` a lo ancho y va de `POT_BODY.back` detrás de las patas a `POT_BODY.front` delante. Con la pata a en la
- * columna menor (lo normal) "delante" es hacia la fila j y el riel − de abajo, donde está el alumno: el eje lo mira.
- * Con a en la columna mayor el pote está girado 180° y la carcasa va hacia las filas de arriba. Lo que cae fuera del
- * protoboard no ocupa nada, así que el pote entra en cualquier fila. No se cuenta el hueco de 4 mm bajo la carcasa.
+ * Con la pata a en la columna menor, la carcasa va hacia la fila j y el riel − de abajo: el eje mira al alumno. Lo
+ * que cae fuera del protoboard no ocupa nada. Medidas y criterio: docs/simulacion.md.
  */
 function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
   const legs = legHoles(p);
   const pa = holePitch(p.legs.a);
   const pb = holePitch(p.legs.b);
-  // marco como el de `rowFrame`: derecha = de a hacia b; adelante (normal) = derecha × arriba
+  // El mismo marco que `rowFrame`: a la derecha, de a hacia b; adelante, derecha × arriba.
   let rx = pb.x - pa.x;
   let ry = pb.y - pa.y;
   const len = Math.hypot(rx, ry);
@@ -137,24 +117,17 @@ function potBodyHoles(p: PartDef & { kind: "pot" }): string[] {
   return out;
 }
 
-/**
- * Agujeros que ocupa una pieza: sus patas y, en el potenciómetro, los que tapa su carcasa (ver `potBodyHoles`: con las
- * patas en j, los de la fila j entre y junto a las patas y el riel − de abajo).
- */
 export function footprint(p: PartDef): string[] {
   const out = legHoles(p);
   if (p.kind === "pot") out.push(...potBodyHoles(p));
   return out;
 }
 
-/**
- * Agujeros de los pines de los cables de la fuente: están siempre ocupados, y ningún circuito guía los usa.
- */
+/** Ocupados siempre: ningún circuito guía los usa. */
 export const PSU_PIN: Readonly<Record<"psu+" | "psu-", string>> = { "psu+": "RT+:2", "psu-": "RB-:2" };
-/** El dueño es como lo nombra el aviso («ya está ocupado por la fuente»). */
+/** Como lo nombra el aviso: «ya está ocupado por la fuente». */
 const PSU_HOLES: readonly [string, string][] = Object.values(PSU_PIN).map((h) => [h, "la fuente"]);
 
-/** Cada agujero ocupado con el id de quien lo ocupa (las pinzas del generador son "gen+" y "gen-"; los pines de la fuente, "la fuente"). */
 function uses(def: CircuitDef): [string, string][] {
   const out: [string, string][] = [...PSU_HOLES];
   for (const p of def.parts) for (const h of footprint(p)) out.push([h, p.id]);
@@ -164,29 +137,23 @@ function uses(def: CircuitDef): [string, string][] {
   return out;
 }
 
-/** Agujero → id de quien lo ocupa. */
 export function occupancy(def: CircuitDef): Map<string, string> {
   const m = new Map<string, string>();
   for (const [h, owner] of uses(def)) if (!m.has(h)) m.set(h, owner);
   return m;
 }
 
-/** Agujeros usados por más de una pata, punta de puente o pinza. */
 export function overlaps(def: CircuitDef): string[] {
   const count = new Map<string, number>();
   for (const [h] of uses(def)) count.set(h, (count.get(h) ?? 0) + 1);
   return [...count].filter(([, n]) => n > 1).map(([h]) => h);
 }
 
-/** Los agujeros de un TO-92 a partir del de la pata izquierda: misma fila, tres columnas seguidas. */
 export function threeLegHoles(first: string): [string, string, string] | null {
   return legsEvery(first, 1);
 }
 
-/**
- * Los agujeros de un potenciómetro de 16 mm a partir del de la pata izquierda: misma fila, columnas n, n+2 y n+4 (sus
- * patas están a 5 mm, casi exacto dos pasos de 2,54 mm).
- */
+/** Las patas están a 5 mm, casi exacto dos pasos de 2,54 mm. */
 export function potLegHoles(first: string): [string, string, string] | null {
   return legsEvery(first, 2);
 }
@@ -199,7 +166,6 @@ function legsEvery(first: string, step: number): [string, string, string] | null
   return [first, `${col + step}${m[2]}`, `${col + 2 * step}${m[2]}`];
 }
 
-/** Nombre de la tira o del riel de un agujero, como lo dice el cartel: «25a–e», «25f–j» o «riel + superior». */
 export function stripName(hole: string): string {
   const m = HOLE_RE.exec(hole);
   if (m) return `${m[1]}${"abcde".includes(m[2]) ? "a–e" : "f–j"}`;
@@ -208,16 +174,12 @@ export function stripName(hole: string): string {
   throw new Error(`Agujero inválido: ${hole}`);
 }
 
-// ------------------------------------------------------------------ validación
-
-/** ¿Quedan las dos patas de una pieza más lejos de lo que llegan (`LIMITS.span`, en agujeros)? Los agujeros tienen que ser válidos. */
 function tooLong(a: string, b: string): boolean {
   const pa = holePitch(a);
   const pb = holePitch(b);
   return Math.hypot(pa.x - pb.x, pa.y - pb.y) > LIMITS.span + 1e-9;
 }
 
-/** ¿Tres agujeros en la misma fila a–j, con las columnas a `gap` una de otra, en un sentido o en el otro? */
 function inARow(holes: string[], gap: number): boolean {
   const cols: number[] = [];
   let row = "";
@@ -231,12 +193,7 @@ function inARow(holes: string[], gap: number): boolean {
   return Math.abs(step) === gap && cols[2] - cols[1] === step;
 }
 
-/**
- * ¿Se puede clavar algo en estos agujeros (patas de una pieza, su huella o los dos extremos de un puente)?
- * Devuelve null si se puede, o el aviso para el usuario. `ignore` es el id del ítem que se está moviendo
- * (o "gen+" / "gen-" para una pinza): sus agujeros actuales no cuentan como ocupados y no suma al tope de
- * ítems. Las piezas de dos patas tienen un largo máximo; los puentes no (`jumper`).
- */
+/** Con `ignore` (lo que se está moviendo) sus agujeros no cuentan como ocupados y no suma al tope de ítems. */
 export function checkPlacement(def: CircuitDef, holes: string[], ignore?: string, opts: { jumper?: boolean } = {}): string | null {
   if (holes.some((h) => !isValidHole(h))) return "Fuera del protoboard.";
   const taken = new Map<string, string>();
@@ -253,27 +210,22 @@ export function checkPlacement(def: CircuitDef, holes: string[], ignore?: string
   return null;
 }
 
-// ------------------------------------------------------------------ validación de un circuito entero
-
-/** Valores de resistencia que ofrece el panel. */
 const RES_VALUES = eSeriesValues(10, 1e7);
 const RES_TOLERANCES = [0.05, 0.01];
 const RES_POWERS = [0.25, 0.5, 1, 2];
 const COUPLINGS = ["DC", "AC", "GND"];
 const SLOPES = ["rise", "fall"];
-/** Topes de los controles del osciloscopio: la posición vertical de un canal, en divisiones. */
+/** En divisiones. */
 const SCOPE_POS_MAX = 4;
-/** Límites del generador (los de la mesa: frecuencia, y la salida de ±10 V). */
 const GEN_LIMITS = new FunctionGenerator();
 
 const near = (x: number, v: number): boolean => Math.abs(x - v) <= Math.abs(x) * 1e-9;
-/** ¿Está `v` en la lista, con una tolerancia relativa de 1e-9? Los números del link son finitos, pero NaN e infinitos no entran. */
+/** Relativa, de 1e-9: el valor puede venir de un cálculo y no ser igual bit a bit. NaN e infinitos no entran. */
 const inList = (list: readonly number[], v: number): boolean => Number.isFinite(v) && list.some((x) => near(x, v));
 const within = (v: number, lo: number, hi: number): boolean => Number.isFinite(v) && v >= lo && v <= hi;
-/** Un agujero bien escrito: dentro del protoboard y sin ceros de más ("01a" y "1a" serían el mismo agujero con dos nombres). */
+/** Sin ceros de más: "01a" y "1a" serían el mismo agujero con dos nombres. */
 const holeOk = (h: string): boolean => isValidHole(h) && !/(^|:)0/.test(h);
 
-/** Valores de una pieza dentro de lo que ofrece el panel (el id ya está validado). */
 function checkPartValues(p: PartDef): string | null {
   switch (p.kind) {
     case "resistor":
@@ -295,14 +247,8 @@ function checkPartValues(p: PartDef): string | null {
 }
 
 /**
- * ¿Es válido este circuito libre? Devuelve null si lo es, o el motivo (para el diagnóstico y los tests; no se muestra).
- * Es la puerta de entrada de los links: lo que viene de ahí es entrada no confiable, así que se exige todo lo que el
- * panel y la bandeja garantizan al armar a mano. Agujeros bien escritos, la forma de las piezas (las de dos patas no
- * pasan de `LIMITS.span`; el TO-92 y el pote van en tres columnas seguidas de una fila, de menor a mayor o al revés),
- * sin superposiciones (patas, el cuerpo del potenciómetro, puentes y pinzas del generador: ver `overlaps`), ids con
- * `ID_RE` y únicos entre piezas y puentes, los topes de `LIMITS`, y valores, tipos y ajustes de las listas y los
- * rangos del panel. Las consignas cuentan como las
- * escribe el autor, una por línea. Un número de muestra vale como 0 si falta (es el sorteo que da el banco).
+ * La puerta de entrada de los links, que son entrada no confiable: exige todo lo que el panel y la bandeja
+ * garantizan al armar a mano. El motivo es para el diagnóstico y los tests, no se muestra.
  */
 export function validateFree(fc: FreeCircuit): string | null {
   const d = fc.def;
@@ -320,14 +266,12 @@ export function validateFree(fc: FreeCircuit): string | null {
     ids.add(id);
   }
 
-  // los agujeros se validan antes de pedir la huella de las piezas (`holePitch` no acepta agujeros inválidos)
+  // Van antes que la huella: `holePitch` no acepta agujeros inválidos.
   for (const p of d.parts) if (!legHoles(p).every(holeOk)) return `La pieza ${p.id} tiene un agujero fuera del protoboard o mal escrito.`;
   for (const j of d.jumpers) if (!holeOk(j.a) || !holeOk(j.b)) return `El puente ${j.id} tiene un agujero fuera del protoboard o mal escrito.`;
   for (const [what, hole] of [["pinza roja", d.gen?.pos], ["pinza negra", d.gen?.neg], ["punta CH1", d.scope?.ch1], ["punta CH2", d.scope?.ch2], ["punta de masa", d.scope?.gnd]] as const) {
     if (hole !== undefined && !holeOk(hole)) return `La ${what} tiene un agujero fuera del protoboard o mal escrito.`;
   }
-  // la forma de cada pieza: las de dos patas no pasan de `LIMITS.span`, el TO-92 va en tres columnas seguidas y el
-  // pote en columnas salteadas (n, n+2 y n+4)
   for (const p of d.parts) {
     const holes = legHoles(p);
     if (holes.length === 2) {
@@ -375,12 +319,9 @@ export function validateFree(fc: FreeCircuit): string | null {
   return null;
 }
 
-// ------------------------------------------------------------------ edición
-
 const clone = <T>(x: T): T => structuredClone(x);
 const defaultGen = (): GenDef => ({ wave: "sine", freq: 1000, vpp: 1, offset: 0 });
 
-/** Protoboard vacío: la fuente en 5 V / 0,1 A y el generador a 1 kHz, 1 Vpp, sin pinzas. */
 export function emptyFree(seed: number): FreeCircuit {
   return {
     def: { id: FREE_ID, name: "Mi circuito", group: "Armado libre", description: "", vset: 5, iset: 0.1, parts: [], gen: defaultGen(), jumpers: [], tasks: [], seed },
@@ -389,7 +330,6 @@ export function emptyFree(seed: number): FreeCircuit {
   };
 }
 
-/** El primer `prefijo + n` (n ≥ 1) que no usa ninguna pieza ni puente. */
 export function nextId(def: CircuitDef, prefix: string): string {
   const used = new Set<string>([...def.parts.map((p) => p.id), ...def.jumpers.map((j) => j.id)]);
   let n = 1;
@@ -399,11 +339,7 @@ export function nextId(def: CircuitDef, prefix: string): string {
 
 const PREFIX: Record<Exclude<TrayBin, "jumper">, string> = { resistor: "R", led: "LED", diode: "D", capacitor: "C", bjt: "Q", pot: "P" };
 
-/**
- * La pieza que se toma de un compartimento, con sus valores por defecto y la muestra siguiente. `holes` va
- * en el orden en que se clavan: a y b (resistor, capacitor), ánodo y cátodo (diodo, LED), la pata izquierda
- * a la derecha (TO-92, que sigue el pinout del BC547B, y potenciómetro: a, cursor y b).
- */
+/** `holes` va en el orden en que se clavan: el TO-92 sigue el pinout del BC547B, de izquierda a derecha. */
 export function defaultPart(fc: FreeCircuit, bin: Exclude<TrayBin, "jumper">, holes: string[]): PartDef {
   const id = nextId(fc.def, PREFIX[bin]);
   const sample = fc.nextSample;
@@ -426,18 +362,13 @@ export function defaultPart(fc: FreeCircuit, bin: Exclude<TrayBin, "jumper">, ho
   }
 }
 
-/** La pieza de cada compartimento, con su tipo de definición. */
 type BinPart = { resistor: ResistorDef; led: DiodeDef; diode: DiodeDef; capacitor: CapacitorDef; bjt: BjtDef; pot: PotDef };
 
-/**
- * La pieza tal como sale de un compartimento, sin agujeros (los valores de `defaultPart`): de acá salen los carteles de
- * la bandeja, el fantasma y la muestra de la bandeja, así los valores por defecto están en un solo lugar.
- */
+/** Sale de `defaultPart` para que los valores por defecto estén en un solo lugar. */
 export function binPart<B extends Exclude<TrayBin, "jumper">>(bin: B): BinPart[B] {
   return defaultPart(emptyFree(0), bin, ["", "", ""]) as BinPart[B];
 }
 
-/** Agrega una pieza (tira el aviso de `checkPlacement` si no se puede). Sin muestra, le da la siguiente. */
 export function addPart(fc: FreeCircuit, part: PartDef): FreeCircuit {
   const msg = checkPlacement(fc.def, footprint(part));
   if (msg) throw new Error(msg);
@@ -448,7 +379,6 @@ export function addPart(fc: FreeCircuit, part: PartDef): FreeCircuit {
   return next;
 }
 
-/** Agrega un puente entre dos agujeros, con el color y el arco que salen solos. */
 export function addJumper(fc: FreeCircuit, a: string, b: string): FreeCircuit {
   const msg = checkPlacement(fc.def, [a, b], undefined, { jumper: true });
   if (msg) throw new Error(msg);
@@ -457,7 +387,6 @@ export function addJumper(fc: FreeCircuit, a: string, b: string): FreeCircuit {
   return next;
 }
 
-/** Saca una pieza o un puente. */
 export function removeItem(fc: FreeCircuit, id: string): FreeCircuit {
   if (!fc.def.parts.some((p) => p.id === id) && !fc.def.jumpers.some((j) => j.id === id)) return fc;
   const next = clone(fc);
@@ -472,7 +401,7 @@ const swap = <T extends object>(legs: T, x: keyof T, y: keyof T): void => {
 
 const canFlip = (p: PartDef): boolean => p.kind === "diode" || p.kind === "bjt" || (p.kind === "capacitor" && kindOf(p.nominal) === "electrolitico");
 
-/** Da vuelta un diodo (a ↔ k), un electrolítico (a ↔ b) o un TO-92 (c ↔ e): la orientación está en las patas. */
+/** La orientación está en las patas: no hay un campo aparte. */
 export function flipPart(fc: FreeCircuit, id: string): FreeCircuit {
   const p = fc.def.parts.find((x) => x.id === id);
   if (!p || !canFlip(p)) return fc;
@@ -484,7 +413,6 @@ export function flipPart(fc: FreeCircuit, id: string): FreeCircuit {
   return next;
 }
 
-/** Cambia la pieza por otra muestra del lote (muestra nueva: mismos valores nominales y otros reales). */
 export function replacePart(fc: FreeCircuit, id: string): FreeCircuit {
   if (!fc.def.parts.some((p) => p.id === id)) return fc;
   const next = clone(fc);
@@ -494,8 +422,8 @@ export function replacePart(fc: FreeCircuit, id: string): FreeCircuit {
 }
 
 /**
- * Cambia el valor o el tipo de una pieza y conserva su muestra. Un TO-92 que pasa a un tipo con la primera
- * pata del pinout distinta (C-B-E ↔ E-B-C) deja la cápsula donde estaba, así que sus patas C y E se cambian.
+ * Conserva la muestra. Si el otro TO-92 tiene el pinout al revés (C-B-E ↔ E-B-C), la cápsula queda donde estaba y
+ * se cambian C y E.
  */
 export function setPartValue(fc: FreeCircuit, id: string, v: PartValue): FreeCircuit {
   if (!fc.def.parts.some((p) => p.id === id)) return fc;
@@ -526,7 +454,6 @@ export function setPartValue(fc: FreeCircuit, id: string, v: PartValue): FreeCir
   return next;
 }
 
-/** Pone una pinza del generador en un agujero, o la suelta (`null`). Tira el aviso de `checkPlacement` si no se puede. */
 export function setGenClip(fc: FreeCircuit, which: "pos" | "neg", hole: string | null): FreeCircuit {
   if (hole !== null) {
     const msg = checkPlacement(fc.def, [hole], which === "pos" ? "gen+" : "gen-");
@@ -539,7 +466,6 @@ export function setGenClip(fc: FreeCircuit, which: "pos" | "neg", hole: string |
   return next;
 }
 
-/** Título, consignas y si los valores van tapados. */
 export function setMeta(fc: FreeCircuit, m: { title?: string; tasks?: string[]; hidden?: boolean }): FreeCircuit {
   const next = clone(fc);
   if (m.title !== undefined) next.def.name = m.title;
@@ -548,11 +474,7 @@ export function setMeta(fc: FreeCircuit, m: { title?: string; tasks?: string[]; 
   return next;
 }
 
-/**
- * Protoboard vacío: sin piezas, puentes ni pinzas del generador (las pinzas quedan sin colocar). Conserva el título, las
- * consignas, lo tapado, la semilla, la cuenta de muestras (solo crece), la fuente y los instrumentos. Si no hay nada
- * que sacar devuelve `fc` mismo, para que el que llama se saltee el paso de deshacer.
- */
+/** La cuenta de muestras no vuelve a empezar: una pieza nueva no repite los valores reales de una que salió. */
 export function clearBoard(fc: FreeCircuit): FreeCircuit {
   const gen = fc.def.gen;
   const clips = gen !== undefined && (gen.pos !== undefined || gen.neg !== undefined);
@@ -567,12 +489,10 @@ export function clearBoard(fc: FreeCircuit): FreeCircuit {
   return next;
 }
 
-// ------------------------------------------------------------------ puentes
-
 const isRail = (hole: string): boolean => hole.startsWith("R");
 const AUTO_COLORS = [WIRE.yellow, WIRE.green, WIRE.blue, WIRE.orange];
 
-/** Color automático: rojo si una punta va a un riel +, negro si va a uno −, y el resto alterna amarillo, verde, azul y naranja. */
+/** Rojo a un riel + y negro a uno −, como se cablea en la práctica. */
 export function jumperColor(def: CircuitDef, a: string, b: string): string {
   const ends = [a, b];
   if (ends.some((h) => h.startsWith("RT+") || h.startsWith("RB+"))) return WIRE.red;
@@ -581,19 +501,14 @@ export function jumperColor(def: CircuitDef, a: string, b: string): string {
   return AUTO_COLORS[sinRiel % AUTO_COLORS.length];
 }
 
-/** Altura (mm) del arco de un puente: determinística y creciente con el largo (≈ 3 mm a 3 agujeros, ≈ 10 mm a 17). */
+/** En mm: ≈ 3 a 3 agujeros y ≈ 10 a 17. El link no guarda arcos, así que sale solo de los agujeros. */
 export function jumperArc(a: string, b: string): number {
   const pa = holePitch(a);
   const pb = holePitch(b);
   return 1.5 + 0.5 * Math.hypot(pa.x - pb.x, pa.y - pb.y);
 }
 
-// ------------------------------------------------------------------ pistas
-
-/**
- * Rieles sueltos: RT− o RB+ con una pata, un puente o una pinza, que no llegan por puentes a los nodos de la
- * fuente (RT+ y RB−, donde van sus cables). Los puentes quitados (`present: false`) no cuentan.
- */
+/** Los cables de la fuente van a RT+ y RB−: los otros dos rieles quedan sueltos si ningún puente los une a esos. */
 export function floatingRails(def: CircuitDef): RailName[] {
   const parent = new Map<string, string>();
   const find = (n: string): string => {
@@ -616,17 +531,12 @@ export function floatingRails(def: CircuitDef): RailName[] {
   return (["RT-", "RB+"] as const).filter((rail) => touched.has(rail) && !live.has(find(rail)));
 }
 
-/** Una pieza con dos patas en la misma tira (o en el mismo riel): su id, el nombre de esa tira y si tiene tres patas (TO-92, pote). */
 export interface ShortedStrip {
   id: string;
   strip: string;
   threeLeg: boolean;
 }
 
-/**
- * Piezas con dos patas en la misma tira (o en el mismo riel): el protoboard las une y la pieza queda en corto. De cada
- * una da la primera tira que se repite, siguiendo el orden de las patas.
- */
 export function shortedStrips(def: CircuitDef): ShortedStrip[] {
   const out: ShortedStrip[] = [];
   for (const p of def.parts) {
@@ -638,24 +548,17 @@ export function shortedStrips(def: CircuitDef): ShortedStrip[] {
       seen.add(net);
       return false;
     });
-    // `threeLeg` queda de resguardo: la colocación y `validateFree` ponen el TO-92 y el pote en tres columnas (tres tiras)
+    // `threeLeg` es un resguardo: la colocación y `validateFree` ya ponen el TO-92 y el pote en tres tiras.
     if (dup !== undefined) out.push({ id: p.id, strip: stripName(dup), threeLeg: holes.length === 3 });
   }
   return out;
 }
 
-/** Los ids de las piezas en corto (ver `shortedStrips`). */
 export function shortedParts(def: CircuitDef): string[] {
   return shortedStrips(def).map((s) => s.id);
 }
 
-// ------------------------------------------------------------------ copias y estado de la mesa
-
-/**
- * Vuelca el estado de la mesa en el circuito: la fuente (`vset` e `iset`), la onda, la frecuencia, la amplitud y el
- * offset del generador (las pinzas quedan como están en `fc`), el osciloscopio entero (las puntas, solo las que
- * están en un agujero) y, de los puentes y los potenciómetros, si están puestos y dónde está el cursor.
- */
+/** Las pinzas del generador quedan como están en `fc`, y de las puntas entran las que están en un agujero. */
 export function snapshot(b: Bench, fc: FreeCircuit): FreeCircuit {
   const next = clone(fc);
   const def = next.def;
@@ -691,10 +594,8 @@ export function snapshot(b: Bench, fc: FreeCircuit): FreeCircuit {
 }
 
 /**
- * La copia libre de un circuito guía, con los valores y los tipos que tiene ahora en la mesa. La orientación
- * pasa a las patas (diodos, electrolíticos y TO-92 dados vuelta), cada pieza recibe su número de muestra
- * (1 a n: los valores reales de la copia son otros) y el generador y el osciloscopio salen de la mesa. Los puentes
- * conservan sus ids y llevan el arco que da `jumperArc`, como los de cualquier circuito libre: el link no guarda arcos.
+ * La orientación pasa a las patas y cada pieza recibe otra muestra: los valores reales de la copia son otros. Los
+ * puentes llevan el arco de `jumperArc`, porque el link no guarda arcos.
  */
 export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
   const src = b.circuit;
@@ -741,9 +642,8 @@ export function freeFromGuided(b: Bench, seed: number): FreeCircuit {
 }
 
 /**
- * La copia editable de un práctico compartido. Sin los valores tapados conserva la semilla y las muestras (mismos
- * valores reales: sirve para versionar el práctico). Tapado, sortea de nuevo con la semilla nueva y se destapa,
- * porque el que edita es el autor de su copia (si no, cualquiera vería las respuestas en dos clics).
+ * Sin tapar conserva la semilla y las muestras: sirve para versionar el práctico. Tapado, sortea de nuevo antes de
+ * destaparse: si no, cualquiera vería las respuestas en dos clics.
  */
 export function copyOfShared(fc: FreeCircuit, seed: number): FreeCircuit {
   const next = clone(fc);

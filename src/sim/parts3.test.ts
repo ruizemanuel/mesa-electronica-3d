@@ -8,12 +8,8 @@ import { PotPart } from "./pot";
 import { AMBIENT_C } from "./resistor";
 import { Rng } from "./rng";
 
-/**
- * Transistores, zener y potenciómetro contra sus hojas de datos: la muestra típica (sin dispersión) tiene
- * que caer dentro de los límites garantizados, y las muestras del lote, dentro de la dispersión.
- */
+// Contra las hojas de datos: la muestra típica, sin dispersión, tiene que caer dentro de los límites garantizados.
 
-/** Vbe que da la corriente de colector pedida con Vce impuesta (bisección con el solver). */
 function atIc(p: BjtParams, ic: number, vce: number): { vbe: number; ib: number } {
   let lo = 0.2;
   let hi = 1.3;
@@ -27,7 +23,6 @@ function atIc(p: BjtParams, ic: number, vce: number): { vbe: number; ib: number 
   }
   return { vbe: (lo + hi) / 2, ib };
 }
-/** Vce de saturación con Ic e Ib forzadas por fuentes de corriente. */
 function vceSat(p: BjtParams, ic: number, ib: number): { vce: number; vbe: number } {
   const sol = solve(new Netlist().i("IB", "0", "b", ib).i("IC", "0", "c", ic).q("Q", "c", "b", "0", p), "0");
   return { vce: sol.v("c"), vbe: sol.v("b") };
@@ -85,7 +80,6 @@ describe("Transistores contra la hoja de datos", () => {
     expect(Math.max(...betas)).toBeLessThanOrEqual(Math.exp(2 * s) + 1e-12);
     expect(Math.max(...betas) / Math.min(...betas)).toBeGreaterThan(1.5);
     expect(Math.max(...vbes.map(Math.abs))).toBeLessThanOrEqual(2 * BJT_MODELS.BC547B.vbeSigma + 1e-12);
-    // el β de la muestra es el que mide el circuito
     q.renew();
     const b0 = typical("BC547B");
     const ratio = 2e-3 / atIc(q.params(), 2e-3, 5).ib / (2e-3 / atIc(b0.params(), 2e-3, 5).ib);
@@ -108,7 +102,7 @@ describe("Transistores contra la hoja de datos", () => {
 });
 
 describe("Zener BZX79-C5V1", () => {
-  /** Corriente inversa forzada: devuelve la tensión cátodo-ánodo. */
+  /** Da la tensión cátodo-ánodo: positiva en inversa. */
   const vz = (z: DiodePart, amps: number) => {
     const net = new Netlist().i("I", "0", "k", amps).d("Z", "0", "k", z.params()).d("Z:bv", "k", "0", z.breakdownParams()!);
     const sol = solve(net, "0");
@@ -122,7 +116,7 @@ describe("Zener BZX79-C5V1", () => {
     const rdif = (vz(z, 6e-3) - vz(z, 4e-3)) / 2e-3;
     expect(rdif).toBeGreaterThan(20);
     expect(rdif).toBeLessThanOrEqual(60);
-    // por debajo del codo casi no conduce
+    // Por debajo del codo casi no conduce.
     expect(vz(z, 1e-6)).toBeLessThan(4.6);
     const fwd = solve(new Netlist().i("I", "0", "a", 10e-3).d("Z", "a", "0", z.params()).d("Z:bv", "0", "a", z.breakdownParams()!), "0");
     expect(fwd.v("a")).toBeLessThanOrEqual(0.9);
@@ -162,7 +156,7 @@ describe("Potenciómetro", () => {
       expect(sol.v("w")).toBeCloseTo(10 * (1 - pos), 6);
       expect(pot.rAW + pot.rWB).toBeCloseTo(pot.r25, 6);
     }
-    // en los topes queda la resistencia residual, no un corto
+    // En los topes queda la resistencia residual, no un corto.
     pot.pos = 0;
     expect(pot.rAW).toBeGreaterThan(0);
     expect(pot.rAW).toBeLessThan(0.01 * pot.r25);
@@ -188,7 +182,7 @@ describe("En el banco", () => {
     b.psu.output = true;
     for (let t = 0; t < secs - 1e-9; t += 0.05) b.step(0.05);
   };
-  // + → RB → base; + → RC → LED → colector; emisor a masa. BC547 de frente: C-B-E en 6e, 7e, 8e
+  // + → RB → base; + → RC → LED → colector; emisor a masa. El BC547 de frente es C-B-E: 6e, 7e, 8e.
   const LLAVE = def(
     [
       R("RB", "2c", "7c", 10e3),
@@ -208,7 +202,7 @@ describe("En el banco", () => {
     on(b);
     const q = b.bjts.get("Q1")!;
     const led = b.diodes.get("LED1")!;
-    // el mismo circuito armado a mano, con las muestras del banco y una fuente ideal
+    // A mano, con las muestras del banco y una fuente ideal.
     const net = new Netlist()
       .v("V", "vcc", "0", 9)
       .r("RB", "vcc", "b", b.parts.get("RB")!.ohms)
@@ -219,7 +213,7 @@ describe("En el banco", () => {
     expect(led.current).toBeCloseTo(ref.iD("LED1"), 4);
     expect(q.ic).toBeCloseTo(ref.icQ("Q1"), 4);
     expect(q.ib).toBeCloseTo(ref.ibQ("Q1"), 6);
-    // saturado: la corriente la fija el LED, no β·Ib
+    // Saturado: la corriente la fija el LED, no β·Ib.
     expect(q.ic).toBeLessThan(0.2 * q.betaScale * 294 * q.ib);
     expect(b.sol!.vab(netOfHole("6e"), netOfHole("8e"))).toBeLessThan(0.25);
   });
@@ -228,7 +222,7 @@ describe("En el banco", () => {
     const b = new Bench(42);
     b.loadCircuit({ ...LLAVE, parts: [...LLAVE.parts, { kind: "capacitor", id: "C1", legs: { a: "7b", b: "8b" }, nominal: 100e-9 }] });
     expect(b.transient).toBe(true);
-    expect(b.caps.get("C1")!.polarized).toBe(false); // un electrolítico sumaría su fuga a la base
+    expect(b.caps.get("C1")!.polarized).toBe(false); // Un electrolítico sumaría su fuga a la base.
     on(b, 1);
     const q = b.bjts.get("Q1")!;
     const led = b.diodes.get("LED1")!;
@@ -248,7 +242,7 @@ describe("En el banco", () => {
     const b = new Bench(1);
     const events: string[] = [];
     b.on((e) => events.push(e.kind));
-    // colector directo al +, base con 1 kΩ: la fuente entra en CC y el transistor disipa vatios
+    // Colector directo al + y base con 1 kΩ: la fuente entra en CC y el transistor disipa vatios.
     b.loadCircuit(
       def(
         [R("RB", "2c", "7c", 1000), { kind: "bjt", id: "Q1", legs: { e: "6e", b: "7e", c: "8e" }, type: "2N2222A" }],

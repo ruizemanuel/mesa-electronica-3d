@@ -7,12 +7,12 @@ import { Transient } from "./transient";
 
 const D1N4007 = diodeParams(DIODE_MODELS["1N4007"]);
 
-/** Fuente + R + C: devuelve v(C) en los instantes pedidos (el capacitor arranca descargado). */
+/** El capacitor arranca descargado. */
 function rcStep(h: number, method: "trap" | "be", tEnd: number, V = 5, R = 1000, C = 1e-6): number {
   const sys = new Transient(new Netlist().v("V", "in", "0", V).r("R", "in", "c", R).c("C", "c", "0", C), "0", h);
   const n = Math.round(tEnd / h);
   for (let k = 0; k < n; k++) {
-    // la fuente "se enciende" en t = 0: es una discontinuidad, como hace el banco
+    // La fuente se enciende en t = 0: es una discontinuidad, como en el banco.
     sys.step(k < BE_STEPS ? "be" : method);
     sys.commit();
   }
@@ -44,7 +44,7 @@ describe("Transitorio: capacitor con modelo de compañía", () => {
       sys.step();
       sys.commit();
     }
-    expect(sys.vC("C")).toBeGreaterThan(2.9999); // solo lo descarga gmin (1 pS)
+    expect(sys.vC("C")).toBeGreaterThan(2.9999); // Solo lo descarga gmin (1 pS).
   });
 
   it("descarga sobre R: v(t) = V0·e^(−t/RC)", () => {
@@ -58,7 +58,7 @@ describe("Transitorio: capacitor con modelo de compañía", () => {
   });
 
   it("sin ringing: tras un salto, unos pasos de Euler implícito evitan que la corriente oscile", () => {
-    // capacitor grande con poca resistencia: τ = 0,5 µs ≪ h = 100 µs (sistema rígido)
+    // Un sistema rígido: τ = 0,5 µs ≪ h = 100 µs.
     const run = (firstBE: boolean) => {
       const sys = new Transient(new Netlist().v("V", "in", "0", 5).r("R", "in", "c", 0.05).c("C", "c", "0", 10e-6), "0", 100e-6);
       const i: number[] = [];
@@ -71,16 +71,16 @@ describe("Transitorio: capacitor con modelo de compañía", () => {
     };
     const trap = run(false);
     const be = run(true);
-    // trapezoidal puro: la corriente cambia de signo paso a paso (ringing numérico)
+    // Trapezoidal puro: la corriente cambia de signo paso a paso (oscilación numérica).
     expect(trap[1] * trap[2]).toBeLessThan(0);
     expect(Math.abs(trap[7])).toBeGreaterThan(0.1);
-    // con Euler después del salto: la corriente se apaga y el trapezoidal sigue sin oscilar
+    // Con Euler después del salto, la corriente se apaga y el trapezoidal sigue sin oscilar.
     for (const x of be.slice(BE_STEPS)) expect(Math.abs(x)).toBeLessThan(1e-6);
   });
 
   it("la constante de tiempo de cada capacitor sale de la respuesta precalculada", () => {
     const sys = new Transient(new Netlist().v("V", "in", "0", 1).r("R1", "in", "c", 1000).r("R2", "c", "0", 1000).c("C", "c", "0", 1e-6), "0", 1e-5);
-    expect(sys.capTau("C")).toBeCloseTo(500e-6, 9); // R1‖R2 · C
+    expect(sys.capTau("C")).toBeCloseTo(500e-6, 9); // (R1‖R2)·C.
   });
 });
 
@@ -115,7 +115,7 @@ describe("Transitorio con diodos (Newton-Raphson reducido a las junturas)", () =
       const dc = solve(bridge(v), "0");
       expect(dc.converged).toBe(true);
       expect(sys.iR("RL")).toBeCloseTo(dc.iR("RL"), 7);
-      expect(sys.iR("RL")).toBeGreaterThanOrEqual(-1e-9); // siempre en el mismo sentido
+      expect(sys.iR("RL")).toBeGreaterThanOrEqual(-1e-9); // Siempre en el mismo sentido.
     }
   });
 
@@ -133,7 +133,6 @@ describe("Transitorio con diodos (Newton-Raphson reducido a las junturas)", () =
 });
 
 describe("Transitorio: respuesta en frecuencia de un RC", () => {
-  /** Amplitud y fase de la salida de un pasabajos RC en régimen, con la senoidal del generador. */
   function lowpass(f: number, R = 1000, C = 100e-9): { gain: number; phase: number } {
     const steps = 200;
     const h = 1 / f / steps;
@@ -146,7 +145,7 @@ describe("Transitorio: respuesta en frecuencia de un RC", () => {
       sys.step();
       sys.commit();
       if (k > steps * (periods - 1)) {
-        // proyección sobre seno y coseno (DFT de un período) para sacar amplitud y fase
+        // DFT de un período: la proyección sobre seno y coseno da la amplitud y la fase.
         const ph = (2 * Math.PI * k) / steps;
         s += sys.v("c") * Math.sin(ph);
         c += sys.v("c") * Math.cos(ph);

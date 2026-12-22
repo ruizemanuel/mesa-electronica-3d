@@ -4,20 +4,14 @@ import type { Wave } from "./fgen";
 import type { ResistorSpec } from "./resistor";
 import type { Coupling, Slope } from "./scope";
 
-/**
- * Protoboard de 400 puntos: 30 columnas, filas a–e (mitad superior) y f–j (mitad inferior),
- * dos pares de rieles. Agujeros:  "14d" (columna 14, fila d)  ·  "RT+:5" (riel superior +, col. 5)
- *
- * Nets: cada tira vertical de 5 agujeros es un nodo (T14 = 14a..14e, B14 = 14f..14j);
- * cada riel es un nodo continuo (RT+, RT-, RB+, RB-).
- */
+/** "14d" es la columna 14, fila d; "RT+:5", el riel superior + en la columna 5. Los nodos: docs/simulacion.md. */
 export const BB_COLS = 30;
 export const TOP_ROWS = ["a", "b", "c", "d", "e"] as const;
 export const BOTTOM_ROWS = ["f", "g", "h", "i", "j"] as const;
 export const RAILS = ["RT-", "RT+", "RB-", "RB+"] as const;
 export type RailName = (typeof RAILS)[number];
 
-/** Columnas con agujero en los rieles (5 grupos de 5, como un protoboard real). */
+/** 5 grupos de 5, como un protoboard real. */
 export const railHasCol = (col: number): boolean => col >= 1 && col <= BB_COLS && (col - 1) % 6 !== 0;
 
 export function netOfHole(hole: string): string {
@@ -38,19 +32,14 @@ export function isValidHole(hole: string): boolean {
   return !!r && railHasCol(Number(r[2]));
 }
 
-/**
- * Piezas con N patas en agujeros del protoboard. Cada tipo declara sus pines en orden; la pieza dice en
- * qué agujero va cada pata (con el componente puesto al derecho).
- */
+/** Con la pieza puesta al derecho: darla vuelta cambia los agujeros, no este orden. */
 export const LEGS = {
   resistor: ["a", "b"],
-  /** Ánodo y cátodo. */
   diode: ["a", "k"],
-  /** Pata + (o una de las dos, si no es polarizado) y pata −. */
   capacitor: ["a", "b"],
-  /** Colector, base y emisor (el orden en el TO-92 depende del modelo: ver BJT_MODELS). */
+  /** El orden en el TO-92 depende del modelo: ver BJT_MODELS. */
   bjt: ["c", "b", "e"],
-  /** Extremos de la pista (a, b) y cursor (w). */
+  /** `w` es el cursor. */
   pot: ["a", "w", "b"],
 } as const;
 export type PartKind = keyof typeof LEGS;
@@ -61,7 +50,7 @@ export interface ResistorDef {
   id: string;
   legs: Legs<"resistor">;
   spec: ResistorSpec;
-  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
+  /** Solo en un circuito libre: fija el sorteo de sus valores reales y es único en el circuito. */
   sample?: number;
 }
 export interface DiodeDef {
@@ -69,7 +58,6 @@ export interface DiodeDef {
   id: string;
   legs: Legs<"diode">;
   type: DiodeType;
-  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
   sample?: number;
 }
 export interface CapacitorDef {
@@ -77,7 +65,6 @@ export interface CapacitorDef {
   id: string;
   legs: Legs<"capacitor">;
   nominal: number;
-  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
   sample?: number;
 }
 export interface BjtDef {
@@ -85,7 +72,6 @@ export interface BjtDef {
   id: string;
   legs: Legs<"bjt">;
   type: BjtType;
-  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
   sample?: number;
 }
 export interface PotDef {
@@ -93,34 +79,26 @@ export interface PotDef {
   id: string;
   legs: Legs<"pot">;
   nominal: number;
-  /** Posición inicial del cursor (0 = junto a la pata a; por defecto, al medio). */
+  /** 0 es junto a la pata a; si falta, va al medio. */
   pos?: number;
-  /** Circuito libre: número de muestra de la pieza (entero, único en el circuito) que fija su sorteo de valores reales. */
   sample?: number;
 }
 export type PartDef = ResistorDef | DiodeDef | CapacitorDef | BjtDef | PotDef;
 export type PartOf<K extends PartKind> = Extract<PartDef, { kind: K }>;
 
 /**
- * Orden en que se sortean las muestras al armar un circuito: por tipo y, dentro de cada tipo, en el orden
- * de la lista. Es el de antes de las piezas de N patas (resistores, diodos, capacitores): cambiarlo, o
- * meter un tipo nuevo en el medio, cambia los valores reales de los links de ejercicio ya compartidos.
- * Los tipos nuevos van al final.
+ * Las muestras se sortean por tipo y, dentro de cada tipo, en el orden de la lista. Cambiar este orden, o meter
+ * un tipo en el medio, cambia los valores reales de los links de ejercicio ya compartidos: los nuevos, al final.
  */
 export const SAMPLE_ORDER: readonly PartKind[] = ["resistor", "diode", "capacitor", "bjt", "pot"];
 
-/** Las piezas de un tipo, en el orden de la lista. */
 export function partsOf<K extends PartKind>(def: Pick<CircuitDef, "parts">, kind: K): PartOf<K>[] {
   return def.parts.filter((p): p is PartOf<K> => p.kind === kind);
 }
-/**
- * ¿La cara plana del TO-92 mira hacia el alumno? Pasa cuando la pata que va primera en el pinout del modelo
- * (mirando la cara plana, de izquierda a derecha) está en una columna menor que la que va tercera.
- */
+/** Mira hacia el alumno si la primera pata del pinout está en una columna menor que la tercera. */
 export function flatFaceFront(pinout: readonly BjtPin[], holes: { c: string; b: string; e: string }): boolean {
   return parseInt(holes[pinout[0]], 10) < parseInt(holes[pinout[2]], 10);
 }
-/** Agujeros de todas las patas de la pieza, en el orden de los pines de su tipo. */
 export function legHoles(p: PartDef): string[] {
   const legs = p.legs as Record<string, string>;
   return LEGS[p.kind].map((pin) => legs[pin]);
@@ -130,23 +108,20 @@ export interface JumperDef {
   a: string;
   b: string;
   color: string;
-  /** Altura del arco del cable en mm (para que no se crucen). */
+  /** En mm: distintas, para que los cables no se crucen. */
   arc?: number;
-  /** Puesto al cargar el circuito (por defecto sí). */
+  /** Si falta, viene puesto. */
   present?: boolean;
 }
-/** Dónde quedan las pinzas del cable del generador y cómo arranca configurado. */
 export interface GenDef {
-  /** Agujero de la pinza roja (en un circuito libre puede faltar: la pinza está sin colocar). */
+  /** En un circuito libre puede faltar: la pinza está sin colocar. */
   pos?: string;
-  /** Agujero de la pinza negra (ídem). */
   neg?: string;
   wave: Wave;
   freq: number;
   vpp: number;
   offset: number;
 }
-/** Puntas del osciloscopio ya colocadas y ajustes con los que arranca (como lo dejaría un ayudante). */
 export interface ScopeDef {
   ch1?: string;
   ch2?: string;
@@ -157,7 +132,6 @@ export interface ScopeDef {
   trig: { src: 0 | 1; level: number; slope?: Slope };
 }
 export type CircuitGroup = "Resistores" | "Diodos y LED" | "Capacitores y señales" | "Transistores" | "Armado libre";
-/** Cálculos y tarjetas extra del panel: τ, filtro, rectificador, curvas de salida del transistor. */
 export type Analysis = "rc" | "lowpass" | "rectifier" | "curves";
 
 export interface CircuitDef {
@@ -167,15 +141,13 @@ export interface CircuitDef {
   description: string;
   vset: number;
   iset: number;
-  /** Componentes en el protoboard (resistores, diodos, capacitores…), cada uno con sus patas en agujeros. */
   parts: PartDef[];
   gen?: GenDef;
   scope?: ScopeDef;
-  /** Cálculos teóricos que muestra el panel para los circuitos con capacitores. */
   analysis?: Analysis;
   jumpers: JumperDef[];
   tasks: string[];
-  /** Circuito libre: semilla del sorteo por pieza. */
+  /** Solo en un circuito libre: la del sorteo por pieza. */
   seed?: number;
 }
 
@@ -399,6 +371,7 @@ export const CIRCUITS: CircuitDef[] = [
     vset: 5,
     iset: 0.1,
     parts: [
+      // Con 1 kΩ y 100 µF, los pulsos de carga en los 50 Ω del generador le sacan 2 V al pico; con estos valores, 0,7 V.
       res("R1", "12f", "18f", q(4700)),
       dio("D1", "12d", "12g", "1N4007"),
       cap("C1", "12i", "13i", 47e-6),
@@ -503,10 +476,8 @@ export const CIRCUITS: CircuitDef[] = [
       "Probá con una cuadrada de 200 Hz y después de 5 kHz: el filtro redondea los flancos (se come los armónicos altos) y a 5 kHz queda casi un triángulo.",
     ],
   },
-  // ---------------------------------------------------------------- transistores, zener y pote (0.5.0)
-  // Van al final: los links de ejercicio y el circuito por defecto dependen del orden de los de arriba.
-  // Los TO-92 van con la primera pata del pinout en la columna más chica (la cara plana mira al alumno)
-  // y los potenciómetros ocupan los 3 × 3 agujeros detrás de sus patas.
+  // Los circuitos nuevos van al final: los links de ejercicio y el circuito por defecto dependen del orden. Los TO-92
+  // llevan la primera pata del pinout en la columna más chica: así la cara plana mira al alumno.
   {
     id: "llave",
     group: "Transistores",
@@ -594,8 +565,7 @@ export const CIRCUITS: CircuitDef[] = [
       pot("P1", "24j", "26j", "28j", 1e6, 0.25),
     ],
     analysis: "curves",
-    // los potes van en las puntas, con el eje hacia el frente: sus carcasas tapan las tiras de las patas, y los puentes
-    // J4, J5, J6 y JB las sacan a la parte del protoboard que se ve
+    // La carcasa de los potes tapa las tiras de sus patas: J4, J5, J6 y JB las sacan a la parte que se ve.
     jumpers: [
       { id: "J1", a: "RT+:12", b: "12a", color: WIRE.red },
       { id: "J2", a: "18j", b: "RB-:18", color: WIRE.black },
@@ -650,8 +620,7 @@ export const CIRCUITS: CircuitDef[] = [
     vset: 5,
     iset: 0.1,
     parts: [pot("P1", "24j", "26j", "28j", 10000), res("RL", "16i", "RB-:16", q(10000))],
-    // el pote va en la punta, con el eje hacia el frente: su carcasa tapa las tiras de las patas, y J3, J4 y JW las
-    // sacan a la parte del protoboard que se ve
+    // La carcasa del pote tapa las tiras de sus patas: J3, J4 y JW las sacan a la parte que se ve.
     jumpers: [
       { id: "J1", a: "RT+:14", b: "14a", color: WIRE.red },
       { id: "J2", a: "14e", b: "14f", color: WIRE.red, arc: 1 },

@@ -1,4 +1,7 @@
-/** PRNG determinista (mulberry32) para que cada instrumento/componente tenga "personalidad" estable. */
+/**
+ * mulberry32. La secuencia es parte de los links compartidos: si cambia, el mismo link arma otros valores
+ * reales (lo fijan samples.test.ts y freebench.test.ts).
+ */
 export class Rng {
   private s: number;
   constructor(seed: number) {
@@ -13,14 +16,12 @@ export class Rng {
   uniform(a: number, b: number): number {
     return a + (b - a) * this.next();
   }
-  /** Normal estándar (Box-Muller). */
   gauss(): number {
     let u = 0;
     while (u === 0) u = this.next();
     const v = this.next();
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
-  /** Normal truncada en ±limit (en unidades de sigma). */
   gaussTrunc(sigma: number, limit: number): number {
     for (let i = 0; i < 64; i++) {
       const g = this.gauss();

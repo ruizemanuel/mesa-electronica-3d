@@ -5,7 +5,6 @@ export const E24 = [
   1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0, 3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1,
 ];
 
-/** Valores comerciales entre min y max (inclusive) de una serie E. */
 export function eSeriesValues(min = 10, max = 1e6, series = E12): number[] {
   const out: number[] = [];
   for (let dec = 1e-1; dec <= 1e7; dec *= 10) {
@@ -19,12 +18,10 @@ export function eSeriesValues(min = 10, max = 1e6, series = E12): number[] {
 
 export type Tech = "carbon" | "metal";
 export type PowerRating = 0.25 | 0.5 | 1 | 2;
-/** Cómo se escribe cada potencia (en el panel y en los carteles). */
 export const POWER_LABEL: Record<PowerRating, string> = { 0.25: "¼ W", 0.5: "½ W", 1: "1 W", 2: "2 W" };
 
 export interface ResistorSpec {
   nominal: number;
-  /** 0.05 (carbón, 4 bandas) o 0.01 (metal film, 5 bandas). */
   tolerance: 0.05 | 0.01;
   power: PowerRating;
 }
@@ -50,7 +47,7 @@ const DIGIT_COLORS: BandColor[] = [
 const GOLD: BandColor = { name: "dorado", hex: "#c9a43a" };
 const SILVER: BandColor = { name: "plateado", hex: "#b8bcc2" };
 
-/** Código de colores IEC 60062: 4 bandas para 5 %, 5 bandas para 1 %. */
+/** IEC 60062: 4 bandas para el 5 % y 5 bandas para el 1 %. */
 export function colorBands(nominal: number, tolerance: 0.05 | 0.01): BandColor[] {
   const sig = tolerance === 0.01 ? 3 : 2;
   let exp = Math.floor(Math.log10(nominal)) - (sig - 1);
@@ -68,10 +65,9 @@ export function colorBands(nominal: number, tolerance: 0.05 | 0.01): BandColor[]
   return bands;
 }
 
-/** Formato de ingeniería con coma decimal (es-AR): 4,7 kΩ */
 export function formatSI(value: number, unit: string, digits = 3): string {
   if (!isFinite(value)) return `∞ ${unit}`;
-  // por debajo de 1 fA / 1 fV / 1 fW es ruido numérico (gmin), no una magnitud física
+  // Por debajo de 1 fA, 1 fV o 1 fW es ruido numérico (gmin), no una magnitud física.
   if (Math.abs(value) < 1e-15) value = 0;
   const abs = Math.abs(value);
   const prefixes: [number, string][] = [
@@ -104,16 +100,12 @@ export type ResistorState = "ok" | "humo" | "quemado";
 
 export const AMBIENT_C = 25;
 
-/**
- * Resistor físico: valor real dentro de tolerancia, coeficiente térmico y modelo térmico de
- * primer orden. A potencia nominal el cuerpo llega a ~150 °C (típico para 1/4 W).
- */
 export class ResistorPart {
   r25 = 0;
   tempC = AMBIENT_C;
   state: ResistorState = "ok";
   drift = 1;
-  /** ppm/°C: carbón ≈ -400, metal film ≈ +50 */
+  /** Por °C: el carbón baja al calentarse y el metal film casi no cambia. */
   tcr = 0;
   constructor(
     readonly id: string,
@@ -123,7 +115,6 @@ export class ResistorPart {
     this.renew();
   }
 
-  /** Coloca un resistor nuevo del mismo valor (otra muestra del lote). */
   renew(spec: ResistorSpec = this.spec): void {
     this.spec = spec;
     const tol = spec.tolerance;
@@ -134,14 +125,15 @@ export class ResistorPart {
     this.drift = 1;
   }
 
+  /** En °C/W: a potencia nominal el cuerpo llega a ≈ 150 °C, típico de un ¼ W. */
   get rth(): number {
-    return 125 / this.spec.power; // °C/W
+    return 125 / this.spec.power;
   }
   get tau(): number {
-    return 6 * Math.sqrt(this.spec.power / 0.25); // s
+    return 6 * Math.sqrt(this.spec.power / 0.25);
   }
 
-  /** Resistencia actual en Ω (incluye temperatura y daño). Quemado = circuito abierto. */
+  /** Quemado queda abierto. */
   get ohms(): number {
     if (this.state === "quemado") return 1e12;
     return this.r25 * (1 + this.tcr * (this.tempC - AMBIENT_C)) * this.drift;
@@ -158,7 +150,7 @@ export class ResistorPart {
       this.state = "humo";
       this.drift *= 1 + 0.04 * dt * ((this.tempC - 230) / 100);
     } else if (this.state === "humo" && this.tempC < 180) {
-      this.state = "ok"; // queda dañado (drift) pero deja de humear
+      this.state = "ok"; // Queda dañado (drift), pero deja de humear.
     }
     if (this.tempC > 340) this.state = "quemado";
   }

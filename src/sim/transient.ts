@@ -1,28 +1,7 @@
 import { GMIN, Nonlinear, pnjlim, type Netlist, type NlDevice, type NodeId } from "./mna";
 
-/**
- * Análisis transitorio de paso fijo sobre el mismo MNA (Newton-Raphson para los diodos incluido).
- *
- * Cada capacitor se reemplaza por su modelo de compañía: una conductancia Geq en paralelo con una
- * fuente de corriente Ieq que guarda la historia.
- * - Trapezoidal (el método por defecto, de 2.º orden):  Geq = 2C/h,  Ieq = Geq·v(n) + i(n).
- * - Euler implícito (1.er orden, amortigua):            Geq = C/h,   Ieq = Geq·v(n).
- * El trapezoidal tiene un defecto conocido: después de un salto brusco (el flanco de una cuadrada,
- * un puente que se saca) la corriente del capacitor oscila de paso a paso ("ringing"), sobre todo si
- * hay constantes de tiempo mucho más cortas que el paso. Por eso, como hace SPICE, los pasos que
- * siguen a una discontinuidad se resuelven con Euler implícito, que amortigua: en medios pasos de h/2,
- * que tienen la misma Geq = C/(h/2) = 2C/h, así la matriz no cambia.
- *
- * Como la matriz no depende de los valores de las fuentes ni de la historia, se factoriza una sola vez
- * y se guarda la respuesta del circuito a cada "entrada" por separado (superposición): X_j = A⁻¹·e_j.
- * Las entradas son las fuentes de tensión y de corriente, la Ieq de cada capacitor y la corriente de
- * cada rama no lineal (diodos y transistores, ver `Nonlinear` en mna.ts). En cada paso la solución es
- * x = Σ u_j·X_j. Las ramas no lineales son las únicas entradas que dependen de la solución: sus
- * corrientes salen de las tensiones de juntura, que se buscan con Newton-Raphson (con pnjlim) en un
- * sistema de k×k, donde k es la cantidad de junturas y la matriz es la impedancia que "ven" entre ellas
- * (con el jacobiano de cada dispositivo, que en el transistor cruza sus dos junturas). Así cada paso
- * cuesta O(N·entradas) en lugar de una eliminación gaussiana O(N³), y entran miles de pasos por cuadro.
- */
+// Modelos de compañía, Euler después de un salto y superposición: docs/simulacion.md.
+
 export type Method = "trap" | "be";
 
 export interface CapState {
@@ -39,7 +18,6 @@ interface CapInfo {
   input: number;
 }
 
-/** Factorización LU con pivoteo parcial (in situ). Devuelve false si la matriz es singular. */
 export function luFactor(A: Float64Array, N: number, piv: Int32Array): boolean {
   for (let i = 0; i < N; i++) piv[i] = i;
   for (let k = 0; k < N; k++) {
@@ -73,7 +51,6 @@ export function luFactor(A: Float64Array, N: number, piv: Int32Array): boolean {
   return true;
 }
 
-/** Resuelve LU·x = P·b. `out` recibe la solución. */
 export function luSolve(LU: Float64Array, N: number, piv: Int32Array, b: Float64Array, out: Float64Array): void {
   for (let i = 0; i < N; i++) {
     let s = b[piv[i]];
@@ -90,9 +67,7 @@ export function luSolve(LU: Float64Array, N: number, piv: Int32Array, b: Float64
 export class Transient {
   readonly N: number;
   readonly h: number;
-  /** Solución del último paso: tensiones de nodo y luego corrientes de las fuentes de tensión. */
   readonly x: Float64Array;
-  /** Pasos en los que Newton-Raphson no convergió (diagnóstico). */
   failures = 0;
   private readonly nodeIndex = new Map<NodeId, number>();
   private readonly vRow = new Map<string, number>();
@@ -100,32 +75,23 @@ export class Transient {
   private readonly resistors = new Map<string, { a: number; b: number; ohms: number }>();
   private readonly capIdx = new Map<string, number>();
   private readonly caps: CapInfo[] = [];
-  /** Diodos y transistores: junturas (las incógnitas de Newton) y ramas (entradas desde `d0`). */
   private readonly nl = new Nonlinear();
-  /** Respuestas X_j, una fila de N por entrada. */
   private readonly X: Float64Array;
-  /** Valor de cada entrada en el paso actual. */
   private readonly u: Float64Array;
   private readonly m: number;
-  /** Primera entrada que es un capacitor y primera que es una rama no lineal. */
   private readonly c0: number;
   private readonly d0: number;
-  /** Respuesta de la tensión de cada capacitor y de cada juntura a cada entrada (filas de m). */
   private readonly Gc: Float64Array;
   private readonly Gd: Float64Array;
-  // estado confirmado y pendiente (step() calcula, commit() acepta)
   private readonly capV: Float64Array;
   private readonly capI: Float64Array;
   private readonly capVn: Float64Array;
   private readonly capIn: Float64Array;
   private readonly vj: Float64Array;
   private readonly vjn: Float64Array;
-  /** Corriente de cada rama no lineal en el último paso calculado. */
   private readonly ib: Float64Array;
-  // auxiliares de Newton (k×k, con k junturas)
   private readonly nrJ: Float64Array;
   private readonly nrR: Float64Array;
-  /** Corrientes de rama y jacobiano (ramas × junturas). */
   private readonly nrF: Float64Array;
   private readonly nrG: Float64Array;
   private readonly nrPiv: Int32Array;
@@ -177,7 +143,7 @@ export class Transient {
     };
     for (let k = 0; k < n; k++) add(k, k, gmin);
     for (const r of this.resistors.values()) stampG(r.a, r.b, 1 / r.ohms);
-    for (const j of this.nl.junctions) stampG(j.p, j.q, gmin); // gmin en paralelo con cada juntura, como SPICE
+    for (const j of this.nl.junctions) stampG(j.p, j.q, gmin); // gmin en paralelo con cada juntura, como SPICE.
     for (const c of this.caps) stampG(c.a, c.b, c.geq);
     vsrc.forEach((v, j) => {
       const row = n + j;
@@ -188,14 +154,13 @@ export class Transient {
       add(row, v.q, -1);
     });
 
-    // entradas: fuentes de tensión, de corriente, historia de cada capacitor y corriente de cada rama no lineal
     const nl = this.nl;
     const m = vsrc.length + isrc.length + this.caps.length + nl.branches.length;
     this.m = m;
     this.c0 = vsrc.length + isrc.length;
     this.d0 = this.c0 + this.caps.length;
     this.u = new Float64Array(m);
-    const E = new Float64Array(m * N); // vectores de excitación
+    const E = new Float64Array(m * N);
     let j = 0;
     for (const v of vsrc) {
       E[j * N + this.vRow.get(v.id)!] = 1;
@@ -210,12 +175,12 @@ export class Transient {
     }
     for (const c of this.caps) {
       c.input = j;
-      if (c.a >= 0) E[j * N + c.a] += 1; // Ieq inyectada en a
+      if (c.a >= 0) E[j * N + c.a] += 1; // Ieq entra por a.
       if (c.b >= 0) E[j * N + c.b] -= 1;
       j++;
     }
     for (const b of nl.branches) {
-      if (b.from >= 0) E[j * N + b.from] -= 1; // la rama saca la corriente de `from` y la entrega en `to`
+      if (b.from >= 0) E[j * N + b.from] -= 1; // La rama saca la corriente de `from` y la entrega en `to`.
       if (b.to >= 0) E[j * N + b.to] += 1;
       j++;
     }
@@ -258,9 +223,6 @@ export class Transient {
     this.nrX = new Float64Array(kd);
   }
 
-  // ------------------------------------------------------------------ entradas y estado
-
-  /** Cambia el valor de una fuente de tensión (V) o de corriente (A) para los próximos pasos. */
   setSource(id: string, value: number): void {
     const k = this.inputOf.get(id);
     if (k === undefined) throw new Error(`Fuente ${id} inexistente`);
@@ -270,7 +232,6 @@ export class Transient {
     return this.inputOf.has(id);
   }
 
-  /** Carga el estado de capacitores (por id) y las tensiones de juntura (warm start). */
   loadState(caps?: ReadonlyMap<string, CapState>, junctions?: ReadonlyMap<string, number>): void {
     this.caps.forEach((c, i) => {
       const s = caps?.get(c.id);
@@ -279,7 +240,6 @@ export class Transient {
     });
     this.nl.junctions.forEach((d, i) => (this.vj[i] = junctions?.get(d.key) ?? 0));
   }
-  /** Copia el estado confirmado desde otro sistema con los mismos capacitores, diodos y transistores. */
   copyStateFrom(o: Transient): void {
     this.capV.set(o.capV);
     this.capI.set(o.capI);
@@ -290,11 +250,9 @@ export class Transient {
     this.nl.junctions.forEach((d, i) => junctions.set(d.key, this.vj[i]));
   }
 
-  // ------------------------------------------------------------------ pasos
-
   /**
-   * Calcula un paso de h (queda pendiente hasta `commit()`). Con `method = "be"` da dos medios pasos
-   * de Euler implícito (para después de una discontinuidad). Devuelve false si Newton no convergió.
+   * Queda pendiente hasta `commit()`. Con "be" son dos medios pasos de Euler: tienen la misma Geq y la
+   * matriz no cambia.
    */
   step(method: Method = "trap"): boolean {
     const { caps, m, N } = this;
@@ -319,7 +277,6 @@ export class Transient {
         this.capVn[i] = v;
       }
     }
-    // solución completa (superposición)
     const x = this.x;
     x.fill(0);
     for (let k = 0; k < m; k++) {
@@ -332,19 +289,13 @@ export class Transient {
     return ok;
   }
 
-  /** Acepta el último paso calculado. */
   commit(): void {
     this.capV.set(this.capVn);
     this.capI.set(this.capIn);
     this.vj.set(this.vjn);
   }
 
-  /**
-   * Newton-Raphson en las junturas: vj = base + M·f(vj), donde base es la tensión que pondría el resto
-   * de las entradas, f las corrientes de rama y M la respuesta de cada juntura a cada rama. El jacobiano
-   * es J = I − M·G, con G = ∂f/∂vj (que solo tiene los bloques de cada dispositivo). Arranca desde la
-   * solución anterior.
-   */
+  /** Newton-Raphson en las junturas, con la respuesta de cada una a cada rama: docs/simulacion.md. */
   private solveDiodes(): boolean {
     const nl = this.nl;
     const kd = nl.junctions.length;
@@ -362,7 +313,6 @@ export class Transient {
     let converged = false;
     for (let it = 0; it < 200; it++) {
       nl.eval(v, F, G);
-      // r = v − base − M·f ;  J = I − M·G
       J.fill(0);
       for (let i = 0; i < kd; i++) {
         let s = v[i] - base[i];
@@ -409,9 +359,6 @@ export class Transient {
     return converged;
   }
 
-  // ------------------------------------------------------------------ lecturas
-
-  /** Índice de un nodo en `x` (-1 para masa o nodos desconocidos). */
   node(n: NodeId): number {
     return this.nodeIndex.get(n) ?? -1;
   }
@@ -422,7 +369,7 @@ export class Transient {
   vab(a: NodeId, b: NodeId): number {
     return this.v(a) - this.v(b);
   }
-  /** Corriente por una fuente de tensión, de pos a neg por dentro (negativa si entrega potencia). */
+  /** De pos a neg por dentro de la fuente: negativa si entrega potencia. */
   iV(id: string): number {
     const r = this.vRow.get(id);
     if (r === undefined) throw new Error(`Fuente ${id} inexistente`);
@@ -442,7 +389,7 @@ export class Transient {
     const dv = (r.a >= 0 ? this.x[r.a] : 0) - (r.b >= 0 ? this.x[r.b] : 0);
     return (dv * dv) / r.ohms;
   }
-  /** Índices de los nodos de un resistor (para leer `x` en bucles sin buscar en mapas). */
+  /** Para leer `x` en bucles sin buscar en mapas. */
   resistorNodes(id: string): { a: number; b: number; ohms: number } | null {
     return this.resistors.get(id) ?? null;
   }
@@ -462,7 +409,6 @@ export class Transient {
     const d = this.dev(id, "D");
     return d ? this.vjn[d.j0] : 0;
   }
-  /** Potencia en el diodo (juntura + Rs). */
   pD(id: string): number {
     const d = this.dev(id, "D");
     return d ? this.nl.power(d, this.ib, this.xk) : 0;
@@ -470,7 +416,7 @@ export class Transient {
   hasBjt(id: string): boolean {
     return this.dev(id, "Q") !== null;
   }
-  /** Corrientes que entran por el colector y por la base, y potencia del transistor (con rb, rc y re). */
+  /** Positiva cuando entra al transistor, igual que `ibQ`. */
   icQ(id: string): number {
     const d = this.dev(id, "Q");
     return d ? this.nl.collectorCurrent(d, this.ib) : 0;
@@ -486,7 +432,7 @@ export class Transient {
   hasCap(id: string): boolean {
     return this.capIdx.has(id);
   }
-  /** Tensión y corriente del capacitor en el último paso calculado (a → b). */
+  /** Del último paso calculado y de a hacia b, igual que `iC`. */
   vC(id: string): number {
     const k = this.capIdx.get(id);
     return k === undefined ? 0 : this.capVn[k];
@@ -503,8 +449,8 @@ export class Transient {
   }
 
   /**
-   * Constante de tiempo de cada capacitor con el resto del circuito (diodos apagados): C·R_th, donde
-   * R_th sale gratis de la respuesta precalculada: inyectando 1 A en el capacitor, v = 1/(Geq + 1/R_th).
+   * Con los diodos apagados. Inyectando 1 A en el capacitor, v = 1/(Geq + 1/R_th): R_th sale de la respuesta
+   * ya calculada.
    */
   capTau(id: string): number {
     const k = this.capIdx.get(id);

@@ -6,9 +6,6 @@ import { calcReference, dmmReference } from "./refs-dc";
 import { EXERCISE_CIRCUITS } from "./templates";
 import { inBands, setGen } from "./twin";
 
-// ------------------------------------------------------------------ referencia y corrección
-
-/** Respuesta de referencia de una consigna, calculada sobre los componentes reales del banco del alumno. */
 export function referenceFor(ex: Exercise, task: Task, live: Bench): Reference {
   const tw = live.twin();
   tw.psu.iset = ex.setup.iset;
@@ -58,7 +55,7 @@ export function referenceFor(ex: Exercise, task: Task, live: Bench): Reference {
       ref = atCurrentReference(tw, ex, s);
       break;
   }
-  // la fuente en otra tensión que la pedida: ¿la respuesta corresponde a esa?
+  // El alumno puede haber medido con la fuente en otra tensión que la pedida.
   if ((s.kind === "dmm" || s.kind === "calc") && Math.abs(live.psu.vset - vset) > 0.005) {
     const other = s.kind === "dmm" ? dmmReference(live.twin(), s.meas, live.psu.vset) : calcReference(live.twin(), s, live.psu.vset);
     const b = other.bands[0];
@@ -67,7 +64,6 @@ export function referenceFor(ex: Exercise, task: Task, live: Bench): Reference {
   return ref;
 }
 
-/** Problemas del banco del alumno que pueden explicar una medición rara. */
 export function benchNotes(live: Bench): string[] {
   const out: string[] = [];
   for (const p of live.parts.values()) {
@@ -90,10 +86,9 @@ export function benchNotes(live: Bench): string[] {
   return out;
 }
 
-/** ¿El signo de la respuesta importa? En V e I depende de cómo se apoyen las puntas; fase y dB se piden como atraso y atenuación. */
+/** En V e I el signo depende de cómo se apoyen las puntas; la fase y los dB se piden como atraso y atenuación. */
 const signless = (t: Task) => ["dmm", "calc", "phase", "atten", "slope", "avg", "gain", "beta", "atCurrent"].includes(t.spec.kind);
 
-/** Corrige una respuesta (en unidades base) contra la referencia. */
 export function judge(task: Task, ref: Reference, answer: number): Verdict {
   const x = signless(task) ? Math.abs(answer) : answer;
   if (inBands(x, ref.bands)) return { ok: true, kind: "ok", message: "¡Bien! Está dentro de la exactitud de la medición." };
@@ -126,10 +121,7 @@ export function judge(task: Task, ref: Reference, answer: number): Verdict {
   return { ok: false, kind: "far", message: `No coincide con la medición. ${task.how}` };
 }
 
-// ------------------------------------------------------------------ sesión: intentos y puntaje
-
 export const MAX_ATTEMPTS = 3;
-/** Puntos según el intento en el que se acierta. */
 export const TASK_POINTS = [10, 7, 4];
 
 export interface Attempt {
@@ -141,7 +133,6 @@ export interface TaskState {
   attempts: Attempt[];
   done: boolean;
   points: number;
-  /** Se mostró la solución (por intentos agotados o porque se pidió). */
   revealed: boolean;
 }
 
@@ -151,7 +142,6 @@ export class ExerciseSession {
     this.states = ex.tasks.map(() => ({ attempts: [], done: false, points: 0, revealed: false }));
   }
 
-  /** Registra un intento ya corregido. */
   record(i: number, text: string, value: number, verdict: Verdict): void {
     const st = this.states[i];
     if (st.done) return;
@@ -164,7 +154,6 @@ export class ExerciseSession {
       st.revealed = true;
     }
   }
-  /** Ver la solución sin acertar: la consigna queda en 0. */
   giveUp(i: number): void {
     const st = this.states[i];
     if (st.done) return;
@@ -191,7 +180,7 @@ export function parseExerciseKey(key: string): { circuit: string; seed: number }
 }
 
 const ORD = ["1.er", "2.º", "3.er"];
-/** Resumen para compartir (texto plano, sin valores de referencia). */
+/** Es para compartir: no lleva los valores de referencia. */
 export function summaryText(session: ExerciseSession, circuitName: string, url: string): string {
   const { ex, states } = session;
   const lines = [`Mesa de electrónica 3D · Ejercicio «${circuitName}» (#${ex.seed})`];

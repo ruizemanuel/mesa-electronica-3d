@@ -5,7 +5,7 @@ import { EXERCISE_CIRCUITS, applyExercise, generateExercise, judge, parseAnswer,
 import { VT_25 } from "./mna";
 import { nextUp } from "./scope";
 
-/** Avanza el banco en cuadros de 20 ms, como el bucle de la app. */
+/** En cuadros de 20 ms, como el bucle de la app. */
 function run(b: Bench, seconds: number): void {
   for (let t = 0; t < seconds - 1e-9; t += 0.02) b.step(0.02);
 }
@@ -19,7 +19,6 @@ function setup(circuit: string, seed: number): { ex: Exercise; b: Bench } {
   return { ex, b };
 }
 
-/** El multímetro de la app: apoya las puntas, espera y lee el display (como en exercise.test.ts). */
 function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
   const def = b.circuit;
   for (const j of def.jumpers) b.jumperPresent.set(j.id, j.present ?? true);
@@ -55,7 +54,6 @@ function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
   return Math.abs(v);
 }
 
-/** Lo que haría el alumno con una consigna de multímetro (V, I, R o una cuenta con dos o tres lecturas). */
 function answer(b: Bench, ex: Exercise, t: Task, secs: number): number {
   const vset = t.vset ?? ex.setup.vset;
   const s = t.spec;
@@ -94,7 +92,7 @@ describe("Ejercicios de transistores y zener: generación", () => {
         if (c === "llave") expect(vce, `${c}/${seed}`).toBeLessThan(0.2);
         else expect(vce, `${c}/${seed}`).toBeGreaterThan(1.5);
         if (c === "emisor") {
-          // la salida (ganancia ≈ RC/RE por la entrada) entra sin recortarse
+          // La salida (ganancia ≈ RC/RE por la entrada) entra sin recortarse.
           const g = b.parts.get("RC")!.ohms / b.parts.get("RE")!.ohms;
           const swing = (g * ex.setup.gen!.vpp) / 2;
           const vc = sol.vab(netOfHole(q.c), "RB-");
@@ -156,10 +154,10 @@ describe("Ejercicios de transistores y zener: referencias contra soluciones a ma
       };
       const cold = betaNow();
       expect(cold).toBeGreaterThan(150);
-      // la banda va de recién conectado a régimen térmico (β sube al calentarse); el voltímetro sobre RB
-      // y el amperímetro en el colector cambian el punto de trabajo muy poco
+      // La banda va de recién conectado a régimen térmico (β sube al calentarse); el voltímetro sobre RB y el amperímetro
+      // en el colector cambian muy poco el punto de trabajo.
       expect(Math.abs(ref.lo / cold - 1), `${seed}: ${ref.lo} vs ${cold} (frío)`).toBeLessThan(0.04);
-      for (let k = 0; k < 6000; k++) b.step(0.02); // 2 minutos: 8 constantes de tiempo térmicas
+      for (let k = 0; k < 6000; k++) b.step(0.02); // 2 minutos: 8 constantes de tiempo térmicas.
       const hot = betaNow();
       expect(hot).toBeGreaterThan(cold);
       expect(Math.abs(ref.hi / hot - 1), `${seed}: ${ref.hi} vs ${hot} (régimen)`).toBeLessThan(0.04);
@@ -172,7 +170,7 @@ describe("Ejercicios de transistores y zener: referencias contra soluciones a ma
       const t = ex.tasks[0];
       expect(t.spec.kind).toBe("atCurrent");
       const ref = referenceFor(ex, t, b);
-      // a mano: la fuente que da 5 mA por el zener, sin instrumentos
+      // A mano: la fuente que da 5 mA por el zener, sin instrumentos.
       b.psu.output = true;
       let lo = 5;
       let hi = 15;
@@ -228,7 +226,7 @@ describe("Ejercicios de transistores y zener: lo que miden los instrumentos de l
   }, 120000);
 
   it("zener: Vz y R1 con la fuente fija, recién conectado y en régimen (la ruptura también calienta el zener)", () => {
-    // zener-115: 10 V con R1 = 270 Ω, el zener llega a ≈ 59 °C y su Vz baja ≈ 17 mV
+    // zener-115: con 10 V y R1 = 270 Ω, el zener llega a ≈ 59 °C y su Vz baja ≈ 17 mV.
     for (const seed of [115, 2, 23]) {
       const { ex, b } = setup("zener", seed);
       for (const t of ex.tasks) {
@@ -260,7 +258,7 @@ describe("Ejercicios de transistores y zener: lo que miden los instrumentos de l
       const [m1, m2] = s.measures;
       const g = m2!.vpp / m1!.vpp;
       expect(judge(t, ref, g).ok, `${seed}: ${g} vs ${ref.value} [${ref.bands[0].lo}, ${ref.bands[0].hi}]`).toBe(true);
-      expect(judge(t, ref, -g).ok).toBe(true); // invertida: el signo no importa
+      expect(judge(t, ref, -g).ok).toBe(true); // Invertida: el signo no importa.
     }
   }, 60000);
 
@@ -271,7 +269,7 @@ describe("Ejercicios de transistores y zener: lo que miden los instrumentos de l
       const refVz = referenceFor(ex, tVz, b);
       const refPsu = referenceFor(ex, tPsu, b);
       const refV = referenceFor(ex, tV, b);
-      // amperímetro en lugar de J2 (en serie con el zener)
+      // El amperímetro va en lugar de J2, en serie con el zener.
       const j = b.circuit.jumpers.find((x) => x.id === "J2")!;
       b.jumperPresent.set("J2", false);
       b.dmm.setDial("mA");
@@ -293,10 +291,9 @@ describe("Ejercicios de transistores y zener: lo que miden los instrumentos de l
       reading(v);
       const shown = Number(b.psu.display(b.time).v);
       expect(judge(tPsu, refPsu, shown).ok, `${seed}: fuente ${shown} vs ${refPsu.value}`).toBe(true);
-      // vuelve J2 y mide Vz con el voltímetro
       const vz = measure(b, (tVz.spec as { meas: DmmMeas }).meas, v, 1);
       expect(judge(tVz, refVz, vz).ok, `${seed}: Vz ${vz} vs ${refVz.value} [${refVz.bands[0].lo}, ${refVz.bands[0].hi}]`).toBe(true);
-      // con la fuente de la consigna siguiente, Vz es otra: no vale para la de 5 mA
+      // Con la fuente de la consigna siguiente, Vz es otra: no vale para la de 5 mA.
       const other = measure(b, (tV.spec as { meas: DmmMeas }).meas, tV.vset!, 1);
       expect(judge(tV, refV, other).ok).toBe(true);
       const wrong = judge(tVz, refVz, other);
@@ -335,10 +332,9 @@ describe("Ejercicios de transistores y zener: errores típicos", () => {
 
 describe("Curvas de salida: el rearmado del circuito no cambia el ejercicio", () => {
   it("curvas de salida: las mismas referencias con cada semilla (antes y después de rearmar el circuito)", () => {
-    // Referencias (a 6 cifras) con el circuito como estaba antes de rearmarlo para el pote de 16 mm. Un armado
-    // eléctricamente igual pero con otros nodos (los puentes que sacan las patas de los potes) hace que Newton converja
-    // por otro camino: la diferencia queda dentro de su tolerancia (1e-6 por nodo, hasta ~2e-5 en una diferencia de
-    // nodos; con el rearmado, 5e-6), y un cable mal puesto mueve las referencias en porcentajes.
+    // Fijadas a 6 cifras. Un armado eléctricamente igual con otros nodos hace que Newton converja por otro camino, y la
+    // diferencia queda dentro de su tolerancia (1e-6 por nodo, hasta ≈ 2e-5 entre dos); un cable mal puesto las mueve en
+    // porcentajes.
     const before: { seed: number; prompts: string[]; refs: [number, number, number][] }[] = [
       { seed: 1, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[4.71305, 4.70801, 4.71809], [324795, 324793, 324797], [0.00487991, 0.00475026, 0.00500956], [336.286, 327.01, 345.6]] },
       { seed: 7, prompts: ["Medí la tensión sobre RB.", "Medí la resistencia de RB.", "Medí la corriente de colector Ic.", "¿Cuánto vale β = Ic / Ib en este punto de trabajo? (Ib = V_RB / RB)"], refs: [[7.06883, 7.06287, 7.07478], [326542, 326537, 326547], [0.00650089, 0.00637072, 0.00663105], [300.306, 294.05, 306.582]] },

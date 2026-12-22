@@ -5,7 +5,7 @@ import { CIRCUITS, isValidHole, partsOf } from "./circuits";
 import { FunctionGenerator, formatFreq } from "./fgen";
 import { Oscilloscope, POINTS } from "./scope";
 
-/** Avanza el banco en cuadros de 20 ms, como el bucle de la app. */
+/** En cuadros de 20 ms, como el bucle de la app. */
 function run(b: Bench, seconds: number): void {
   for (let t = 0; t < seconds - 1e-9; t += 0.02) b.step(0.02);
 }
@@ -17,7 +17,7 @@ describe("Generador de funciones", () => {
       expect(FunctionGenerator.shape(w, 0.75)).toBeCloseTo(-1, 12);
     }
     expect(FunctionGenerator.shape("triangle", 0.125)).toBeCloseTo(0.5, 12);
-    // en el flanco, el límite por izquierda es el valor de antes del salto
+    // En el flanco, el límite por izquierda es el valor de antes del salto.
     expect(FunctionGenerator.shape("square", 0, true)).toBe(-1);
     expect(FunctionGenerator.shape("square", 0.5, true)).toBe(1);
   });
@@ -27,7 +27,7 @@ describe("Generador de funciones", () => {
     g.setVpp(20);
     expect(g.vpp).toBe(20);
     g.setOffset(3);
-    expect(g.offset).toBe(0); // con 20 Vpp no queda margen para offset
+    expect(g.offset).toBe(0); // Con 20 Vpp no queda margen para el offset.
     g.setVpp(10);
     g.setOffset(8);
     expect(g.offset).toBe(5);
@@ -71,7 +71,6 @@ describe("Capacitores", () => {
 });
 
 describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
-  /** Alimenta una senoidal muestreada cada h durante `seconds`. */
   function feed(s: Oscilloscope, f: number, amp: number, offset: number, seconds: number, h = 2e-6, t0 = 0): number {
     let t = t0;
     for (; t < t0 + seconds; t += h) s.push(t, offset + amp * Math.sin(2 * Math.PI * f * t), offset - amp * Math.cos(2 * Math.PI * f * t));
@@ -89,11 +88,11 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(s.status).toBe("TRIG'D");
     const m = s.measures[0]!;
     expect(m.vpp).toBeGreaterThan(3.9);
-    expect(m.vpp).toBeLessThan(4.15); // cuantización y ruido de 8 bits
+    expect(m.vpp).toBeLessThan(4.15); // Cuantización y ruido de 8 bits.
     expect(m.freq!).toBeCloseTo(1000, -1);
     expect(m.mean).toBeCloseTo(1, 1);
-    expect(m.rms).toBeCloseTo(Math.sqrt(1 + 2), 1); // DC² + (A/√2)²
-    expect(s.phase!).toBeCloseTo(-90, -1); // −cos atrasa 90° respecto de sen
+    expect(m.rms).toBeCloseTo(Math.sqrt(1 + 2), 1); // √(DC² + (A/√2)²).
+    expect(s.phase!).toBeCloseTo(-90, -1); // −cos atrasa 90° respecto de sen.
   });
 
   it("el disparo deja la traza quieta: dos adquisiciones seguidas empiezan en el mismo nivel", () => {
@@ -127,7 +126,7 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
   });
 
   it("AUTO sin disparo se dispara solo un barrido y 60 ms después de la última traza, no en cada cuadro", () => {
-    // continua pura (nada que dispare), a 1 ms/div: un barrido de 10 ms, se rearma cada 70 ms
+    // Una continua no dispara: a 1 ms/div el barrido es de 10 ms y se rearma cada 70 ms.
     const s = new Oscilloscope();
     s.setTdiv(1e-3);
     let t = 0;
@@ -135,20 +134,20 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
       for (let k = 0; k < 400; k++, t += 50e-6) s.push(t, 1, 0);
       s.update();
     };
-    for (let i = 0; i < 10; i++) frame(); // 0,2 s: ya pasó la primera espera
+    for (let i = 0; i < 10; i++) frame(); // 0,2 s: ya pasó la primera espera.
     expect(s.status).toBe("AUTO");
     const stamp = s.record.stamp;
-    for (let i = 0; i < 50; i++) frame(); // 1 s en cuadros de 20 ms
+    for (let i = 0; i < 50; i++) frame(); // 1 s en cuadros de 20 ms.
     const builds = s.record.stamp - stamp;
-    expect(builds).toBeGreaterThanOrEqual(12); // ≈ 1 s / 80 ms (la espera se cumple en el cuadro siguiente)
+    expect(builds).toBeGreaterThanOrEqual(12); // ≈ 1 s / 80 ms: la espera se cumple en el cuadro siguiente.
     expect(builds).toBeLessThanOrEqual(17);
     expect(s.measures[0]!.mean).toBeCloseTo(1, 1);
-    // a 50 ms/div (barrido de 0,5 s) espera 0,56 s: un cambio de continua se ve enseguida, sin rehacer
-    // el registro en cada cuadro
+    // A 50 ms/div (un barrido de 0,5 s) espera 0,56 s: un cambio de continua se ve enseguida, sin rehacer el registro en
+    // cada cuadro.
     s.setTdiv(50e-3);
-    for (let i = 0; i < 100; i++) frame(); // 2 s
+    for (let i = 0; i < 100; i++) frame(); // 2 s.
     const slow = s.record.stamp;
-    for (let i = 0; i < 150; i++) frame(); // 3 s más: una traza cada 0,58 s
+    for (let i = 0; i < 150; i++) frame(); // 3 s más: una traza cada 0,58 s.
     expect(s.record.stamp - slow).toBeGreaterThanOrEqual(4);
     expect(s.record.stamp - slow).toBeLessThanOrEqual(6);
   });
@@ -164,24 +163,24 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(s.status).toBe("STOP");
     expect(s.measures[0]!.clipped).toBe(false);
     const stamp = s.record.stamp;
-    s.ch[0].vdiv = 0.2; // 4 Vpp no entran en 10 div de 0,2 V
+    s.ch[0].vdiv = 0.2; // 4 Vpp no entran en 10 div de 0,2 V.
     s.update();
     expect(s.measures[0]!.clipped).toBe(true);
     s.ch[0].vdiv = 1;
-    s.ch[0].pos = 3.5; // corrida hacia arriba: el pico se sale
+    s.ch[0].pos = 3.5; // Corrida hacia arriba: el pico se sale.
     s.update();
     expect(s.measures[0]!.clipped).toBe(true);
     s.ch[0].pos = 0;
     s.update();
     expect(s.measures[0]!.clipped).toBe(false);
-    expect(Math.abs(s.measures[0]!.vpp - 4)).toBeLessThan(0.13); // ±3 niveles de 40 mV
-    expect(s.record.stamp).toBe(stamp); // la traza es la misma: solo se volvió a medir
+    expect(Math.abs(s.measures[0]!.vpp - 4)).toBeLessThan(0.13); // ±3 niveles de 40 mV.
+    expect(s.record.stamp).toBe(stamp); // La traza es la misma: solo se volvió a medir.
   });
 
   it("NORMAL sin disparo espera; SINGLE adquiere una vez y para", () => {
     const s = new Oscilloscope();
     s.trig.mode = "NORMAL";
-    s.trig.level = 5; // fuera de la señal
+    s.trig.level = 5; // Fuera de la señal.
     feed(s, 1000, 1, 0, 0.1);
     expect(s.status).toBe("WAIT");
     s.trig.level = 0;
@@ -197,25 +196,25 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     s.ch[0].vdiv = 10;
     feed(s, 1000, 3, 0, 0.25, 5e-6);
     s.autoset();
-    expect(s.ch[0].vdiv).toBe(1); // 6 Vpp en ≈ 6 div
-    expect(s.tdiv).toBe(0.5e-3); // 10 div × 0,5 ms = 5 ms ≈ 5 períodos (≥ 2,5)
+    expect(s.ch[0].vdiv).toBe(1); // 6 Vpp en ≈ 6 div.
+    expect(s.tdiv).toBe(0.5e-3); // 10 div × 0,5 ms = 5 ms: ≈ 5 períodos (≥ 2,5).
     expect(s.trig.src).toBe(0);
   });
 
   it("AUTOSET respeta el acoplamiento AC y nunca deja la señal fuera de la pantalla", () => {
-    // una señal chica montada en 5 V de continua, como el colector de un amplificador
+    // Una señal chica montada en 5 V de continua, como el colector de un amplificador.
     const s = new Oscilloscope();
     s.setTdiv(0.5e-3);
     s.ch[1].coupling = "AC";
     feed(s, 1000, 0.2, 5, 0.25, 5e-6);
     s.autoset();
     expect(s.ch[1].coupling).toBe("AC");
-    expect(s.ch[1].vdiv).toBe(0.1); // 0,4 Vpp en ≈ 4 div
+    expect(s.ch[1].vdiv).toBe(0.1); // 0,4 Vpp en ≈ 4 div.
     expect(Math.abs(s.ch[1].pos)).toBeLessThan(0.05);
     feed(s, 1000, 0.2, 5, 0.1, 5e-6, 0.25);
     expect(s.measures[1]!.clipped).toBe(false);
-    expect(Math.abs(s.measures[1]!.vpp - 0.4)).toBeLessThan(0.012); // ±3 niveles del conversor a 0,1 V/div
-    // en DC la posición llega a ±4 div: la escala más fina en la que la señal entra entera
+    expect(Math.abs(s.measures[1]!.vpp - 0.4)).toBeLessThan(0.012); // ±3 niveles del conversor a 0,1 V/div.
+    // En DC la posición llega a ±4 div: vale la escala más fina en la que la señal entra entera.
     const d = new Oscilloscope();
     d.setTdiv(0.5e-3);
     feed(d, 1000, 0.2, 5, 0.25, 5e-6);
@@ -224,7 +223,7 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     expect(d.ch[0].vdiv).toBe(1);
     feed(d, 1000, 0.2, 5, 0.1, 5e-6, 0.25);
     expect(d.measures[0]!.clipped).toBe(false);
-    expect(Math.abs(d.measures[0]!.vpp - 0.4)).toBeLessThan(0.09); // a 1 V/div, cada nivel del conversor es de 40 mV
+    expect(Math.abs(d.measures[0]!.vpp - 0.4)).toBeLessThan(0.09); // A 1 V/div, cada nivel del conversor es de 40 mV.
   });
 
   it("cursores de tiempo: ΔT y la tensión de la traza en cada cursor", () => {
@@ -233,8 +232,8 @@ describe("Osciloscopio (adquisición, disparo y mediciones)", () => {
     s.trig.level = 0;
     feed(s, 1000, 2, 0, 0.03);
     s.cursor.mode = "time";
-    s.cursor.a = 0.5; // el disparo, en el centro: la senoidal cruza el 0 subiendo
-    s.cursor.b = 0.75; // 250 µs después: un cuarto de período, el pico
+    s.cursor.a = 0.5; // El disparo, en el centro: la senoidal cruza el 0 subiendo.
+    s.cursor.b = 0.75; // 250 µs después: un cuarto de período, el pico.
     const c = s.cursorValues();
     expect(c.dt).toBeCloseTo(250e-6, 9);
     expect(Math.abs(c.va!)).toBeLessThan(0.15);
@@ -263,7 +262,7 @@ describe("Circuitos con capacitores en el banco", () => {
     const s = b.scope;
     expect(s.status).toBe("TRIG'D");
     const tau = (b.parts.get("R1")!.ohms + 50) * b.caps.get("C1")!.farads;
-    // instante en que CH2 cruza el 63,2 % después del flanco (el disparo está a 1 div del borde)
+    // El disparo está a 1 div del borde.
     const r = s.record;
     const v = r.volts[1];
     const iEdge = Math.round(-r.t0 / r.dt);
@@ -271,8 +270,8 @@ describe("Circuitos con capacitores en el banco", () => {
     let iCross = iEdge;
     while (iCross < POINTS && v[iCross] < target) iCross++;
     const measured = (iCross - iEdge) * r.dt;
-    expect(Math.abs(measured - tau) / tau).toBeLessThan(0.05); // ruido del conversor de 8 bits
-    expect(b.speed).toBeCloseTo(1, 6); // en tiempo real
+    expect(Math.abs(measured - tau) / tau).toBeLessThan(0.05); // Ruido del conversor de 8 bits.
+    expect(b.speed).toBeCloseTo(1, 6); // En tiempo real.
   });
 
   it("pasabajos: en la fc real la salida es el 70,7 % de la entrada y atrasa 45°", () => {
@@ -298,18 +297,18 @@ describe("Circuitos con capacitores en el banco", () => {
     b.dmm.setDial("VAC");
     b.probes.red = { kind: "hole", hole: "8c" };
     b.probes.black = { kind: "hole", hole: "RB-:10" };
-    const vin = 2 / Math.SQRT2; // 4 Vpp; a 200 Hz el filtro casi no carga al generador
+    const vin = 2 / Math.SQRT2; // 4 Vpp: a 200 Hz el filtro casi no carga al generador.
     b.refreshDmm();
     run(b, 0.8);
     expect(b.dmm.display.value!).toBeGreaterThan(vin * 0.96);
     expect(b.dmm.display.value!).toBeLessThan(vin * 1.01);
-    // cuadrada: el valor eficaz de una cuadrada simétrica es su amplitud
+    // El valor eficaz de una cuadrada simétrica es su amplitud.
     b.gen.setWave("square");
     b.refreshDmm();
     run(b, 0.8);
     expect(b.dmm.display.value!).toBeGreaterThan(1.85);
     expect(b.dmm.display.value!).toBeLessThan(2.02);
-    // a 10 kHz el convertidor ya no llega (y además el filtro carga más la entrada)
+    // A 10 kHz el convertidor ya no llega, y además el filtro carga más la entrada.
     b.gen.setWave("sine");
     b.gen.setFreq(10000);
     b.refreshDmm();
@@ -331,12 +330,12 @@ describe("Circuitos con capacitores en el banco", () => {
     const C = b.caps.get("C1")!.farads;
     const vmax = 10 - 0.7;
     const ripple = vmax / b.parts.get("R1")!.ohms / (50 * C);
-    // la fórmula es una cota: el ripple real da ≈ 20 % menos
+    // La fórmula es una cota: el ripple real da ≈ 20 % menos.
     expect(m2.vpp).toBeGreaterThan(ripple * 0.65);
     expect(m2.vpp).toBeLessThan(ripple * 0.95);
-    expect(b.dmm.display.value!).toBeGreaterThan(vmax - ripple - 0.5); // los 50 Ω bajan un poco el pico
+    expect(b.dmm.display.value!).toBeGreaterThan(vmax - ripple - 0.5); // Los 50 Ω bajan un poco el pico.
     expect(b.dmm.display.value!).toBeLessThan(vmax);
-    // sin el capacitor (J1 afuera): media onda
+    // Sin el capacitor queda la media onda.
     b.jumperPresent.set("J1", false);
     b.scope.ch[1].coupling = "DC";
     b.scope.ch[1].vdiv = 5;
@@ -344,7 +343,7 @@ describe("Circuitos con capacitores en el banco", () => {
     run(b, 1);
     const avg = b.dmm.display.value!;
     expect(avg).toBeGreaterThan(2.7);
-    expect(avg).toBeLessThan(3.1); // ≈ (Vp − Vd)/π
+    expect(avg).toBeLessThan(3.1); // ≈ (Vp − Vd)/π.
     expect(b.scope.measures[1]!.vmin).toBeGreaterThan(-0.3);
   });
 
@@ -368,9 +367,9 @@ describe("Circuitos con capacitores en el banco", () => {
     b.gen.setOutput(true);
     run(b, 30);
     const c = b.caps.get("C1")!;
-    expect(b.scope.measures[1]!.vmax).toBeLessThan(4); // recorta en la conducción inversa
+    expect(b.scope.measures[1]!.vmax).toBeLessThan(4); // Recorta en la conducción inversa.
     expect(c.tempC).toBeGreaterThan(40);
-    expect(c.state).toBe("ok"); // con los 200 mA máximos del generador, no llega a inflarse
+    expect(c.state).toBe("ok"); // Con los 200 mA máximos del generador no llega a inflarse.
   });
 
   it("con 0,6 W de fuga inversa un electrolítico chico se infla y queda abierto", () => {
@@ -391,6 +390,6 @@ describe("Circuitos con capacitores en el banco", () => {
     b.scope.setTdiv(0.1e-3);
     run(b, 0.1);
     expect(b.speed).toBeCloseTo(1, 6);
-    expect(b.lastH).toBeLessThanOrEqual(1 / 5000 / 64 + 1e-12); // ≥ 64 puntos por período
+    expect(b.lastH).toBeLessThanOrEqual(1 / 5000 / 64 + 1e-12); // ≥ 64 puntos por período.
   });
 });

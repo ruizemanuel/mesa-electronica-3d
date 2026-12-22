@@ -1,28 +1,13 @@
 import { GMIN, Nonlinear, solveDense, type NodeId, type Netlist } from "./mna";
 
-/**
- * Análisis AC de pequeña señal sobre el mismo netlist: cada elemento se reemplaza por su admitancia
- * compleja a la frecuencia f y se resuelve el MNA con números complejos.
- * - R: G = 1/R.   C: Y = jωC.
- * - Fuente de tensión: la que se elige como entrada vale 1∠0 V; las demás valen 0 (un corto).
- * - Fuente de corriente: 0 (abierta).
- * - Diodo: su conductancia de pequeña señal en el punto de trabajo, gd = Is/(nVt)·e^(Vj/nVt), en serie
- *   con Rs. Sin punto de trabajo se toma Vj = 0 (apagado).
- * - Transistor: el modelo híbrido-π en el punto de trabajo, que sale del jacobiano de Gummel-Poon: la
- *   transconductancia gm = ∂Ic/∂Vbe, rπ = 1/(∂Ib/∂Vbe) y ro = 1/(∂Ic/∂Vce) (Early), con rb, rc y re.
- *   Sin las capacidades de juntura: a las frecuencias de la mesa (hasta 20 kHz) no pesan.
- * El sistema complejo (G + jB)·x = b se resuelve como el real equivalente de 2N × 2N:
- *   [G −B] [xr]   [br]
- *   [B  G] [xi] = [bi]
- * Sirve para la frecuencia de corte, la fase y la ganancia de un filtro (y para un diagrama de Bode).
- */
+// Admitancias, híbrido-π y sistema real equivalente de 2N × 2N: docs/simulacion.md.
+
 export interface Phasor {
   re: number;
   im: number;
 }
 
 export const mag = (p: Phasor): number => Math.hypot(p.re, p.im);
-/** Fase en grados (−180, 180]. */
 export const argDeg = (p: Phasor): number => (Math.atan2(p.im, p.re) * 180) / Math.PI;
 export const cdiv = (a: Phasor, b: Phasor): Phasor => {
   const d = b.re * b.re + b.im * b.im;
@@ -35,7 +20,6 @@ export class AcSolution {
     private readonly x: Float64Array,
     private readonly n2: number,
   ) {}
-  /** Fasor de la tensión del nodo respecto de masa (0 para masa o nodos desconocidos). */
   v(node: NodeId): Phasor {
     const k = this.nodeIndex.get(node);
     return k === undefined ? { re: 0, im: 0 } : { re: this.x[k], im: this.x[this.n2 + k] };
@@ -48,12 +32,11 @@ export class AcSolution {
 }
 
 export interface AcOptions {
-  /** Tensión de juntura de cada diodo en el punto de trabajo (de la solución de continua). */
+  /** Sin punto de trabajo se toman 0 V: los dispositivos quedan apagados. */
   junctions?: ReadonlyMap<string, number>;
   gmin?: number;
 }
 
-/** Resuelve el circuito a la frecuencia `freq` (Hz) con la fuente de tensión `source` como entrada de 1 V. */
 export function acSolve(net: Netlist, ground: NodeId, freq: number, source: string, opts: AcOptions = {}): AcSolution {
   const gmin = opts.gmin ?? GMIN;
   const nodeIndex = new Map<NodeId, number>();
@@ -89,7 +72,6 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
   const M = 2 * N;
   const A = new Float64Array(M * M);
   const b = new Float64Array(M);
-  // G va en los bloques diagonales y B (la parte imaginaria) en los cruzados
   const addY = (r: number, c: number, g: number, bb: number) => {
     if (r < 0 || c < 0) return;
     A[r * M + c] += g;
@@ -119,9 +101,8 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
       if (el.id === source) b[row] = 1;
       row++;
     }
-    // las fuentes de corriente quedan abiertas
+    // Las fuentes de corriente quedan abiertas.
   }
-  // diodos y transistores: cada rama es una transconductancia controlada por las junturas de su dispositivo
   for (const s of nl.series) stampY(s.a, s.b, 1 / s.ohms, 0);
   const NJ = nl.junctions.length;
   if (NJ > 0) {

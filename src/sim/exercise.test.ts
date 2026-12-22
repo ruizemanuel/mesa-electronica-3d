@@ -21,7 +21,7 @@ import {
 } from "./exercise";
 import { ADC_PER_DIV, VDIVS, nextUp } from "./scope";
 
-/** Avanza el banco en cuadros de 20 ms, como el bucle de la app. */
+/** En cuadros de 20 ms, como el bucle de la app. */
 function run(b: Bench, seconds: number): void {
   for (let t = 0; t < seconds - 1e-9; t += 0.02) b.step(0.02);
 }
@@ -35,7 +35,6 @@ function setup(circuit: string, seed: number): { ex: Exercise; b: Bench } {
   return { ex, b };
 }
 
-/** Lo que haría un alumno con el multímetro de la app: apoya las puntas, espera y lee el display. */
 function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
   const def = b.circuit;
   for (const j of def.jumpers) b.jumperPresent.set(j.id, j.present ?? true);
@@ -55,7 +54,7 @@ function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
     b.probes.red = target(j.a);
     b.probes.black = target(j.b);
   } else {
-    // fuente apagada y el resistor aislado (sin puentes)
+    // El resistor se mide aislado: sin puentes y con la fuente apagada.
     const r = partsOf(def, "resistor").find((x) => x.id === meas.element)!.legs;
     b.psu.output = false;
     for (const j of def.jumpers) b.jumperPresent.set(j.id, false);
@@ -64,7 +63,7 @@ function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
     b.probes.red = hole(r.a);
     b.probes.black = hole(r.b);
   }
-  b.scope.running = false; // en continua el osciloscopio no participa (y redibujarlo es lo más caro del cuadro)
+  b.scope.running = false; // En continua no participa, y redibujarlo es lo más caro del cuadro.
   b.refreshDmm();
   run(b, seconds);
   const v = b.dmm.display.value;
@@ -72,10 +71,7 @@ function measure(b: Bench, meas: DmmMeas, vset: number, seconds = 2): number {
   return Math.abs(v);
 }
 
-/**
- * Como el alumno con el osciloscopio: el generador a f, base de tiempo para 2,5 períodos, espera a ver la
- * señal nueva (la estadística del AUTOSET mira los últimos 0,2 s), AUTOSET y lee las mediciones.
- */
+/** Espera a ver la señal nueva: la estadística del AUTOSET mira los últimos 0,2 s. */
 function scopeRatio(b: Bench, f: number): { r: number; phase: number | null } {
   const s = b.scope;
   b.gen.setFreq(f);
@@ -118,7 +114,7 @@ describe("Ejercicios: generación", () => {
         }
         if (c === "rc") {
           const tau = b.parts.get("R1")!.r25 * b.caps.get("C1")!.farads;
-          expect(0.5 / ex.setup.gen!.freq).toBeGreaterThan(5 * tau); // el semiperíodo deja cargar al capacitor
+          expect(0.5 / ex.setup.gen!.freq).toBeGreaterThan(5 * tau); // El semiperíodo deja cargar al capacitor.
         }
       }
     }
@@ -145,7 +141,7 @@ describe("Ejercicios: pasabajos y generador", () => {
     const freqs = (seed: number) => generateExercise("pasabajos", seed).tasks.slice(1, 3).map((t) => (t.spec as { freq: number }).freq);
     expect(freqs(11)).toEqual([4600, 6200]);
     expect(freqs(52)).toEqual([1500, 3500]);
-    // los que pedían más de 20 kHz quedan en el máximo del generador
+    // Con más de 20 kHz queda el máximo del generador.
     expect(freqs(20)).toEqual([6800, 20000]);
     expect(freqs(69)).toEqual([5100, 20000]);
     const ex = generateExercise("pasabajos", 11);
@@ -160,15 +156,15 @@ describe("Ejercicios: referencias contra soluciones a mano", () => {
     const [r1, r2, r3] = ["R1", "R2", "R3"].map((id) => b.parts.get(id)!.r25);
     const v = ex.setup.vset;
     const rin = 10e6;
-    const leads = 2 * 0.03; // cables de la fuente (los puentes suman 30 mΩ más: < 1e-5)
+    const leads = 2 * 0.03; // Cables de la fuente; los puentes suman 30 mΩ más: < 1e-5.
     const p2 = (r2 * rin) / (r2 + rin);
     const v2 = (v * p2) / (r1 + r3 + p2 + leads);
-    const i = v / (r1 + r2 + r3 + 1.8 + 2 * 0.05 + leads); // shunt de 1,8 Ω y las dos puntas
+    const i = v / (r1 + r2 + r3 + 1.8 + 2 * 0.05 + leads); // El shunt de 1,8 Ω y las dos puntas.
     const [tv, ti, tp] = ex.tasks;
     const near = (ref: { lo: number; hi: number }, x: number, rel: number) => expect(Math.min(Math.abs(ref.lo - x), Math.abs(ref.hi - x)) / x).toBeLessThan(rel);
     const rv = referenceFor(ex, tv, b);
-    near(rv, v2, 2e-4); // en frío
-    // la exactitud: ±(0,5 % + 2 díg.) del rango de 6 V o de 60 V
+    near(rv, v2, 2e-4); // En frío.
+    // ±(0,5 % + 2 díg.) del rango de 6 V o de 60 V.
     const r6 = v2 < 6 ? RANGES.VDC[0] : RANGES.VDC[1];
     expect(rv.bands[0].lo).toBeCloseTo(rv.lo - accuracyOf(r6, rv.lo), 9);
     const ri = referenceFor(ex, ti, b);
@@ -198,7 +194,7 @@ describe("Ejercicios: referencias contra soluciones a mano", () => {
     const t = ex.tasks.find((x) => x.spec.kind === "dmm" && x.spec.meas.m === "R")!;
     const ref = referenceFor(ex, t, b);
     expect(judge(t, ref, r2).ok).toBe(true);
-    expect(judge(t, ref, r2 + 0.1).ok).toBe(true); // sin REL, con las puntas
+    expect(judge(t, ref, r2 + 0.1).ok).toBe(true); // Sin REL, con las puntas.
     const par = 1 / (1 / r1 + 1 / r2 + 1 / r3) + 0.1;
     const v = judge(t, ref, par);
     expect(v.kind).toBe("mistake");
@@ -209,11 +205,11 @@ describe("Ejercicios: referencias contra soluciones a mano", () => {
     const { ex, b } = setup("rc", 3);
     const R = b.parts.get("R1")!.r25;
     const C = b.caps.get("C1")!.farads;
-    const rs = R + 50 + 0.05; // generador, su cable y R1
+    const rs = R + 50 + 0.05; // R1, el generador y su cable.
     const rth = (rs * 10e6) / (rs + 10e6);
     const ref = referenceFor(ex, ex.tasks[0], b);
     expect(ref.value / (C * rth)).toBeCloseTo(1, 4);
-    // C = τ/(R1 + 50 Ω): olvidarse los 50 Ω es un error típico (si R1 es chica, se nota)
+    // C = τ/(R1 + 50 Ω): si R1 es chica, olvidarse los 50 Ω se nota.
     const rc = referenceFor(ex, ex.tasks[1], b);
     expect(rc.value / C).toBeCloseTo(1, 2);
   });
@@ -227,7 +223,7 @@ describe("Ejercicios: referencias contra soluciones a mano", () => {
     const fcGen = 1 / (2 * Math.PI * (R + 50) * C);
     const v = judge(ex.tasks[0], ref, fcGen);
     if (!v.ok) expect(v.message).toMatch(/50 Ω/);
-    // a 10 · fc: −20 dB por década (atenuación ≈ 20 dB)
+    // A 10·fc, −20 dB por década: atenuación ≈ 20 dB.
     const phase = referenceFor(ex, ex.tasks[1], b);
     const f1 = (ex.tasks[1].spec as { freq: number }).freq;
     expect(phase.value).toBeCloseTo((Math.atan(f1 / ref.value) * 180) / Math.PI, 1);
@@ -253,7 +249,7 @@ describe("Ejercicios: referencias contra soluciones a mano", () => {
       const attTask = (freq: number): Task => ({ prompt: "", unit: "dB", how: "", spec: { kind: "atten", input: s.input, output: s.output, freq } });
       const expected = (half(referenceFor(ex, attTask(s.f1), b)) + half(referenceFor(ex, attTask(s.f2), b))) / dec;
       expect(half(ref) / expected).toBeCloseTo(1, 3);
-      // el −20 dB/década del libro es la asíntota: entre f1 y f2 la curva todavía no llegó
+      // Los −20 dB/década del libro son la asíntota: entre f1 y f2 la curva todavía no llegó.
       const v20 = judge(t!, ref, 20);
       if (!v20.ok) expect(v20.message).toMatch(/asíntota/);
       expect(judge(t!, ref, ref.value * Math.log10(2)).message).toMatch(/octava/);
@@ -302,7 +298,6 @@ describe("Ejercicios: lo que miden los instrumentos de la app se acepta", () => 
       const ref = referenceFor(ex, ex.tasks[0], b);
       b.gen.setOutput(true);
       const s = b.scope;
-      // como el alumno: base de tiempo para ver la carga entera y CH2 a escala
       s.setTdiv(nextUp([1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2], ref.value));
       s.hpos = 4 * s.tdiv;
       s.ch[1].vdiv = 1;
@@ -310,7 +305,7 @@ describe("Ejercicios: lo que miden los instrumentos de la app se acepta", () => 
       run(b, 0.6);
       const r = s.record;
       expect(r.triggered).toBe(true);
-      // cursor A en el flanco (el disparo, t = 0) y B donde CH2 pasa el 63,2 % del salto del generador
+      // A en el flanco (el disparo, t = 0) y B donde CH2 pasa el 63,2 % del salto del generador.
       s.cursor.mode = "time";
       s.cursor.chan = 1;
       const span = 10 * s.tdiv;
@@ -343,7 +338,7 @@ describe("Ejercicios: lo que miden los instrumentos de la app se acepta", () => 
         return { r: m2!.vpp / m1!.vpp, phase: s.phase };
       };
       const fcRef = referenceFor(ex, ex.tasks[0], b);
-      // barrido como en el laboratorio: pasos del 5 % alrededor de donde cae al 70,7 %
+      // Como en el laboratorio: pasos del 5 % alrededor de donde cae al 70,7 %.
       let f = fcRef.value * 0.7;
       let prev = ratioAt(f);
       let found = NaN;
@@ -411,18 +406,18 @@ describe("Ejercicios: errores típicos", () => {
     const [tv, , tp] = ex.tasks;
     const ref = referenceFor(ex, tv, b);
     expect(judge(tv, ref, ref.value / 1000).kind).toBe("prefix");
-    expect(judge(tv, ref, -ref.value).ok).toBe(true); // las puntas al revés: el signo no importa
+    expect(judge(tv, ref, -ref.value).ok).toBe(true); // Las puntas al revés: el signo no importa.
     b.psu.output = true;
     const truth = b.truth();
     const v1 = truth.parts.find((p) => p.id === "R1")!.v;
     const m1 = judge(tv, ref, v1);
     if (m1.kind === "mistake") expect(m1.message).toMatch(/R1/);
     expect(judge(tv, ref, ex.setup.vset).message).toMatch(/fuente/);
-    // potencia con la tensión de la fuente
+    // El error típico: la potencia con la tensión de la fuente.
     const rp = referenceFor(ex, tp, b);
     const i = truth.itotal;
     expect(judge(tp, rp, ex.setup.vset * i).message).toMatch(/tensión de la fuente/);
-    // el alumno cambió la fuente: la respuesta corresponde a otra tensión
+    // El alumno cambió la fuente: la respuesta corresponde a otra tensión.
     b.psu.vset = ex.setup.vset + 3;
     const refOther = referenceFor(ex, tv, b);
     const v2other = ref.value * ((ex.setup.vset + 3) / ex.setup.vset);
@@ -430,7 +425,7 @@ describe("Ejercicios: errores típicos", () => {
   });
 
   it("τ al 50 %, 5τ; C sin los 50 Ω; fc a −6 dB y ω; valor eficaz del ripple", () => {
-    // R1 chica para que los 50 Ω se noten
+    // R1 chica, para que los 50 Ω se noten.
     let rc: { ex: Exercise; b: Bench } | null = null;
     for (let seed = 1; seed < 400 && !rc; seed++) {
       const x = setup("rc", seed);
@@ -451,7 +446,7 @@ describe("Ejercicios: errores típicos", () => {
 
     const rect = setup("rectificador", 6);
     const rip = referenceFor(rect.ex, rect.ex.tasks[0], rect.b);
-    // el ripple es casi un diente de sierra: su valor eficaz es ≈ Vpp / (2√3)
+    // El ripple es casi un diente de sierra: su valor eficaz es ≈ Vpp / (2√3).
     expect(judge(rect.ex.tasks[0], rip, rip.value / (2 * Math.sqrt(3))).message).toMatch(/eficaz/);
   });
 });
@@ -498,12 +493,11 @@ describe("Ejercicios: respuestas, intentos y resumen", () => {
     expect(txt).toMatch(/Puntaje: 7\/40 \(18 %\)/);
     expect(txt).toMatch(/2\.º intento · 7\/10/);
     expect(txt).toMatch(/\?ejercicio=ohm-3/);
-    // el resumen no revela los valores de referencia
+    // El resumen se comparte: no revela los valores de referencia.
     expect(txt).not.toMatch(new RegExp(String(ref.value).slice(0, 5).replace(".", "[.,]")));
   });
 });
 
-// el nodo de tierra existe en el netlist (lo usan las referencias del osciloscopio)
 it("los agujeros de las puntas del osciloscopio de los circuitos con generador son válidos", () => {
   for (const c of CIRCUITS.filter((x) => x.gen)) expect(() => netOfHole(c.scope!.ch2!)).not.toThrow();
   expect(EARTH).toBe("earth");

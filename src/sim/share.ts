@@ -6,23 +6,13 @@ import { LIMITS, emptyFree, jumperArc, validateFree, type FreeCircuit } from "./
 import type { PowerRating } from "./resistor";
 import type { Coupling, Slope } from "./scope";
 
-/**
- * El link de un circuito libre (`?practico=<v>.<datos>` y `?armado=<v>.<datos>`): el circuito entero va en la URL,
- * sin backend. Formato v1: un JSON de claves cortas (ver `Wire` abajo) comprimido con deflate-raw y en base64url sin
- * relleno, precedido de `1.`.
- *
- * EL ESQUEMA V1 QUEDA FIJO PARA SIEMPRE: los links que ya se compartieron tienen que decodificar igual. Si el formato
- * cambia, sube la versión y se agrega un caso; nunca se reinterpreta una versión vieja (lo cuida share.fixtures.ts).
- *
- * Todo lo que llega en un link es entrada no confiable: `decodeCircuit` revisa tipos y largos antes de armar nada, pasa
- * el resultado por `validateFree` y acota lo que infla. Cualquier falla sale como `ShareError`, nunca otro `Error`.
- */
+// El esquema v1 queda fijo para siempre: los links ya compartidos tienen que decodificar igual. Si el formato cambia,
+// sube la versión y se agrega un caso; una vieja nunca se reinterpreta. El esquema: docs/simulacion.md.
 
-/** Lo que dice el aviso cuando un link no sirve. */
 export const BROKEN_LINK = "El link del práctico está roto o es de una versión más nueva de la mesa.";
 
 export class ShareError extends Error {
-  /** Qué falló, para el diagnóstico y los tests. No es para mostrar (el aviso es siempre el mismo): no va al DOM sin escapar. */
+  /** Para el diagnóstico y los tests. Trae texto del link: no va al DOM sin escapar. */
   readonly reason: string;
   constructor(reason = "") {
     super(BROKEN_LINK);
@@ -35,40 +25,24 @@ const fail = (reason: string): never => {
   throw new ShareError(reason);
 };
 
-/** Versión del formato que escribe `encodeCircuit` y la única que lee este decodificador. */
 const VERSION = 1;
 const LINK_RE = /^1\.[A-Za-z0-9_-]+$/;
-/** Un circuito de 60 ítems con las consignas más largas ocupa ~10 KB de JSON: 64 KB inflados es mucho más que cualquier link legítimo. */
+/** Un circuito de 60 ítems con las consignas más largas ocupa ≈ 10 KB. */
 const MAX_JSON = 64 * 1024;
-/** Lo que ocuparía en base64 un JSON de MAX_JSON sin compresión posible; más largo que eso no es un link. */
+/** Lo que ocuparía en base64 un JSON de MAX_JSON que no se pudiera comprimir. */
 const MAX_LINK = 100_000;
 
-/** Los colores de los puentes, por índice (el orden es parte del formato; no depende del orden de `WIRE`). */
+/** El link guarda el índice: el orden es parte del formato y no depende del de `WIRE`. */
 const COLORS = [WIRE.red, WIRE.black, WIRE.yellow, WIRE.green, WIRE.blue, WIRE.orange, WIRE.white];
 
-/**
- * Esquema v1 (claves cortas):
- *
- *     { s: semilla, n: próxima muestra, t: título, c: [consignas], h: 0|1 (valores tapados), v: [vset, iset],
- *       p: [[tipo, id, muestra, [agujeros en el orden de LEGS], ...valor]],
- *       j: [[id, a, b, color, puesto 0|1]],
- *       g: [pinza roja|"", pinza negra|"", onda, freq, vpp, offset],
- *       o?: [ch1|"", ch2|"", masa|"", tdiv, hpos, [vdiv, pos, on, acopl], [vdiv, pos, on, acopl], [src, nivel, flanco]] }
- *
- * Tipos de pieza y su valor: `r` (nominal, tolerancia, potencia), `d` (tipo), `c` (nominal), `q` (tipo), `p` (nominal, pos).
- * Los puentes llevan su id (las consignas y el panel los nombran: «quitá JL») pero no su arco: sale de `jumperArc`.
- * Los campos que el esquema no tiene (id del circuito, grupo, descripción) vuelven con los de `emptyFree`.
- */
+// Las claves y los códigos de v1: qué guarda cada uno está en docs/simulacion.md.
 const KEYS = ["s", "n", "t", "c", "h", "v", "p", "j", "g", "o"];
 const REQUIRED = KEYS.filter((k) => k !== "o");
 const PART_CODE: Record<PartKind, string> = { resistor: "r", diode: "d", capacitor: "c", bjt: "q", pot: "p" };
-/** Cuántos valores lleva cada tipo de pieza después de los agujeros. */
 const VALUE_COUNT: Record<PartKind, number> = { resistor: 3, diode: 1, capacitor: 1, bjt: 1, pot: 2 };
 
-// ------------------------------------------------------------------ circuito → JSON
-
 function partToWire(p: PartDef): unknown[] {
-  // la muestra que falta vale 0 (así sortea el banco) y el cursor del pote que falta, al medio (como lo arma el banco)
+  // La muestra que falta vale 0 y el cursor que falta va al medio, que es como los arma el banco.
   const head = [PART_CODE[p.kind], p.id, p.sample ?? 0, LEGS[p.kind].map((pin) => (p.legs as Record<string, string>)[pin])];
   switch (p.kind) {
     case "resistor":
@@ -84,12 +58,11 @@ function partToWire(p: PartDef): unknown[] {
 }
 
 function scopeToWire(s: ScopeDef): unknown[] {
-  // lo que el esquema no puede dejar ausente (posición horizontal, canal encendido, acoplamiento, flanco) lleva el valor por defecto del osciloscopio
+  // Lo que el esquema no puede dejar ausente lleva el valor por defecto del osciloscopio.
   const chan = (c: ScopeDef["ch"][number]) => [c.vdiv, c.pos, c.on === false ? 0 : 1, c.coupling ?? "DC"];
   return [s.ch1 ?? "", s.ch2 ?? "", s.gnd ?? "", s.tdiv, s.hpos ?? 0, chan(s.ch[0]), chan(s.ch[1]), [s.trig.src, s.trig.level, s.trig.slope ?? "rise"]];
 }
 
-/** El JSON del esquema v1 de un circuito que ya pasó `validateFree` (la semilla y el generador están; sobran los avisos, no los tipos). */
 function toWire(fc: FreeCircuit): object {
   const d = fc.def;
   if (d.seed === undefined || !d.gen) throw new Error("Un circuito libre siempre lleva semilla y generador.");
@@ -111,19 +84,15 @@ function toWire(fc: FreeCircuit): object {
   };
 }
 
-// ------------------------------------------------------------------ JSON → circuito (entrada no confiable)
-
 const num = (x: unknown, what: string): number => (typeof x === "number" && Number.isFinite(x) ? x : fail(`${what}: no es un número válido.`));
 const str = (x: unknown, what: string): string => (typeof x === "string" ? x : fail(`${what}: no es texto.`));
-/** Booleano del link: 0 o 1. */
 const bool = (x: unknown, what: string): boolean => (x === 0 || x === 1 ? x === 1 : fail(`${what}: tiene que ser 0 o 1.`));
-/** Lista de exactamente `n` elementos (o de cualquier largo, sin `n`). */
 function list(x: unknown, what: string, n?: number): unknown[] {
   if (!Array.isArray(x)) return fail(`${what}: no es una lista.`);
   if (n !== undefined && x.length !== n) return fail(`${what}: tiene que tener ${n} elementos y tiene ${x.length} (largo incorrecto).`);
   return x;
 }
-/** Los agujeros opcionales viajan como "" cuando no hay. */
+/** Viajan como "" cuando no hay. */
 const optHole = (x: unknown, what: string): string | undefined => str(x, what) || undefined;
 
 function kindFromCode(code: unknown): PartKind {
@@ -192,7 +161,7 @@ function scopeFromWire(raw: unknown): ScopeDef {
   };
 }
 
-/** Arma el circuito a partir del JSON ya parseado. Revisa tipos, largos y claves; el significado (listas, rangos, agujeros) lo revisa `validateFree`. */
+/** Solo tipos, largos y claves: las listas, los rangos y los agujeros los revisa `validateFree`. */
 function fromWire(raw: unknown): FreeCircuit {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return fail("La raíz no es un objeto.");
   const r = raw as Record<string, unknown>;
@@ -240,8 +209,6 @@ function fromWire(raw: unknown): FreeCircuit {
   return fc;
 }
 
-// ------------------------------------------------------------------ bytes ↔ base64url ↔ deflate-raw
-
 function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -259,7 +226,7 @@ async function deflateRaw(text: string): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** Infla, y corta en cuanto pasa de `max` bytes (una bomba de descompresión no llega a ocupar memoria). */
+/** Corta en cuanto pasa de `max`: una bomba de descompresión no llega a ocupar memoria. */
 async function inflateRaw(bytes: Uint8Array, max: number): Promise<Uint8Array> {
   const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
   const chunks: Uint8Array[] = [];
@@ -283,22 +250,14 @@ async function inflateRaw(bytes: Uint8Array, max: number): Promise<Uint8Array> {
   return out;
 }
 
-// ------------------------------------------------------------------ API
-
-/**
- * El link v1 del circuito: `"1." + base64url(deflateRaw(JSON))`, sin relleno. Un circuito inválido nunca da un link
- * (el alumno vería «link roto»): tira un `Error` común con el motivo de `validateFree`, para que lo lea el autor.
- */
+/** Un circuito inválido nunca da un link: el motivo lo lee el autor, y no el alumno como «link roto». */
 export async function encodeCircuit(fc: FreeCircuit): Promise<string> {
   const why = validateFree(fc);
   if (why) throw new Error(why);
   return `${VERSION}.${toBase64Url(await deflateRaw(JSON.stringify(toWire(fc))))}`;
 }
 
-/**
- * Lee un link v1. Tira `ShareError` (siempre con el aviso del práctico roto) si no tiene el formato, no se puede
- * descomprimir, el JSON no es el del esquema o el circuito no pasa `validateFree`.
- */
+/** Cualquier falla sale como `ShareError`, también las de base64, inflado o JSON. */
 export async function decodeCircuit(text: string): Promise<FreeCircuit> {
   try {
     if (typeof text !== "string" || text.length > MAX_LINK || !LINK_RE.test(text)) return fail("El texto no tiene el formato de un link v1.");
@@ -306,7 +265,7 @@ export async function decodeCircuit(text: string): Promise<FreeCircuit> {
     const fc = fromWire(JSON.parse(json));
     const why = validateFree(fc);
     if (why) return fail(why);
-    // los arcos no viajan en el link: salen de la geometría (con los agujeros ya validados)
+    // Los arcos no viajan en el link.
     for (const j of fc.def.jumpers) j.arc = jumperArc(j.a, j.b);
     return fc;
   } catch (e) {
@@ -314,13 +273,11 @@ export async function decodeCircuit(text: string): Promise<FreeCircuit> {
   }
 }
 
-/** Qué pidió la URL al abrir la mesa. */
 export type Startup = { kind: "practico" | "armado"; payload: string } | { kind: "ejercicio"; key: string } | null;
 
 /**
- * Lee la URL de arranque. Precedencia: `practico` > `armado` > `ejercicio`. En el teléfono no hay edición, así que
- * un link de armado abre como práctico compartido. Un `?practico=` sin datos es un link roto (lo avisa el decodificador);
- * un `?ejercicio=` sin clave no pide nada.
+ * En el teléfono no hay edición: un link de armado abre como práctico. Un `?practico=` sin datos es un link roto, que
+ * avisa el decodificador; un `?ejercicio=` sin clave no pide nada.
  */
 export function parseStartup(search: string, touch: boolean): Startup {
   const q = new URLSearchParams(search);

@@ -11,14 +11,14 @@ describe("Análisis AC (pequeña señal)", () => {
     for (const f of [10, fc / 3, fc, 2 * fc, 10 * fc]) {
       const s = acSolve(net, "0", f, "Vin");
       const h = s.v("out");
-      expect(mag(h)).toBeCloseTo(1 / Math.sqrt(1 + (f / fc) ** 2), 7); // gmin de 1 pS: 1e-9 relativo
+      expect(mag(h)).toBeCloseTo(1 / Math.sqrt(1 + (f / fc) ** 2), 7); // El gmin de 1 pS deja ≈ 1e-9 relativo.
       expect(argDeg(h)).toBeCloseTo((-Math.atan(f / fc) * 180) / Math.PI, 7);
       expect(mag(s.v("in"))).toBeCloseTo(1, 12);
     }
   });
 
   it("con resistencia de fuente: la relación salida/entrada del filtro no la incluye", () => {
-    // generador de 50 Ω: la entrada del filtro (después de los 50 Ω) baja, pero out/in es el mismo RC
+    // Los 50 Ω del generador bajan la entrada, pero salida / entrada es el mismo RC.
     const R = 330;
     const C = 220e-9;
     const fc = 1 / (2 * Math.PI * R * C);
@@ -27,7 +27,7 @@ describe("Análisis AC (pequeña señal)", () => {
     const h = cdiv(s.v("out"), s.v("in"));
     expect(mag(h)).toBeCloseTo(Math.SQRT1_2, 9);
     expect(argDeg(h)).toBeCloseTo(-45, 7);
-    // respecto de la tensión a circuito abierto del generador, en cambio, cuentan los 50 Ω
+    // Respecto de la tensión a circuito abierto del generador, los 50 Ω sí cuentan.
     const fcG = 1 / (2 * Math.PI * (R + 50) * C);
     const sG = acSolve(net, "0", fcG, "G");
     expect(mag(sG.v("out"))).toBeGreaterThan(0.69);
