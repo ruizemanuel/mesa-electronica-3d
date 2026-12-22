@@ -128,8 +128,8 @@ export function potKnobAngle(pos: number): number {
 
 /**
  * KLS4-WH148 (plano WH148-1B-φ4F), en mm. `back` y `front` van desde la fila de patas (la tapa trasera y la cara de
- * montaje), `axisH` desde el protoboard y `shaftL` desde la cara de montaje. `can`, `front` y `back` coinciden con
- * `POT_BODY` de src/sim/freebuild.ts: lo controla breadboard3d.test.ts.
+ * montaje), `axisH` desde el protoboard, `shaftL` desde la cara de montaje y `lugR` desde el eje. `can`, `front` y
+ * `back` coinciden con `POT_BODY` de src/sim/freebuild.ts: lo controla breadboard3d.test.ts.
  */
 export const POT = { can: 17, front: 8.8, back: 2.2, axisH: 12.5, board: 15, bushD: 7, bushL: 6.2, shaftD: 6, shaftL: 15, teeth: 18, lug: 2.8, lugR: 7.8 };
 /** El plano la dibuja sin cota: 1 mm de ancho y 6 de hondo son estimados. */

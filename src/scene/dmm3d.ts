@@ -43,6 +43,7 @@ function diodeSymbol(ctx: CanvasRenderingContext2D, cx: number, cy: number, h: n
 
 export class Dmm3D {
   readonly group = new THREE.Group();
+  /** Inclinado; el que apoya en la mesa es `group`. Lo del frente se mide en este marco, desde su centro. */
   readonly body = new THREE.Group();
   private readonly knob = new THREE.Group();
   private readonly lcd: CanvasTex;

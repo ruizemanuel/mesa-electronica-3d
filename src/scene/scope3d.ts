@@ -9,10 +9,11 @@ export const SCOPE_W = 320;
 export const SCOPE_H = 160;
 export const SCOPE_D = 130;
 const FEET = 4;
+/** Centro del frente: desde ahí se miden la pantalla, los botones, las perillas y los BNC. */
 const YC = FEET + SCOPE_H / 2;
 const PANEL_W = 312;
 const PANEL_H = 152;
-/** De 7″ y 5:3 (800×480), en mm. */
+/** De 7″ y 5:3 (800×480), en mm; `x` e `y` son su centro. */
 const SCREEN = { x: -70, y: 15, w: 152.4, h: 91.4 };
 export const SCREEN_PX = { w: 800, h: 480 };
 

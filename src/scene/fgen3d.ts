@@ -8,6 +8,7 @@ export const FGEN_W = 200;
 export const FGEN_H = 85;
 export const FGEN_D = 200;
 const FEET = 4;
+/** Centro del frente: desde ahí se miden la pantalla, los botones, la perilla, el LED y el BNC. */
 const YC = FEET + FGEN_H / 2;
 const PANEL_W = 194;
 const PANEL_H = 79;

@@ -633,7 +633,7 @@ function holeUnderRay(maxMM = 1.3): string | null {
 
 function editHole(p: PickHit | null): string | null {
   if (onInstrument(p)) return null;
-  // En mm, la mitad de la diagonal entre agujeros: ningún punto del protoboard queda sin agujero.
+  // En mm, la mitad de la diagonal entre agujeros: entre vecinos no queda ningún punto sin agujero.
   return holeUnderRay(1.8);
 }
 function onInstrument(p: PickHit | null): boolean {

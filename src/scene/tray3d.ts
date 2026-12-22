@@ -29,9 +29,9 @@ const ROWS: { bins: TrayBin[]; widths: number[] }[] = [
   { bins: ["resistor", "led", "diode", "capacitor"], widths: [25, 19, 22, 30] },
   { bins: ["bjt", "pot", "jumper"], widths: [30, 36, 30] },
 ];
-/** En mm: `gap` es lo que tapa la pared de adelante. */
+/** En mm, desde el frente de cada compartimento: `gap` es lo que tapa la pared de adelante. */
 const LABEL = { gap: 2.4, depth: 5.6 };
-/** En mm, por encima de la pieza más alta: el pote parado, de 21 mm. */
+/** En mm desde la goma: pasa la pieza más alta, el pote parado, de 21 mm. */
 const HIT_H = 23;
 
 interface Cell {

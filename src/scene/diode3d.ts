@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { DiodeModel } from "../sim/diode";
 import { MM, canvasTexture, roundedPath, std } from "./util";
 
-/** En mm, como el resto de las medidas del LED de 5 mm (T-1¾). */
+/** LED de 5 mm (T-1¾), en mm. `LED_BASE` se mide desde la placa; las demás alturas, desde la base. */
 export const LED_PITCH = 2.54;
 export const LED_BASE = 4.0;
 const FLANGE_R = 2.9;
