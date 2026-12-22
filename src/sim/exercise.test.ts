@@ -508,3 +508,27 @@ it("los agujeros de las puntas del osciloscopio de los circuitos con generador s
   for (const c of CIRCUITS.filter((x) => x.gen)) expect(() => netOfHole(c.scope!.ch2!)).not.toThrow();
   expect(EARTH).toBe("earth");
 });
+
+it("la superficie pública de exercise", async () => {
+  expect(Object.keys(await import("./exercise")).sort()).toMatchInlineSnapshot(`
+    [
+      "EXERCISE_CIRCUITS",
+      "ExerciseSession",
+      "MAX_ATTEMPTS",
+      "TASK_POINTS",
+      "UNIT_PREFIXES",
+      "applyExercise",
+      "benchNotes",
+      "exerciseKey",
+      "formatValue",
+      "generateExercise",
+      "judge",
+      "naturalPrefix",
+      "parseAnswer",
+      "parseExerciseKey",
+      "referenceFor",
+      "setupText",
+      "summaryText",
+    ]
+  `);
+});
