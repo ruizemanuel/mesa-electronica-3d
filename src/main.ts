@@ -9,7 +9,7 @@ import { Picker, type PickHit } from "./scene/picker";
 import { Psu3D } from "./scene/psu3d";
 import { Scope3D, type ScopeButton, type ScopeKnob } from "./scene/scope3d";
 import { TRAY_BINS, TRAY_LABEL, Tray3D } from "./scene/tray3d";
-import { MM, disposeTree, shadows, std, tag } from "./scene/util";
+import { MM, bncPose, disposeTree, shadows, std, tag } from "./scene/util";
 import { BENCH_TOP, VIEWS, createWorld, loadSimReady, swapToLiteModels } from "./scene/world";
 import { Bench, PROBE_IDS, type ProbeId, type ProbeTarget, type PsuPost } from "./sim/bench";
 import { formatCap } from "./sim/capacitor";
@@ -158,7 +158,7 @@ const genClips: Record<"pos" | "neg", { group: THREE.Group | null; end: THREE.Ve
 };
 /** Pinza sin colocar: acostada sobre la mesa unos centímetros delante del BNC, con la funda hacia el generador. */
 function genClipRest(which: "pos" | "neg"): { at: THREE.Vector3; dir: THREE.Vector3 } {
-  const bnc = fgen3d.bncWorld();
+  const bnc = fgen3d.bncWorld(bncPose());
   const fwd = bnc.dir.setY(0).normalize();
   const side = fwd.clone().cross(UP);
   const at = bnc.pos.addScaledVector(fwd, 0.085).addScaledVector(side, which === "pos" ? -0.011 : 0.011);
@@ -1486,6 +1486,8 @@ const shadowInvalidator = new ShadowInvalidator(world.renderer, [
 let acc = 0;
 let uiTimer = 0;
 const SIM_DT = 0.02;
+const scopeBnc = { ch1: bncPose(), ch2: bncPose() };
+const fgenBnc = bncPose();
 function stepFrame(dt: number): void {
   acc = Math.min(0.25, acc + dt);
   while (acc >= SIM_DT) {
@@ -1526,14 +1528,14 @@ function stepFrame(dt: number): void {
     ["ch1", 1],
     ["ch2", 2],
   ] as const) {
-    const bnc = scope3d.bncWorld(n);
+    const bnc = scope3d.bncWorld(n, scopeBnc[c]);
     cables[c].update(bnc.pos, bnc.dir, probes[c].tail(), probes[c].dir, 1.0);
   }
   // el cablecito de masa sale del cuerpo de la punta CH1, a unos centímetros de la punta
   const gndFrom = (probes.ch1 as ScopeProbe3D).along(26);
   cables.sgnd.update(gndFrom, probes.ch1.dir, probes.sgnd.tail(), probes.sgnd.dir, 0.6, 0.008);
   if (genClips.pos.group || genClips.neg.group) {
-    const bnc = fgen3d.bncWorld();
+    const bnc = fgen3d.bncWorld(fgenBnc);
     if (genClips.pos.group) cables.genRed.update(bnc.pos, bnc.dir, genClips.pos.end, genClips.pos.dir, 0.9, 0.012);
     if (genClips.neg.group) cables.genBlack.update(bnc.pos, bnc.dir, genClips.neg.end, genClips.neg.dir, 0.9, 0.012);
   }

@@ -373,7 +373,7 @@ export class Breadboard3D {
   private readonly diodeObjs = new Map<string, { group: THREE.Group; key: string; def: DiodeDef; holes: [string, string]; led: Led3D | null }>();
   private readonly capObjs = new Map<string, { group: THREE.Group; key: string; def: CapacitorDef; holes: [string, string] }>();
   private readonly bjtObjs = new Map<string, { group: THREE.Group; key: string; def: BjtDef; part: BjtPart }>();
-  private readonly potObjs = new Map<string, { group: THREE.Group; key: string; def: PotDef; knob: THREE.Group }>();
+  private readonly potObjs = new Map<string, { group: THREE.Group; nominal: number; hidden: boolean; def: PotDef; knob: THREE.Group }>();
   /** Modo ejercicio: valores tapados (resistores con cinta, capacitores sin su código). */
   private hidden = false;
   /**
@@ -829,15 +829,12 @@ export class Breadboard3D {
   }
 
   private addPot(def: PotDef, part: PotPart): void {
-    const o = { group: new THREE.Group(), key: "", def, knob: new THREE.Group() };
+    const o = { group: new THREE.Group(), nominal: part.nominal, hidden: this.hidden, def, knob: new THREE.Group() };
     this.potObjs.set(def.id, o);
     this.makePotMeshes(o, part);
     this.parts.add(o.group);
   }
-  private potKey(part: PotPart): string {
-    return `${part.nominal}|${this.hidden}`;
-  }
-  private makePotMeshes(o: { group: THREE.Group; key: string; def: PotDef; knob: THREE.Group }, part: PotPart): void {
+  private makePotMeshes(o: { group: THREE.Group; nominal: number; hidden: boolean; def: PotDef; knob: THREE.Group }, part: PotPart): void {
     disposeTree(o.group);
     o.group.clear();
     const { a, w, b } = o.def.legs;
@@ -846,14 +843,15 @@ export class Breadboard3D {
     o.knob = p.knob;
     shadows(o.group, true, false);
     tag(o.group, `pot:${part.id}`);
-    o.key = this.potKey(part);
+    o.nominal = part.nominal;
+    o.hidden = this.hidden;
     o.knob.rotation.z = potKnobAngle(part.pos);
   }
   /** Gira el eje a la posición del cursor (y reconstruye si cambió el valor). */
   syncPot(part: PotPart): void {
     const o = this.potObjs.get(part.id);
     if (!o) return;
-    if (o.key !== this.potKey(part)) this.makePotMeshes(o, part);
+    if (o.nominal !== part.nominal || o.hidden !== this.hidden) this.makePotMeshes(o, part);
     o.knob.rotation.z = potKnobAngle(part.pos);
   }
   /** Agujeros [a, cursor, b]. */

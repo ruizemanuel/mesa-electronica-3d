@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { FunctionGenerator, WAVE_LABEL, formatFreq, type GenParam, type Wave } from "../sim/fgen";
-import { MM, canvasTexture, mmMapper, roundRect, shadows, std, tag, text, type CanvasTex } from "./util";
+import { MM, canvasTexture, mmMapper, roundRect, shadows, std, tag, text, type BncPose, type CanvasTex } from "./util";
 
 /**
  * Generador de funciones DDS compacto a escala real (200 × 85 × 200 mm): pantalla TFT a color,
@@ -306,11 +306,11 @@ export class Fgen3D {
     setTimeout(() => (o.mesh.position.z = this.panelZ + 1.4 * MM), 140);
   }
 
-  bncWorld(): { pos: THREE.Vector3; dir: THREE.Vector3 } {
+  bncWorld(out: BncPose): BncPose {
     this.group.updateMatrixWorld(true);
-    const pos = this.group.localToWorld(new THREE.Vector3(BNC.x * MM, (YC + BNC.y) * MM, this.panelZ + PLUG_END * MM));
-    const dir = new THREE.Vector3(0, 0, 1).transformDirection(this.group.matrixWorld);
-    return { pos, dir };
+    this.group.localToWorld(out.pos.set(BNC.x * MM, (YC + BNC.y) * MM, this.panelZ + PLUG_END * MM));
+    out.dir.set(0, 0, 1).transformDirection(this.group.matrixWorld);
+    return out;
   }
 
   update(g: FunctionGenerator, now: number): void {

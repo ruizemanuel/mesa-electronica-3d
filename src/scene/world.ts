@@ -183,11 +183,14 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   };
   window.addEventListener("resize", onResize);
 
-  let tween: { from: CameraView; to: CameraView; t: number } | null = null;
+  let tween: { fromPos: THREE.Vector3; fromTarget: THREE.Vector3; toPos: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
   const goTo = (view: CameraView) => {
+    const to = fit(view);
     tween = {
-      from: { name: "", pos: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number] },
-      to: fit(view),
+      fromPos: camera.position.clone(),
+      fromTarget: controls.target.clone(),
+      toPos: new THREE.Vector3(...to.pos),
+      toTarget: new THREE.Vector3(...to.target),
       t: 0,
     };
   };
@@ -210,8 +213,8 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
       if (tween) {
         tween.t = Math.min(1, tween.t + dt / 0.9);
         const e = tween.t < 0.5 ? 4 * tween.t ** 3 : 1 - (-2 * tween.t + 2) ** 3 / 2;
-        camera.position.lerpVectors(new THREE.Vector3(...tween.from.pos), new THREE.Vector3(...tween.to.pos), e);
-        controls.target.lerpVectors(new THREE.Vector3(...tween.from.target), new THREE.Vector3(...tween.to.target), e);
+        camera.position.lerpVectors(tween.fromPos, tween.toPos, e);
+        controls.target.lerpVectors(tween.fromTarget, tween.toTarget, e);
         if (tween.t >= 1) tween = null;
       }
       controls.update();

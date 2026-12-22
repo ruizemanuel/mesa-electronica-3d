@@ -474,3 +474,27 @@ describe("Pote de 16 mm (WH148)", () => {
     expect(shaft.rotation.y).toBe(0);
   });
 });
+
+describe("Potes: cuándo se rearman", () => {
+  beforeAll(stubCanvas);
+  afterAll(() => vi.unstubAllGlobals());
+
+  it("syncPot reusa la malla si no cambió nada y la rearma si cambia el valor", () => {
+    const bench = new Bench();
+    bench.loadCircuit("pote");
+    const bb = new Breadboard3D();
+    bb.build(bench.circuit, bench);
+    let group!: THREE.Object3D;
+    // el grupo de la pieza es el primero con ese id en el recorrido (sus hijos lo heredan)
+    bb.group.traverse((o) => {
+      if (o.userData.pick === "pot:P1") group ??= o;
+    });
+    const part = bench.pots.get("P1")!;
+    const first = group.children[0];
+    bb.syncPot(part);
+    expect(group.children[0]).toBe(first);
+    part.nominal *= 2;
+    bb.syncPot(part);
+    expect(group.children[0]).not.toBe(first);
+  });
+});

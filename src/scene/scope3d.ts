@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Oscilloscope } from "../sim/scope";
 import { CH_COLOR, drawScope, graticuleRect } from "../ui/scopescreen";
-import { MM, canvasTexture, mmMapper, roundRect, shadows, std, tag, text, type CanvasTex } from "./util";
+import { MM, canvasTexture, mmMapper, roundRect, shadows, std, tag, text, type BncPose, type CanvasTex } from "./util";
 
 /**
  * Osciloscopio digital de 2 canales a escala real (320 × 160 × 130 mm), al estilo de los de banco
@@ -335,11 +335,11 @@ export class Scope3D {
     setTimeout(() => (o.mesh.position.z = this.panelZ + 1.4 * MM), 140);
   }
 
-  bncWorld(ch: 1 | 2): { pos: THREE.Vector3; dir: THREE.Vector3 } {
+  bncWorld(ch: 1 | 2, out: BncPose): BncPose {
     this.group.updateMatrixWorld(true);
-    const pos = this.group.localToWorld(new THREE.Vector3(BNC_X[ch] * MM, (YC + BNC_Y) * MM, this.panelZ + PLUG_END * MM));
-    const dir = new THREE.Vector3(0, 0, 1).transformDirection(this.group.matrixWorld);
-    return { pos, dir };
+    this.group.localToWorld(out.pos.set(BNC_X[ch] * MM, (YC + BNC_Y) * MM, this.panelZ + PLUG_END * MM));
+    out.dir.set(0, 0, 1).transformDirection(this.group.matrixWorld);
+    return out;
   }
 
   screenFraction(world: THREE.Vector3): { x: number; y: number } | null {

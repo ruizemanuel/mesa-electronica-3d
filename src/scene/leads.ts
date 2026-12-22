@@ -74,10 +74,17 @@ export class Probe3D {
   }
 }
 
+/** Cambio mínimo (m, o componente de la dirección) que justifica rearmar un cable. */
+const REBUILD_STEP = 5e-5;
+
+const movedFrom = (v: THREE.Vector3, last: Float64Array, i: number): boolean =>
+  Math.abs(v.x - last[i]) >= REBUILD_STEP || Math.abs(v.y - last[i + 1]) >= REBUILD_STEP || Math.abs(v.z - last[i + 2]) >= REBUILD_STEP;
+
 /** Cable flexible con caída: se apoya sobre la mesa (y >= floorY). */
 export class Cable {
   readonly mesh: THREE.Mesh;
-  private lastKey = "";
+  // Valores del último rearmado, no de la última llamada: así un movimiento lento se acumula hasta rearmar.
+  private readonly built = new Float64Array(12).fill(Infinity);
   constructor(
     color: string,
     private readonly radius: number,
@@ -93,9 +100,12 @@ export class Cable {
    * hacia afuera del extremo). slack: cuánto cable sobra (≥ 1).
    */
   update(start: THREE.Vector3, startDir: THREE.Vector3, end: THREE.Vector3, endDir: THREE.Vector3, slack = 1.25, endLen?: number): void {
-    const key = [start, startDir, end, endDir].map((v) => v.toArray().map((n) => n.toFixed(4)).join(",")).join("|");
-    if (key === this.lastKey) return;
-    this.lastKey = key;
+    const built = this.built;
+    if (!movedFrom(start, built, 0) && !movedFrom(startDir, built, 3) && !movedFrom(end, built, 6) && !movedFrom(endDir, built, 9)) return;
+    start.toArray(built, 0);
+    startDir.toArray(built, 3);
+    end.toArray(built, 6);
+    endDir.toArray(built, 9);
     const d = start.distanceTo(end);
     const lift = Math.max(0.02, d * 0.12);
     const a1 = start.clone().addScaledVector(startDir, Math.max(0.025, d * 0.12));

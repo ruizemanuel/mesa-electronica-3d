@@ -137,3 +137,11 @@ export function shadows(obj: THREE.Object3D, cast = true, receive = true): void 
     }
   });
 }
+
+/** Posición de un conector y hacia dónde sale su cable, en coordenadas del mundo. */
+export interface BncPose {
+  pos: THREE.Vector3;
+  dir: THREE.Vector3;
+}
+
+export const bncPose = (): BncPose => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3() });
