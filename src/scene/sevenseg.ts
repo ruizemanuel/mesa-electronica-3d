@@ -1,6 +1,3 @@
-/** Dibujo de dígitos de 7 segmentos en canvas 2D (LCD del multímetro y LEDs de la fuente). */
-
-// segmentos: a b c d e f g
 const MAP: Record<string, string> = {
   "0": "abcdef",
   "1": "bc",
@@ -29,15 +26,15 @@ const MAP: Record<string, string> = {
 export interface SegStyle {
   on: string;
   off: string | null;
-  /** inclinación (shear) típica de los displays de 7 segmentos */
+  /** En px por px de alto. */
   slant?: number;
   thickness?: number;
 }
 
 function segPath(ctx: CanvasRenderingContext2D, seg: string, x: number, y: number, w: number, h: number, t: number, slant: number) {
   const hh = h / 2;
-  const sk = (yy: number) => (h - (yy - y)) * slant; // desplazamiento horizontal por shear
-  const g = t * 0.18; // separación entre segmentos
+  const sk = (yy: number) => (h - (yy - y)) * slant;
+  const g = t * 0.18;
   const hor = (yy: number) => {
     const x0 = x + g + t / 2;
     const x1 = x + w - g - t / 2;
@@ -80,10 +77,7 @@ function segPath(ctx: CanvasRenderingContext2D, seg: string, x: number, y: numbe
   }
 }
 
-/**
- * Dibuja `text` alineado a la derecha en `cells` celdas de dígito. Los puntos decimales se
- * dibujan en la celda anterior (como en un display real).
- */
+/** Alineado a la derecha; los puntos decimales van en la celda anterior, como en un display real. */
 export function drawSevenSeg(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -115,7 +109,6 @@ export function drawSevenSeg(
       ctx.fillStyle = lit ? style.on : style.off!;
       ctx.fill();
     }
-    // punto decimal
     if (cell.dp || style.off) {
       ctx.beginPath();
       ctx.arc(cx + digitW + gap * 0.5, y + digitH - t * 0.5, t * 0.62, 0, Math.PI * 2);

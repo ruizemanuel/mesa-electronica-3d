@@ -4,11 +4,10 @@ import { CIRCUITS, type BjtDef, type PartDef, type ResistorDef } from "../sim/ci
 import { FREE_ID, SHARED_ID, addPart, emptyFree, freeFromGuided, removeItem, replacePart, setPartValue } from "../sim/freebuild";
 import { binDefaultLabel, freeSectionHtml, jumpersHtml, removeButtonHtml, showsOutputCurves, type FreeInfo } from "./freepanel";
 
-/** Lo contrario de `esc`: lo que el navegador lee de un atributo o de un textarea escapado. */
+/** Lo que el navegador lee de un atributo o de un textarea escapado. */
 const unesc = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
-/** El valor del atributo `value="…"` del campo de título, tal cual está escrito en el HTML. */
 const titleAttr = (html: string): string => /<input id="freeTitle"[^>]*? value="([^"]*)"/.exec(html)![1];
-/** El contenido del textarea de las consignas, hasta el primer cierre. */
+/** Hasta el primer cierre, como el navegador. */
 const tasksBody = (html: string): string => /<textarea id="freeTasks"[^>]*>([\s\S]*?)<\/textarea>/.exec(html)![1];
 
 const info = (title: string, tasks: string[]): FreeInfo => ({ title, tasks, hidden: false, shareUrl: "", editUrl: "" });
@@ -19,9 +18,8 @@ describe("freeSectionHtml: el texto del autor no rompe el HTML", () => {
   const html = freeSectionHtml(info(HOSTILE_TITLE, HOSTILE_TASKS));
 
   it("el título queda dentro del atributo value: no lo cierra ni abre etiquetas", () => {
-    // lo que el navegador lee del atributo es el título completo, igual que lo escribió el autor
     expect(unesc(titleAttr(html))).toBe(HOSTILE_TITLE);
-    // y el atributo no tiene una comilla o un «<» sin escapar (así no hay forma de salir de él)
+    // Sin una comilla o un «<» sin escapar no hay forma de salir del atributo.
     expect(titleAttr(html)).not.toMatch(/["<>']/);
   });
 
@@ -29,7 +27,7 @@ describe("freeSectionHtml: el texto del autor no rompe el HTML", () => {
     const body = tasksBody(html);
     expect(unesc(body)).toBe(HOSTILE_TASKS.join("\n"));
     expect(body).not.toMatch(/[<>]/);
-    // el único cierre de textarea de toda la sección es el del propio campo
+    // El único cierre es el del propio campo.
     expect(html.match(/<\/textarea>/g)).toHaveLength(1);
   });
 
@@ -37,7 +35,6 @@ describe("freeSectionHtml: el texto del autor no rompe el HTML", () => {
     expect(html).not.toMatch(/<script/i);
     expect(html).not.toMatch(/<img/i);
     expect(html).not.toMatch(/<b>x<\/b>/);
-    // las etiquetas que sí hay son las de la sección: los botones y el resto de la estructura siguen enteros
     for (const id of ["freeShare", "freeUndo", "freeClear", "freeHidden", "freeLinks", "freeShareUrl", "freeEditUrl"]) expect(html).toContain(`id="${id}"`);
     expect(html.match(/<textarea/g)).toHaveLength(1);
     expect(html.match(/<input id="freeTitle"/g)).toHaveLength(1);
@@ -70,12 +67,10 @@ describe("showsOutputCurves: la tarjeta «Curvas de salida» del cuaderno", () =
     expect(showsOutputCurves(fc.def)).toBe(false);
     fc = addPart(fc, bjt("Q1"));
     expect(showsOutputCurves(fc.def)).toBe(true);
-    // otra muestra del lote, y otro tipo en los mismos agujeros: sigue habiendo un transistor
     fc = replacePart(fc, "Q1");
     expect(showsOutputCurves(fc.def)).toBe(true);
     fc = setPartValue(fc, "Q1", { type: "2N2222A" });
     expect(showsOutputCurves(fc.def)).toBe(true);
-    // con dos, quitar uno la deja; quitar el último la apaga
     fc = addPart(fc, { ...bjt("Q2"), legs: { c: "24f", b: "25f", e: "26f" } });
     fc = removeItem(fc, "Q1");
     expect(showsOutputCurves(fc.def)).toBe(true);
@@ -92,7 +87,7 @@ describe("showsOutputCurves: la tarjeta «Curvas de salida» del cuaderno", () =
 
   it("en los circuitos guiados sigue mandando el análisis: solo el de las curvas, tenga o no transistor", () => {
     for (const c of CIRCUITS) expect(showsOutputCurves(c), c.id).toBe(c.analysis === "curves");
-    // el guiado de las curvas tiene transistor; que lo tenga otro guiado sin ese análisis no la prende
+    // Para que lo anterior no se cumpla en vacío: hay guiados con esas curvas, y otros con transistor y sin ellas.
     expect(CIRCUITS.some((c) => c.analysis === "curves")).toBe(true);
     expect(CIRCUITS.some((c) => c.analysis !== "curves" && c.parts.some((p) => p.kind === "bjt"))).toBe(true);
   });

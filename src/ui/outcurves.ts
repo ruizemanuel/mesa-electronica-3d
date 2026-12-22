@@ -1,25 +1,23 @@
 import { formatSI } from "../sim/resistor";
 import { IV_SLOTS, marker, niceTicks } from "./ivcurve";
 
-/** Un punto de las curvas de salida armado con tres lecturas del cuaderno. */
 export interface OcPoint {
   id: number;
-  /** Corriente de base (A), tensión colector-emisor (V) y corriente de colector (A). */
+  /** En A, como `ic`; `vce`, en V. */
   ib: number;
   vce: number;
   ic: number;
-  /** Números de las anotaciones de donde salió. */
+  /** Las anotaciones de donde salió: «#3, #4 y #1». */
   from: string;
 }
 
 export const OC_MAX_SERIES = IV_SLOTS.length;
-/** Dos puntos son de la misma curva si sus Ib difieren menos de esto (la base no se ajusta exacta a mano). */
+/** Fracción: con Ib más parecidas que esto es la misma curva, porque a mano la base no se ajusta exacta. */
 const SAME_IB = 0.1;
 
-/** Ic(Vce) del modelo con la Ib dada: la curva teórica (o null para no dibujarla). */
+/** Ic para cada Vce, en A. */
 export type OcTheory = ((ib: number, vces: readonly number[]) => number[]) | null;
 
-/** Series en orden de aparición: cada una junta los puntos de Ib parecida, ordenados por Vce. */
 export function ocSeries(points: OcPoint[]): { ib: number; slot: number; points: OcPoint[] }[] {
   const groups: OcPoint[][] = [];
   const mean = (g: OcPoint[]) => g.reduce((s, p) => s + p.ib, 0) / g.length;
@@ -31,14 +29,12 @@ export function ocSeries(points: OcPoint[]): { ib: number; slot: number; points:
   return groups.map((g, slot) => ({ ib: mean(g), slot, points: [...g].sort((a, b) => a.vce - b.vce) }));
 }
 
-/** ¿Un punto con esta Ib se suma a una curva que ya está? */
 export function ocJoins(points: OcPoint[], ib: number): boolean {
   return ocSeries(points).some((s) => Math.abs(ib - s.ib) <= SAME_IB * s.ib);
 }
 
 const ibLabel = (ib: number) => `Ib ≈ ${formatSI(ib, "A", 2)}`;
 
-/** Leyenda HTML (solo con dos o más series). */
 export function ocLegend(points: OcPoint[]): string {
   const series = ocSeries(points);
   if (series.length < 2) return "";
@@ -59,7 +55,6 @@ const MUTED = "#9aa1ab";
 const GRID = "#2a2e35";
 const fmt = (x: number, dec: number) => x.toFixed(dec).replace(".", ",").replace(/^-0(,0+)?$/, "0$1");
 
-/** Gráfico Ic-Vce en SVG: una curva por cada Ib y, opcional, la del modelo nominal con esa Ib. */
 export function ocChartSvg(points: OcPoint[], theory: OcTheory): string {
   const series = ocSeries(points);
   const vMax = Math.max(2, ...points.map((p) => p.vce * 1.1));
@@ -88,7 +83,7 @@ export function ocChartSvg(points: OcPoint[], theory: OcTheory): string {
 
   if (theory) {
     const vces: number[] = [];
-    // más puntos cerca del origen, donde la curva dobla (saturación)
+    // Más puntos cerca del origen, donde la curva dobla.
     for (let k = 0; k <= 80; k++) vces.push(x1 * (k / 80) ** 1.6);
     for (const { ib, slot } of series) {
       const ics = theory(ib, vces);
@@ -105,7 +100,7 @@ export function ocChartSvg(points: OcPoint[], theory: OcTheory): string {
       const y = Y(p.ic * 1e3);
       g += `<g class="iv-pt">${marker(s.shape, x, y, s.color)}<circle cx="${x}" cy="${y}" r="10" fill="transparent"><title>${ibLabel(p.ib)}: ${formatSI(p.vce, "V", 4)} · ${formatSI(p.ic, "A", 3)} (${p.from})</title></circle></g>`;
     }
-    // etiqueta directa sobre el último punto (las curvas suben con Ib: no se pisan)
+    // Las etiquetas no se pisan: las curvas suben con Ib.
     const last = ps[ps.length - 1];
     const lx = Math.min(W - M.r - 4, X(last.vce));
     const ly = Math.max(M.t + 10, Y(last.ic * 1e3) - 9);

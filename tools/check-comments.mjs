@@ -1,8 +1,6 @@
 /**
- * Sale con 0 si en src/ y tools/ solo cambiaron comentarios o tipos, con 1 si cambió el código
- * y con 2 si no pudo comprobarlo.
- *
- *   pnpm check:comments [ref]     # HEAD por defecto
+ * Sale con 0 si en src/ y tools/ solo cambiaron comentarios o tipos, con 1 si cambió el código y con 2 si no pudo
+ * comprobarlo.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

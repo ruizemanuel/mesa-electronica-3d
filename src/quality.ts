@@ -4,24 +4,19 @@ export type Tier = "alta" | "baja";
 
 export interface Quality {
   tier: Tier;
-  /** Tope de densidad de píxeles del render (la resolución adaptativa nunca lo supera). */
   maxPixelRatio: number;
   minPixelRatio: number;
   shadowMapSize: number;
-  /** Usar los modelos "<id>.lite.glb" cuando existan. */
   lite: boolean;
 }
 
-/** Modelos con versión liviana (ver tools/optimize_models.mjs). */
+/** Los mismos que `LITE` en tools/optimize_models.mjs. */
 export const LITE_MODELS = new Set(["furniture_workbench_standard_e01"]);
 
-/** Lo que el navegador informa del equipo. */
 export interface DeviceHints {
-  /** Pantalla táctil como puntero principal (celulares, tablets). */
   touch: boolean;
-  /** Núcleos lógicos (navigator.hardwareConcurrency). */
   cores?: number;
-  /** Memoria en GB (navigator.deviceMemory: solo Chromium, redondeada y con tope en 8). */
+  /** Solo la informa Chromium, redondeada y con tope en 8. */
   memoryGB?: number;
 }
 
@@ -34,7 +29,6 @@ export function deviceHints(): DeviceHints {
   };
 }
 
-/** Equipo de gama baja según el navegador: 4 GB de memoria o menos, o 2 núcleos o menos. */
 export const isLowEnd = (h: DeviceHints): boolean => (h.memoryGB !== undefined && h.memoryGB <= 4) || (h.cores !== undefined && h.cores <= 2);
 
 export const QUALITY: Record<Tier, Quality> = {
@@ -42,22 +36,13 @@ export const QUALITY: Record<Tier, Quality> = {
   alta: { tier: "alta", maxPixelRatio: 2, minPixelRatio: 1, shadowMapSize: 4096, lite: false },
 };
 
-/**
- * Calidad según el dispositivo: pantallas táctiles (celulares, tablets) y equipos de gama baja
- * usan la versión liviana. Se puede forzar con ?calidad=alta o ?calidad=baja. Si igual no anda
- * fluido, la resolución adaptativa avisa y la app pasa a la versión liviana en marcha.
- */
 export function detectQuality(search = location.search, hints: DeviceHints = deviceHints()): Quality {
   const p = new URLSearchParams(search).get("calidad");
   const tier: Tier = p === "alta" || p === "baja" ? p : hints.touch || isLowEnd(hints) ? "baja" : "alta";
   return { ...QUALITY[tier] };
 }
 
-/**
- * Resolución adaptativa: mide los FPS en ventanas de 1,5 s y baja o sube la densidad de
- * píxeles de a 0,25 para mantener la fluidez. Ignora los primeros segundos (compilación de
- * shaders) y sube con más cautela de lo que baja, para no oscilar.
- */
+/** Espera los primeros segundos (se compilan los shaders) y sube con más cautela de la que baja, para no oscilar. */
 export class AdaptiveResolution {
   private frames = 0;
   private elapsed = 0;
@@ -66,10 +51,7 @@ export class AdaptiveResolution {
   private badWindows = 0;
   private struggled = false;
   pixelRatio: number;
-  /**
-   * Se llama una sola vez si, ya en la resolución mínima, sigue por debajo de `strugglingFps`
-   * durante dos ventanas seguidas: bajar la resolución no alcanza y hay que aliviar la escena.
-   */
+  /** Una sola vez: ya en la resolución mínima no queda más que aliviar la escena. */
   onStruggle?: () => void;
   strugglingFps = 28;
 
@@ -84,7 +66,6 @@ export class AdaptiveResolution {
     this.pixelRatio = renderer.getPixelRatio();
   }
 
-  /** Cambia el tope de densidad de píxeles (al pasar a la versión liviana). */
   setMax(max: number): void {
     this.max = max;
     if (this.pixelRatio > max) {
@@ -95,9 +76,9 @@ export class AdaptiveResolution {
     }
   }
 
-  /** Llamar una vez por cuadro con el dt real (s). Devuelve true si cambió la resolución. */
+  /** `dt`, en s, es el real: sin el tope que lleva el de la simulación. */
   tick(dt: number): boolean {
-    if (dt <= 0 || dt > 0.5) return false; // pestaña en segundo plano, pausas
+    if (dt <= 0 || dt > 0.5) return false; // Pestaña en segundo plano o pausa.
     if (this.warmup > 0) {
       this.warmup -= dt;
       return false;
@@ -137,9 +118,8 @@ export class AdaptiveResolution {
 }
 
 /**
- * Las sombras solo se recalculan cuando algo que proyecta sombra cambió (posición, geometría o
- * visibilidad). Mover la cámara no cambia el mapa de sombras: así se ahorra dibujar la escena
- * dos veces por cuadro.
+ * Mover la cámara no cambia el mapa de sombras: recalcularlo solo si se movió algo que proyecta sombra ahorra dibujar
+ * la escena dos veces por cuadro.
  */
 export class ShadowInvalidator {
   private last = NaN;
@@ -155,10 +135,7 @@ export class ShadowInvalidator {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /**
-   * Llamar antes de renderizar (con las matrices del mundo actualizadas). Lo oculto no cuenta, tampoco dentro de un
-   * grupo oculto (la bandeja, un puente quitado): mostrarlo u ocultarlo cambia la cuenta y regenera las sombras.
-   */
+  /** Lo oculto no cuenta, tampoco dentro de un grupo oculto: mostrarlo u ocultarlo cambia la suma. */
   check(): void {
     let h = 0;
     let i = 1;

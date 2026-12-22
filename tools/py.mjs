@@ -1,4 +1,3 @@
-// Ejecuta un script de Python con el intérprete del venv del proyecto (.venv), en modo aislado (-I).
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

@@ -9,12 +9,7 @@ type Pt = BodePoint & { id: number };
 
 const comma = (x: number, dec: number) => x.toFixed(dec).replace(".", ",").replace("-", "−");
 
-/**
- * Tarjeta «Diagrama de Bode» del cuaderno: el alumno anota la frecuencia, el Vpp de CH1 y de CH2 y la
- * fase (o los toma de las mediciones del osciloscopio), y ve sus puntos en dB y grados. Con «Ver valores
- * teóricos» se agrega la curva del análisis AC con los valores nominales. Los puntos sobreviven a los
- * re-render del panel y se borran al cambiar de ejercicio.
- */
+/** Sobrevive a los render del panel, con sus puntos. */
 export class BodeCard {
   private pts: Pt[] = [];
   private seq = 1;
@@ -49,7 +44,6 @@ export class BodeCard {
         </div>`;
   }
 
-  /** Engancha la tarjeta recién armada por el panel (o nada si el circuito no la tiene). */
   mount(el: HTMLElement | null, theory: boolean): void {
     this.el = el;
     this.theory = theory;
@@ -59,7 +53,7 @@ export class BodeCard {
     el.querySelectorAll<HTMLInputElement>(".bd-in input").forEach((inp) =>
       inp.addEventListener("keydown", (e) => {
         if (e.key === "Enter") this.add();
-        e.stopPropagation(); // que el Espacio o las letras no disparen los atajos de la mesa
+        e.stopPropagation(); // Para que el Espacio y las letras no disparen los atajos de la mesa.
       }),
     );
     this.draw();
@@ -74,7 +68,6 @@ export class BodeCard {
     return this.el!.querySelector<HTMLInputElement>(`#${id}`)!;
   }
 
-  /** Copia a los campos lo que muestra el osciloscopio: la frecuencia del generador, los Vpp y la fase. */
   private take(): void {
     const b = this.bench;
     const [m1, m2] = b.scope.measures;

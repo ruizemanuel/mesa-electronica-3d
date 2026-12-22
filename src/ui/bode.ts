@@ -2,11 +2,6 @@ import type { BodePoint } from "../sim/bode";
 import { formatFreq } from "../sim/fgen";
 import { niceTicks } from "./ivcurve";
 
-/**
- * Diagrama de Bode en SVG: ganancia (dB) arriba y fase (°) abajo, con la frecuencia en escala
- * logarítmica compartida. Los puntos medidos van unidos por una línea fina; la curva teórica (opcional)
- * va punteada, como en la curva I-V.
- */
 const W = 360;
 const H = 300;
 const M = { l: 44, r: 14 };
@@ -20,7 +15,6 @@ const GRID = "#2a2e35";
 
 const num = (x: number, dec = 0) => x.toFixed(dec).replace(".", ",").replace("-", "−").replace(/^−0(,0+)?$/, "0$1");
 
-/** Marcas del eje de frecuencia: cada década con su nombre (100, 1 k, 10 k) y el 2 y el 5 de cada una. */
 export function freqTicks(lo: number, hi: number): { f: number; label: string }[] {
   const out: { f: number; label: string }[] = [];
   for (let e = Math.floor(Math.log10(lo)); 10 ** e <= hi * 1.0001; e++) {

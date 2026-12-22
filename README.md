@@ -13,6 +13,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5173
 pnpm test         # tests de la física (MNA, transitorio, AC, diodos, capacitores, instrumentos, térmica, fusibles) y de la corrección de ejercicios, del armado libre y de los links de prácticos
 pnpm build
+pnpm check:comments [ref]   # ¿cambiaron solo comentarios o tipos contra ref (HEAD si no se da)? Sale con 0 si es así, con 1 si cambió el código y con 2 si no pudo comprobarlo; no mira los .css ni los .py
 ```
 
 Los GLB ya convertidos y comprimidos están en `public/models/` (5,7 MB en total). Para regenerarlos o agregar otros assets:
@@ -24,6 +25,8 @@ pnpm assets:fetch     # baja de Hugging Face los assets de tools/assets.json (~5
 pnpm assets:convert   # USD -> GLB crudo con texturas reducidas, en .cache/glb/ (~26 MB)
 pnpm assets:optimize  # meshopt + texturas WebP, en public/models/ (~5,7 MB + versión liviana de la mesa)
 ```
+
+Los tres aceptan los ids de los assets a procesar (`pnpm assets:convert lamp_table_bedside_a01`); sin ids, van todos.
 
 La compresión usa [glTF Transform](https://gltf-transform.dev) y three.js la decodifica con `MeshoptDecoder`, sin archivos wasm aparte. La geometría de escritorio no se simplifica. Para celulares se genera además `furniture_workbench_standard_e01.lite.glb`: la chapa perforada pasa de 371 mil a 73 mil triángulos, con normales planas recalculadas (el USD trae los bordes de los agujeros suavizados y, sin eso, la simplificación deja un sombreado en estrella).
 
@@ -53,10 +56,13 @@ pnpm record:led              # -> media/led.mp4: clip de 11 s del LED que se que
 pnpm record:osc              # -> media/osciloscopio.mp4: clip de 18 s del filtro RC con barrido de frecuencia
 pnpm record:bjt              # -> media/transistores.mp4: clip de 21 s del emisor común (ganancia, recorte y AUTOSET)
 pnpm record:novedades        # -> media/novedades.mp4: clip de 39 s de la v0.5.0 (un ejercicio corregido y el emisor común)
+pnpm record:armado           # -> media/armado.mp4: clip de 34 s de la v0.6.0 (armado libre y práctico compartido)
 node tools/record-showcase.mjs --url tu-dominio.app   # texto de la placa final
 ```
 
-La imagen de vista previa del link (`public/og.jpg`, 1200×630) también sale de la escena real: con `pnpm dev` corriendo, `node tools/og-image.mjs` la regenera.
+Cualquiera acepta además `--preview`, `--app <url>` (otra dirección de la app, con `?capture`), `--out`, `--fps` y `--chrome <ruta>`.
+
+La imagen de vista previa del link (`public/og.jpg`, 1200×630) también sale de la escena real: con `pnpm dev` corriendo, `node tools/og-image.mjs` la regenera; con `OG_CAM='[[x,y,z],[tx,ty,tz]]'` se prueba otra cámara (posición y punto al que mira, en metros) sin tocar el código.
 
 ## Qué se simula (y con qué precisión)
 

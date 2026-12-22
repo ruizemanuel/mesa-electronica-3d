@@ -26,7 +26,7 @@ body {
 #app {
   display: flex;
   height: 100vh;
-  /* en celulares, 100vh no descuenta la barra del navegador */
+  /* En celulares, 100vh no descuenta la barra del navegador. */
   height: 100dvh;
 }
 #viewport {
@@ -145,7 +145,6 @@ button:hover {
   border-color: #3c424b;
   background: #252930;
 }
-/* foco visible al navegar con el teclado (no al tocar o hacer clic) */
 #panel button:focus-visible,
 #panel select:focus-visible,
 #panel input:focus-visible,
@@ -329,7 +328,6 @@ button.output.on {
 .part.selected {
   border-color: var(--accent);
 }
-/* símbolo del componente: LED (círculo del color de su luz) o diodo axial (cuerpo negro con banda) */
 .dsym {
   width: 26px;
   height: 12px;
@@ -345,7 +343,6 @@ button.output.on {
   background: radial-gradient(circle at 40% 35%, #fff8 0 18%, var(--c) 45%);
   border-color: color-mix(in srgb, var(--c) 60%, #000);
 }
-/* TO-92 visto de frente (negro, con la cara plana) y potenciómetro de 9 mm (cuerpo azul con su eje) */
 .qsym {
   width: 11px;
   height: 14px;
@@ -704,7 +701,7 @@ table.theory td span {
   }
   #panel {
     width: 100%;
-    /* sin min-height: 0 el panel no se achica y la parte de abajo queda inalcanzable */
+    /* Sin min-height: 0, el panel no se achica y la parte de abajo queda inalcanzable. */
     flex: 1;
     min-height: 0;
     overscroll-behavior: contain;
@@ -721,7 +718,6 @@ table.theory td span {
   }
 }
 
-/* celular acostado: panel más angosto para que la mesa tenga lugar */
 @media (max-height: 520px) and (orientation: landscape) {
   #panel {
     width: 320px;
@@ -732,7 +728,6 @@ table.theory td span {
   }
 }
 
-/* pantallas táctiles: sin atajos de teclado, controles más grandes */
 @media (hover: none) and (pointer: coarse) {
   kbd {
     display: none;
@@ -756,7 +751,6 @@ table.theory td span {
   }
 }
 
-/* ---------------------------------------------------------------- modo ejercicio */
 .seg.mode {
   margin: 10px 0 0;
 }
@@ -776,7 +770,6 @@ table.theory td span {
 #copyFree {
   margin-top: 8px;
 }
-/* la sección «Armado»: título, consignas, botones y los dos links */
 .free-gap {
   margin-top: 10px;
 }
@@ -822,14 +815,13 @@ a.btn:hover {
 .free-help {
   margin: 12px 0 0;
 }
-/* el botón de un aviso (por ejemplo «Volver a…»): el contenedor de avisos no recibe clics, el botón sí */
+/* #toasts no recibe clics; el botón de un aviso, sí. */
 .toast button.toast-act {
   pointer-events: auto;
   margin-left: 8px;
   padding: 2px 10px;
   font-size: 12px;
 }
-/* el valor tapado: la cinta de papel que pone el docente */
 .tape {
   font-size: 11px;
   color: #3b3220;
@@ -995,7 +987,6 @@ button.link {
   color: #c9ced6;
 }
 
-/* ---------------------------------------------------------------- generador y osciloscopio */
 .readout.gen {
   font-size: 17px;
   color: #ffd7a0;
@@ -1146,7 +1137,6 @@ table.analysis td:first-child {
   color: var(--muted);
 }
 
-/* mira para apuntar las puntas con el dedo (va por encima del dedo, que tapa el agujero) */
 .aim {
   position: fixed;
   left: 0;
@@ -1162,7 +1152,6 @@ table.analysis td:first-child {
   display: block;
 }
 
-/* ------------------------------------------------------------------ modo captura (video) */
 body.capture *,
 body.capture *::before,
 body.capture *::after {

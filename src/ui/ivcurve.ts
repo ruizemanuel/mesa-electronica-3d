@@ -1,22 +1,19 @@
 import { DIODE_MODELS, diodeParams, ifAt, type DiodeType } from "../sim/diode";
 import { formatSI } from "../sim/resistor";
 
-/** Un punto de la curva armado con dos lecturas del cuaderno. */
 export interface IvPoint {
   id: number;
-  /** Componente medido (el color de la serie sigue al componente, no al orden). */
   type: DiodeType;
-  /** Tensión en el diodo (V) y corriente (A). */
+  /** En V; `i`, en A. */
   v: number;
   i: number;
-  /** Números de las anotaciones de donde salió. */
+  /** Las anotaciones de donde salió: «#3 y #5». */
   from: string;
 }
 
 /**
- * Series del gráfico: los tres primeros colores de la paleta categórica de referencia (versión para
- * fondo oscuro), validados de a pares también para dispersión. Cada serie tiene además su forma
- * de marcador y una etiqueta directa, así no depende solo del color.
+ * Los tres primeros colores de una paleta categórica para fondo oscuro, validados de a pares. Cada serie lleva además
+ * su forma y su etiqueta, para no depender solo del color.
  */
 export const IV_SLOTS = [
   { color: "#3987e5", shape: "circle" },
@@ -34,19 +31,18 @@ export const DIODE_LABEL: Record<DiodeType, string> = {
   "BZX79-C5V1": "Zener 5,1 V",
 };
 
-/** Nombre de un diodo; en modo ejercicio (`hidden`), el zener sin su tensión (que es lo que se mide). */
+/** Con los valores tapados, el zener va sin su tensión: es lo que se mide. */
 export function diodeLabel(t: DiodeType, hidden: boolean): string {
   return hidden && t === "BZX79-C5V1" ? "Zener (tensión tapada)" : DIODE_LABEL[t];
 }
 
-/** Opción del selector de tipo, con lo que distingue a cada uno: rectificador, LED de 5 mm o zener de vidrio. */
 export function diodeOptionLabel(t: DiodeType): string {
   if (t === "1N4007") return "1N4007 (rectificador)";
   if (t === "BZX79-C5V1") return `${DIODE_LABEL[t]} (vidrio)`;
   return `${DIODE_LABEL[t]} 5 mm`;
 }
 
-/** Marcas de escala "lindas" (1, 2, 2,5, 5 × 10ⁿ) que cubren [min, max]. */
+/** Cubren [min, max]: la primera y la última son los extremos del eje. */
 export function niceTicks(min: number, max: number, target = 5): number[] {
   const span = Math.max(1e-12, max - min);
   const raw = span / target;
@@ -58,7 +54,6 @@ export function niceTicks(min: number, max: number, target = 5): number[] {
   return out;
 }
 
-/** Series en orden de aparición, con su lugar fijo en la paleta. */
 export function ivSeries(points: IvPoint[]): { type: DiodeType; slot: number; points: IvPoint[] }[] {
   const order: DiodeType[] = [];
   for (const p of points) if (!order.includes(p.type)) order.push(p.type);
@@ -82,7 +77,6 @@ export function marker(shape: string, x: number, y: number, color: string): stri
   return `<circle cx="${x}" cy="${y}" r="4.5" fill="${color}" ${ring}/>`;
 }
 
-/** Leyenda HTML (solo con dos o más series). */
 export function ivLegend(points: IvPoint[]): string {
   const series = ivSeries(points);
   if (series.length < 2) return "";
@@ -94,7 +88,6 @@ export function ivLegend(points: IvPoint[]): string {
     .join("");
 }
 
-/** Gráfico I-V en SVG: puntos medidos unidos por una línea fina y, opcional, la curva del modelo nominal. */
 export function ivChartSvg(points: IvPoint[], showTheory: boolean): string {
   const series = ivSeries(points);
   const vs = points.map((p) => p.v);
@@ -150,7 +143,6 @@ export function ivChartSvg(points: IvPoint[], showTheory: boolean): string {
       const y = Y(p.i * 1e3);
       g += `<g class="iv-pt">${marker(s.shape, x, y, s.color)}<circle cx="${x}" cy="${y}" r="10" fill="transparent"><title>${DIODE_LABEL[type]}: ${formatSI(p.v, "V", 4)} · ${formatSI(p.i, "A", 3)} (${p.from})</title></circle></g>`;
     }
-    // etiqueta directa junto al último punto
     const last = ps[ps.length - 1];
     const lx = Math.min(W - M.r - 4, X(last.v) - 8);
     const ly = Math.max(M.t + 10, Y(last.i * 1e3) - 9);

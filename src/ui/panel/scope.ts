@@ -13,8 +13,6 @@ export class ScopeCard {
 
   constructor(private readonly ctx: PanelCtx) {}
 
-  // ---------------------------------------------------------------- osciloscopio
-
   html(): string {
     const vdivOpts = VDIVS.map((v) => `<option value="${v}">${fmtDiv(v, "V")}/div</option>`).join("");
     const chRow = (c: 0 | 1) => `
@@ -114,7 +112,6 @@ export class ScopeCard {
     this.mountScopeScreen(canvas);
   }
 
-  /** Pone la pantalla del osciloscopio en el panel y permite arrastrar los cursores sobre ella. */
   private mountScopeScreen(cv: HTMLCanvasElement | null): void {
     const slot = this.els.scopeScreen;
     if (!slot || !cv) return;
@@ -147,7 +144,7 @@ export class ScopeCard {
     cv.addEventListener("pointercancel", end);
   }
 
-  /** Mueve el cursor que se está arrastrando (fracción de la cuadrícula). */
+  /** `f`, en fracción de la cuadrícula y desde la esquina de abajo a la izquierda. */
   moveCursor(f: { x: number; y: number }, which: 0 | 1 | null = this.dragCursor): void {
     const s = this.ctx.bench.scope;
     if (which === null || s.cursor.mode === "off") return;

@@ -28,13 +28,6 @@ import {
   type TrayBin,
 } from "./sim/freebuild";
 
-/**
- * Editor del armado libre: lo que se tiene en la mano, los clics sobre el protoboard y la pila de deshacer. La
- * física y el modelo de edición son de src/sim (`freebuild`, `Bench.editCircuit`); acá solo se decide qué edición
- * sale de cada clic y se la aplica al banco y a la escena. No toca el DOM: main.ts le pasa los agujeros apuntados.
- */
-
-/** Lo que se tiene en la mano: una pieza de la bandeja, una pieza o un puente tomados de la mesa, o una pinza del generador. */
 export type Hold =
   | { kind: "bin"; bin: TrayBin; first: string | null }
   | { kind: "move"; id: string; before: FreeCircuit; first: string | null }
@@ -45,19 +38,16 @@ export interface EditorHost {
   bb: Breadboard3D;
   tray: Tray3D;
   toast(html: string, kind?: "info" | "bad" | "ok"): void;
-  /** Se llama después de cada edición aplicada (main reconstruye, re-renderiza y sincroniza la URL). */
   changed(fc: FreeCircuit): void;
   hidden(): boolean;
 }
 
-/** Cuántas ediciones recuerda Ctrl+Z (las más viejas se olvidan primero). */
 export const UNDO_MAX = 50;
 
 const OUTSIDE = "Fuera del protoboard.";
-/** Agujeros de relleno para pedirle a `defaultPart` solo el id que va a tener la pieza. */
+/** Para pedirle a `defaultPart` solo el id: los agujeros no se usan. */
 const NO_HOLES = ["", "", ""];
 
-/** Cartel de un agujero: el riel o el agujero con su tira. */
 export function holeLabel(hole: string): string {
   const net = netOfHole(hole);
   if (net.startsWith("R")) {
@@ -67,13 +57,11 @@ export function holeLabel(hole: string): string {
   return `Agujero <b>${hole}</b> · tira ${stripName(hole)}`;
 }
 
-/** Forma del fantasma de una pieza ya colocada (el LED tiene la suya; el zener usa la del diodo). */
 function binOf(p: PartDef): TrayBin {
   if (p.kind === "diode") return p.type.startsWith("led") ? "led" : "diode";
   return p.kind;
 }
 
-/** Nombres de las dos patas, en el orden en que se clavan. */
 function legNames(kind: PartDef["kind"] | "jumper", electrolytic = false): [string, string] {
   if (kind === "diode") return ["ánodo", "cátodo"];
   if (kind === "jumper") return ["una punta", "la otra punta"];
@@ -81,10 +69,7 @@ function legNames(kind: PartDef["kind"] | "jumper", electrolytic = false): [stri
   return ["primera pata", "segunda pata"];
 }
 
-/**
- * La misma pieza en otros agujeros. Las de dos patas van en el orden en que se clavan (a y b, ánodo y cátodo); el
- * TO-92 y el pote conservan su orientación: la pata que estaba en la columna menor va al primero de los tres.
- */
+/** El TO-92 y el pote conservan su orientación: la pata que estaba en la columna menor va al primer agujero. */
 function withLegs(p: PartDef, holes: string[]): PartDef {
   const q = structuredClone(p);
   if (q.kind === "diode") q.legs = { a: holes[0], k: holes[1] };
@@ -97,28 +82,23 @@ function withLegs(p: PartDef, holes: string[]): PartDef {
   return q;
 }
 
-/** Lo que hay en la mano, para el cartel y el fantasma. */
 interface Held {
-  /** Id de la pieza o del puente (el que va a tener, si sale de la bandeja); "" para una pinza. */
   id: string;
-  /** Forma del fantasma; null para una pinza, que solo marca el agujero. */
   bin: TrayBin | null;
   legs: 1 | 2 | 3;
   names: [string, string];
   jumper: boolean;
-  /** La pieza que se está moviendo (con sus valores), o null si sale de la bandeja o es un puente o una pinza. */
   part: PartDef | null;
 }
 
 export class Editor {
-  /** El circuito libre que está en el banco (durante un "move" o un "gen", sin lo que se tiene en la mano). */
+  /** Con algo tomado de la mesa, el circuito sin eso: el de antes está en `hold.before`. */
   fc: FreeCircuit | null = null;
   hold: Hold | null = null;
   private on = false;
   private readonly undoStack: FreeCircuit[] = [];
-  /** Cursor de cada pote antes de una edición (se reusa: `setFc` lo devuelve a los potes que siguen). */
   private readonly cursors = new Map<string, number>();
-  // lo calculado para el agujero apuntado: se rehace solo si cambian el agujero, lo que hay en la mano o el circuito
+  // Lo último que calculó `see`, que corre con cada movimiento del puntero: sin cambios no recalcula ni aloca.
   private seenHole: string | null = null;
   private seenHold: Hold | null = null;
   private seenFc: FreeCircuit | null = null;
@@ -131,19 +111,17 @@ export class Editor {
   get active(): boolean {
     return this.on;
   }
-  /** Ediciones que se pueden deshacer. */
   get undoDepth(): number {
     return this.undoStack.length;
   }
-  /** ¿Hace algo `undo`? Sí con pasos apilados o con una pieza o una pinza tomada de la mesa (la devuelve a su lugar). */
+  /** Con algo tomado de la mesa, `undo` lo devuelve a su lugar. */
   get canUndo(): boolean {
     return this.undoStack.length > 0 || (this.hold !== null && this.hold.kind !== "bin");
   }
 
-  /** Arma el circuito libre desde cero en el banco (instrumentos incluidos), muestra la bandeja y avisa. */
   start(fc: FreeCircuit): void {
     this.cancel();
-    // otro circuito: sus piezas pueden tener los mismos ids y muestras con otra semilla, así que no se mezclan
+    // Otro circuito puede repetir los ids con muestras de otra semilla: deshacer los mezclaría.
     if (fc !== this.fc) this.undoStack.length = 0;
     this.fc = fc;
     this.on = true;
@@ -154,7 +132,6 @@ export class Editor {
     this.host.changed(fc);
   }
 
-  /** Sale del armado libre: suelta lo que tenga, guarda el estado de la mesa en el circuito y oculta la bandeja. */
   stop(): void {
     if (!this.on) return;
     this.cancel();
@@ -165,10 +142,9 @@ export class Editor {
   }
 
   /**
-   * Una edición calculada sobre el circuito, que se apila para deshacer (máx. `UNDO_MAX`): con algo tomado de la mesa,
-   * primero lo devuelve a su lugar (como Esc). `fn` recibe el circuito con el cursor de cada pote donde está en la mesa
-   * (una pieza nueva sale con él) y devuelve ese mismo objeto si no cambia nada. Es la única forma de editar desde
-   * afuera: así nada apila una edición con una pieza o una pinza en la mano.
+   * La única forma de editar desde afuera: lo tomado de la mesa vuelve antes a su lugar, como con Esc, y así nada
+   * apila una edición con algo en la mano. `fn` recibe el cursor de cada pote como está en la mesa y devuelve el
+   * mismo objeto si no cambia nada.
    */
   edit(fn: (fc: FreeCircuit) => FreeCircuit): void {
     if (!this.on || !this.fc) return;
@@ -180,7 +156,6 @@ export class Editor {
     this.setFc(next);
   }
 
-  /** Deshace la última edición. Con una pieza o una pinza tomada de la mesa, solo la devuelve a su lugar. */
   undo(): void {
     if (!this.on) return;
     if (this.hold && this.hold.kind !== "bin") {
@@ -192,10 +167,9 @@ export class Editor {
   }
 
   /**
-   * Título, consignas y si los valores van tapados al compartir. No son una edición del protoboard: no apilan deshacer
-   * ni reconstruyen la mesa, y valen para todo lo que se guardó para volver (si no, Ctrl+Z devolvería el título de
-   * antes). Por eso se cambian en el lugar, en el circuito, en la pila y en lo tomado de la mesa: así los objetos
-   * siguen siendo los mismos y `discard` sigue reconociendo una pinza en reposo (`before === fc`).
+   * No apila deshacer ni reconstruye la mesa, y vale para todo lo guardado para volver: si no, Ctrl+Z devolvería el
+   * título viejo. Los objetos se cambian en el lugar porque `discard` reconoce una pinza en reposo por identidad
+   * (`before === fc`).
    */
   setMeta(m: { title?: string; tasks?: string[]; hidden?: boolean }): void {
     const fc = this.fc;
@@ -211,14 +185,12 @@ export class Editor {
     if (this.hold && this.hold.kind !== "bin") put(this.hold.before);
   }
 
-  /** Toma una pieza de un compartimento de la bandeja (no cambia el circuito). */
   pickBin(bin: TrayBin): void {
     if (!this.on) return;
     this.cancel();
     this.hold = { kind: "bin", bin, first: null };
   }
 
-  /** Toma de la mesa una pieza, un puente o una pinza ("gen+" / "gen-"): sale del circuito sin apilar deshacer. */
   pickPlaced(id: string): void {
     if (id === "gen+" || id === "gen-") {
       this.pickGen(id === "gen+" ? "pos" : "neg");
@@ -232,7 +204,6 @@ export class Editor {
     this.setFc(removeItem(fc, id));
   }
 
-  /** Toma una pinza del generador, clavada o en reposo sobre la mesa. */
   pickGen(which: "pos" | "neg"): void {
     if (!this.on || !this.fc) return;
     this.cancel();
@@ -241,12 +212,10 @@ export class Editor {
     if (fc.def.gen?.[which]) this.setFc(setGenClip(fc, which, null));
   }
 
-  /** El agujero bajo el puntero (null si no hay ninguno): mueve el fantasma. Sin cambios, no aloca nada. */
   hover(hole: string | null): void {
     this.see(hole);
   }
 
-  /** Clic con algo en la mano: clava una pata, la pieza entera o la pinza, o avisa por qué no se puede. */
   click(hole: string | null): void {
     const h = this.hold;
     const fc = this.fc;
@@ -274,7 +243,6 @@ export class Editor {
     this.setFc(next);
   }
 
-  /** Esc: lo tomado de la mesa vuelve a donde estaba (sin apilar deshacer); lo de la bandeja se suelta. */
   cancel(): void {
     const h = this.hold;
     if (!h) return;
@@ -283,7 +251,6 @@ export class Editor {
     if (h.kind !== "bin") this.setFc(h.before);
   }
 
-  /** Supr o clic en la bandeja: lo de la bandeja se suelta; lo tomado de la mesa queda fuera del circuito (Ctrl+Z lo trae). */
   discard(): void {
     const h = this.hold;
     if (!h) return;
@@ -294,7 +261,6 @@ export class Editor {
     this.host.changed(this.fc!);
   }
 
-  /** Cartel para el agujero apuntado con algo en la mano: qué hace el clic o por qué no se puede ("" sin nada en la mano). */
   label(hole: string | null): string {
     if (!this.hold) return "";
     this.see(hole);
@@ -304,13 +270,12 @@ export class Editor {
   setValue(id: string, v: PartValue): void {
     this.edit((fc) => {
       const next = setPartValue(fc, id, v);
-      // `setPartValue` devuelve una copia aunque no cambie nada: sin cambios no hay paso de deshacer ni reconstrucción
+      // `setPartValue` devuelve una copia aunque no cambie nada: sin cambios no hay paso de deshacer ni reconstrucción.
       const was = fc.def.parts.find((p) => p.id === id);
       const now = next.def.parts.find((p) => p.id === id);
       return JSON.stringify(was) === JSON.stringify(now) ? fc : next;
     });
   }
-  /** Otra muestra del lote: mismos valores nominales, otros reales. */
   replace(id: string): void {
     this.edit((fc) => replacePart(fc, id));
   }
@@ -321,28 +286,23 @@ export class Editor {
     this.edit((fc) => removeItem(fc, id));
   }
 
-  // ---------------------------------------------------------------- interno
-
   private push(prev: FreeCircuit): void {
     this.undoStack.push(prev);
     if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
   }
 
-  /**
-   * Pone `next` en el banco y en la escena sin tocar la pila de deshacer. Con una pieza de la bandeja a medio clavar,
-   * si su primera pata quedó en un agujero que ahora no se puede usar (un deshacer volvió a ocupar ese agujero), la
-   * pieza queda sin clavar: si no, cada clic fallaría con el mismo aviso hasta soltarla con Esc.
-   */
   private setFc(next: FreeCircuit): void {
     if (next === this.fc) return;
     this.fc = next;
     const h = this.hold;
+    // Un deshacer puede ocupar el agujero de la primera pata ya clavada: si la pieza no quedara sin clavar, cada clic
+    // fallaría con el mismo aviso hasta soltarla con Esc.
     if (h?.kind === "bin" && h.first !== null && checkPlacement(next.def, [h.first], undefined, { jumper: h.bin === "jumper" }) !== null) {
       this.hold = { ...h, first: null };
     }
     const b = this.host.bench;
-    // el cursor es de la mesa (rueda o panel), como un puente quitado: un pote que sigue en el circuito lo conserva
-    // aunque `editCircuit` lo cambie por otro objeto (otro valor, otra muestra, o el de antes al deshacer)
+    // El cursor es de la mesa, como un puente quitado: un pote que sigue en el circuito lo conserva aunque
+    // `editCircuit` lo cambie por otro objeto (otro valor, otra muestra, o el de antes al deshacer).
     this.cursors.clear();
     for (const [id, pot] of b.pots) this.cursors.set(id, pot.pos);
     b.editCircuit(next.def);
@@ -350,17 +310,16 @@ export class Editor {
       const pos = this.cursors.get(id);
       if (pos !== undefined) pot.pos = pos;
     }
-    // editCircuit no reinicia la ventana del multímetro: sin esto la lectura quedaría vieja
+    // `editCircuit` no reinicia la ventana del multímetro: sin esto la lectura quedaría vieja.
     b.refreshDmm();
     this.host.bb.build(b.circuit, b, this.host.hidden());
     this.host.changed(next);
   }
 
   /**
-   * El circuito con el cursor de cada pote y (si `jumpers`) los puentes puestos o quitados como están en el banco: eso
-   * se cambia desde el panel o la rueda y no pasa por el circuito. Lo que se apila o se guarda para volver tiene que
-   * llevarlo, si no un puente quitado volvería puesto. La base de una edición lleva solo los cursores: los puentes del
-   * circuito siguen diciendo cómo se armó (las pistas comparan contra eso). Sin diferencias devuelve `fc` mismo.
+   * El cursor de los potes y los puentes quitados se cambian en la mesa sin pasar por el circuito: lo que se guarda
+   * para volver tiene que llevarlos. La base de una edición lleva solo los cursores, porque las pistas comparan los
+   * puentes contra cómo se armó el circuito. Sin diferencias devuelve `fc` mismo.
    */
   private withLive(fc: FreeCircuit, jumpers = true): FreeCircuit {
     const b = this.host.bench;
@@ -404,20 +363,14 @@ export class Editor {
     return { id: p.id, bin: binOf(p), legs: three ? 3 : 2, names: legNames(p.kind, electrolytic), jumper: false, part: p };
   }
 
-  /** Los agujeros de una pieza de tres patas con la izquierda en `hole`: el TO-92 en columnas seguidas, el pote en n, n+2 y n+4. */
   private legHolesFor(held: Held, hole: string): string[] | null {
     return held.bin === "pot" ? potLegHoles(hole) : threeLegHoles(hole);
   }
 
-  /** La pieza de tres patas que quedaría con la pata izquierda en `three[0]`. */
   private threeLegPart(h: Hold, fc: FreeCircuit, held: Held, three: string[]): PartDef {
     return held.part ? withLegs(held.part, three) : defaultPart(fc, (h as { bin: "bjt" | "pot" }).bin, three);
   }
 
-  /**
-   * Calcula, para el agujero apuntado, si el clic se puede hacer (`seenMsg`), si clava la primera pata
-   * (`seenFirst`), el cartel y el fantasma. Si no cambiaron el agujero, la mano ni el circuito, no hace nada.
-   */
   private see(hole: string | null): void {
     const h = this.hold;
     const fc = this.fc;
@@ -474,7 +427,6 @@ export class Editor {
     this.host.bb.showMarker(hole);
   }
 
-  /** La edición que sale de clavar lo que hay en la mano (tira el aviso si no se puede). */
   private place(h: Hold, fc: FreeCircuit, hole: string): FreeCircuit {
     if (h.kind === "gen") return setGenClip(fc, h.which, hole);
     const held = this.held(h, fc);
@@ -488,10 +440,7 @@ export class Editor {
   }
 }
 
-/**
- * Vuelve a clavar una pieza o un puente que se estaba moviendo, en el mismo lugar de la lista (el panel no cambia de
- * orden). La pieza conserva id, valores y muestra; el puente, su id, y recalcula color y arco, y queda puesto.
- */
+/** En el mismo lugar de la lista, para que el panel no cambie de orden. Un puente que estaba quitado queda puesto. */
 function placeMoved(fc: FreeCircuit, before: FreeCircuit, id: string, holes: string[]): FreeCircuit {
   const next = structuredClone(fc);
   const pi = before.def.parts.findIndex((p) => p.id === id);

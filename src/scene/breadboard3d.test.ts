@@ -13,10 +13,7 @@ import { buildPot, buildTo92, potKnobAngle } from "./semis3d";
 import { MM, disposeTree } from "./util";
 import { BENCH_TOP, VIEWS } from "./world";
 
-/**
- * Canvas de mentira para armar texturas sin DOM (los tests corren en Node): el contexto acepta cualquier llamada y
- * cualquier asignación y no dibuja nada. Alcanza para probar qué objetos se crean, se reusan y se liberan.
- */
+/** Los tests corren en Node, sin DOM: este canvas acepta cualquier llamada y no dibuja nada. */
 function stubCanvas(): void {
   const ctx: object = new Proxy(function () {}, { get: () => ctx, apply: () => ctx, set: () => true });
   vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) });
@@ -30,7 +27,7 @@ describe("cuerpo del resistor", () => {
     const uv = geo.getAttribute("uv");
     let maxErr = 0;
     for (let i = 0; i < pos.count; i++) {
-      const axial = (pos.getY(i) / MM + L / 2) / L; // 0 en un extremo, 1 en el otro
+      const axial = (pos.getY(i) / MM + L / 2) / L;
       maxErr = Math.max(maxErr, Math.abs(uv.getY(i) - axial));
     }
     expect(maxErr).toBeLessThan(1e-6);
@@ -42,11 +39,10 @@ describe("cuerpo del resistor", () => {
     const pos = geo.getAttribute("position");
     const uv = geo.getAttribute("uv");
     const nor = geo.getAttribute("normal");
-    // resistores a lo largo de las filas (en los dos sentidos) y a lo ancho del protoboard
     for (const dir of [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1)]) {
       const q = new THREE.Quaternion().setFromUnitVectors(up, dir);
       const sides = tapeLabels(dir).map((l) => {
-        // la normal real de la geometría en esa U, a mitad del cuerpo
+        // La normal sale de la geometría en esa U, no de la cuenta de `tapeLabels`.
         let best = -1;
         let bd = Infinity;
         for (let i = 0; i < pos.count; i++) {
@@ -58,14 +54,14 @@ describe("cuerpo del resistor", () => {
           }
         }
         const n = new THREE.Vector3(nor.getX(best), nor.getY(best), nor.getZ(best)).applyQuaternion(q);
-        expect(n.y).toBeGreaterThan(0.6); // mira hacia arriba, inclinada hacia un lado
+        expect(n.y).toBeGreaterThan(0.6); // Inclinada 45°: cos 45° ≈ 0,71.
         const h = n.setY(0).normalize();
-        // quien la mira desde ese lado lee de izquierda a derecha si el texto corre hacia su derecha
+        // Quien la mira desde ese lado lee de izquierda a derecha si el texto corre hacia su derecha.
         const right = h.clone().negate().cross(up);
         expect(right.dot(dir) >= 0).toBe(l.alongV);
         return { h, alongV: l.alongV };
       });
-      expect(sides[0].h.dot(sides[1].h)).toBeLessThan(-0.9); // una para cada lado
+      expect(sides[0].h.dot(sides[1].h)).toBeLessThan(-0.9);
       expect(sides[0].alongV).not.toBe(sides[1].alongV);
     }
   });
@@ -75,7 +71,6 @@ describe("cuerpo del resistor", () => {
       const { pos, width } = BAND_LAYOUT[n];
       expect(pos).toHaveLength(n);
       for (let i = 1; i < n; i++) expect(pos[i] - pos[i - 1]).toBeGreaterThan(width * 1.3);
-      // la banda de tolerancia queda separada del grupo de cifras
       expect(pos[n - 1] - pos[n - 2]).toBeGreaterThan(1.8 * (pos[1] - pos[0]));
       expect(pos[0] - width / 2).toBeGreaterThan(0.1);
       expect(pos[n - 1] + width / 2).toBeLessThan(0.9);
@@ -89,14 +84,13 @@ describe("LED de 5 mm", () => {
     expect(polylineLength(anode)).toBeGreaterThan(polylineLength(cathode) + 1);
     expect(anode[0][1]).toBe(cathode[0][1]);
     expect(anode[anode.length - 1][1]).toBe(cathode[cathode.length - 1][1]);
-    // ánodo a la izquierda (−X), cátodo a la derecha, separadas 2,54 mm
     expect(cathode[0][0] - anode[0][0]).toBeCloseTo(2.54, 6);
   });
 
   it("el brillo visual crece con la corriente y satura", () => {
     expect(glowOf(0)).toBe(0);
     expect(glowOf(-1)).toBe(0);
-    expect(glowOf(0.05)).toBeGreaterThan(0.15); // 1 mA de la prueba de diodos: se ve
+    expect(glowOf(0.05)).toBeGreaterThan(0.15); // 1 mA de la prueba de diodos: se ve.
     expect(glowOf(1)).toBeCloseTo(1, 6);
     expect(glowOf(100)).toBe(1.5);
   });
@@ -106,7 +100,6 @@ describe("Texturas cacheadas de las piezas", () => {
   beforeAll(stubCanvas);
   afterAll(() => vi.unstubAllGlobals());
 
-  /** Circuito libre con un resistor, un electrolítico y un potenciómetro, armado en un banco. */
   function bench(): Bench {
     let fc = emptyFree(1);
     fc = addPart(fc, defaultPart(fc, "resistor", ["5a", "9a"]));
@@ -117,7 +110,6 @@ describe("Texturas cacheadas de las piezas", () => {
     b.loadCircuit(fc.def);
     return b;
   }
-  /** La textura del mapa de la malla de la pieza `pick` cuya geometría es del tipo dado (null si no hay). */
   function mapOf(bb: Breadboard3D, pick: string, geometry: string): THREE.Texture | null {
     let out: THREE.Texture | null = null;
     bb.group.traverse((o) => {
@@ -155,9 +147,8 @@ describe("Texturas cacheadas de las piezas", () => {
     textures.forEach((t, i) => t.addEventListener("dispose", () => disposed.push(`textura ${i}`)));
     body!.geometry.addEventListener("dispose", () => disposed.push("geometría"));
     (body!.material as THREE.Material).addEventListener("dispose", () => disposed.push("material"));
-    bb.build(b.circuit, b); // libera lo de antes con disposeTree
+    bb.build(b.circuit, b);
     expect(disposed.sort()).toEqual(["geometría", "material"]);
-    // y liberar a mano un resistor suelto tampoco toca su textura
     const g = new THREE.Group();
     buildAxial(g, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.01, 0, 0), resistorDims(binPart("resistor").spec), resistorBodyGeometry, () => new THREE.MeshStandardMaterial({ map: textures[0] }));
     disposeTree(g);
@@ -171,7 +162,7 @@ describe("Texturas cacheadas de las piezas", () => {
     expect(bandTexture({ ...spec, nominal: 2200 }, false)).not.toBe(bandTexture(spec, false));
     expect(bandTexture({ ...spec, tolerance: 0.01 }, false)).not.toBe(bandTexture(spec, false));
     expect(bandTexture(spec, true)).not.toBe(bandTexture(spec, false));
-    expect(bandTexture({ ...spec, nominal: 2200 }, true)).toBe(bandTexture(spec, true)); // quemado, el color no se ve
+    expect(bandTexture({ ...spec, nominal: 2200 }, true)).toBe(bandTexture(spec, true)); // Quemado no se ve el color.
   });
 });
 
@@ -179,7 +170,7 @@ describe("Fantasma al colocar", () => {
   beforeAll(stubCanvas);
   afterAll(() => vi.unstubAllGlobals());
 
-  /** Mallas visibles del fantasma (ghostify les pone renderOrder 4). */
+  /** `ghostify` les pone renderOrder 4. */
   function ghostMeshes(bb: Breadboard3D): THREE.Mesh[] {
     const out: THREE.Mesh[] = [];
     bb.group.traverseVisible((o) => {
@@ -187,7 +178,7 @@ describe("Fantasma al colocar", () => {
     });
     return out;
   }
-  /** Caja exacta (por vértices) de las mallas visibles, sin las zonas de selección invisibles. */
+  /** Por vértices: la caja de `setFromObject` queda más grande en las mallas giradas. */
   function boxOf(meshes: THREE.Mesh[]): THREE.Box3 {
     const box = new THREE.Box3();
     const v = new THREE.Vector3();
@@ -207,7 +198,6 @@ describe("Fantasma al colocar", () => {
     });
     return out;
   }
-  /** La pieza armada directamente con su constructor en esos agujeros (lo que el fantasma tiene que copiar). */
   function direct(bb: Breadboard3D, bin: TrayBin, holes: string[]): THREE.Object3D {
     const p = holes.map((h) => bb.holeLocal(h));
     const g = new THREE.Group();
@@ -284,7 +274,6 @@ describe("Fantasma al colocar", () => {
     const pot = geometries(bb);
     bb.showGhost({ bin: "pot", holes: ["3a", "5a", "7a"], ok: true });
     for (const g of geometries(bb)) expect(pot.has(g)).toBe(true);
-    // volver al TO-92: el que ya estaba armado
     bb.showGhost({ bin: "bjt", holes: ["20j", "21j", "22j"], ok: true });
     for (const g of geometries(bb)) expect(to92.has(g)).toBe(true);
 
@@ -292,14 +281,13 @@ describe("Fantasma al colocar", () => {
     const r4 = geometries(bb);
     const disposed: THREE.BufferGeometry[] = [];
     for (const g of r4) g.addEventListener("dispose", () => disposed.push(g));
-    bb.showGhost({ bin: "resistor", holes: ["20c", "16c"], ok: true }); // mismo largo, otro lugar y al revés
+    bb.showGhost({ bin: "resistor", holes: ["20c", "16c"], ok: true });
     for (const g of geometries(bb)) expect(r4.has(g)).toBe(true);
     expect(disposed).toHaveLength(0);
-    bb.showGhost({ bin: "resistor", holes: ["10a", "16a"], ok: true }); // otro largo
+    bb.showGhost({ bin: "resistor", holes: ["10a", "16a"], ok: true });
     for (const g of geometries(bb)) expect(r4.has(g)).toBe(false);
     expect(disposed.length).toBe(r4.size);
 
-    // rojo o azul es solo el color del material: la malla es la misma
     const before = geometries(bb);
     bb.showGhost({ bin: "resistor", holes: ["10a", "16a"], ok: false });
     for (const g of geometries(bb)) expect(before.has(g)).toBe(true);
@@ -313,9 +301,8 @@ describe("Fantasma al colocar", () => {
 describe("Pote de 16 mm (WH148)", () => {
   beforeAll(stubCanvas);
   afterAll(() => vi.unstubAllGlobals());
-  /** Las patas en 14j, 16j y 18j, en el marco del protoboard. */
   const legs = (bb: Breadboard3D) => ["14j", "16j", "18j"].map((h) => bb.holeLocal(h)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
-  /** Caja exacta (por vértices) de un objeto, en el marco del pote: X a lo ancho, Y arriba (0 en el protoboard), Z hacia el eje. */
+  /** Por vértices, en el marco del pote: X a lo ancho, Y arriba desde el protoboard, Z hacia el eje. */
   function localBox(root: THREE.Object3D, obj: THREE.Object3D): THREE.Box3 {
     root.updateMatrixWorld(true);
     const inv = root.matrixWorld.clone().invert();
@@ -344,7 +331,7 @@ describe("Pote de 16 mm (WH148)", () => {
     expect(can).toBeDefined();
     const box = localBox(pot.group, can!);
     expect(Math.abs(box.max.x - box.min.x - POT_BODY.w * MM)).toBeLessThan(0.1 * MM);
-    expect(Math.abs((box.max.x + box.min.x) / 2)).toBeLessThan(0.05 * MM); // centrada en la pata del medio
+    expect(Math.abs((box.max.x + box.min.x) / 2)).toBeLessThan(0.05 * MM);
     expect(Math.abs(box.min.z + POT_BODY.back * MM)).toBeLessThan(0.1 * MM);
     expect(Math.abs(box.max.z - POT_BODY.front * MM)).toBeLessThan(0.1 * MM);
     expect(Math.abs(box.min.y - 4 * MM)).toBeLessThan(0.2 * MM);
@@ -380,15 +367,14 @@ describe("Pote de 16 mm (WH148)", () => {
     pot.group.updateMatrixWorld(true);
     const ray = new THREE.Raycaster();
     const down = new THREE.Vector3(0, -1, 0);
-    /** ¿Un rayo vertical, desde 5 cm arriba de `p`, toca alguna malla del pote (visible o de selección)? */
     const hits = (p: THREE.Vector3) => {
       ray.set(p.clone().setY(p.y + 50 * MM), down);
       return ray.intersectObject(pot.group, true).length > 0;
     };
-    // los agujeros de RB+ a dos columnas del cursor quedan delante de la carcasa y al costado de la tuerca
+    // Los agujeros de RB+ a dos columnas del cursor quedan delante de la carcasa y al costado de la tuerca.
     expect(hits(bb.holeLocal("RB+:14"))).toBe(false);
     expect(hits(bb.holeLocal("RB+:18"))).toBe(false);
-    // y se ven desde una cámara de frente, a 45°, centrada en el pote (como la vista Protoboard): el rayo pasa al costado del eje
+    // Desde una cámara de frente a 45°, como la vista Protoboard: el rayo pasa al costado del eje.
     for (const h of ["RB+:14", "RB+:18"]) {
       const hole = bb.holeLocal(h);
       const eye = new THREE.Vector3(w.x, hole.y + 120 * MM, hole.z + 120 * MM);
@@ -396,11 +382,9 @@ describe("Pote de 16 mm (WH148)", () => {
       const first = ray.intersectObject(pot.group, true)[0];
       expect(first && first.distance < eye.distanceTo(hole) - 0.5 * MM, h).toBeFalsy();
     }
-    // la mesa delante de la carcasa, a los costados del eje
     const front = w.clone().add(new THREE.Vector3(0, 0, (POT_BODY.front + 6) * MM));
     expect(hits(front.clone().add(new THREE.Vector3(7 * MM, 0, 0)))).toBe(false);
     expect(hits(front.clone().add(new THREE.Vector3(-7 * MM, 0, 0)))).toBe(false);
-    // el eje y la carcasa sí se seleccionan
     expect(hits(w.clone().add(new THREE.Vector3(0, 0, (POT_BODY.front + 13) * MM)))).toBe(true);
     expect(hits(w.clone().add(new THREE.Vector3(6 * MM, 0, 2 * MM)))).toBe(true);
   });
@@ -415,30 +399,28 @@ describe("Pote de 16 mm (WH148)", () => {
       const bench = new Bench();
       bench.loadCircuit(c.id);
       const bb = new Breadboard3D();
-      bb.group.position.set(-0.02, BENCH_TOP, 0.1); // donde lo pone main.ts
+      bb.group.position.set(-0.02, BENCH_TOP, 0.1); // Donde lo pone main.ts.
       bb.build(bench.circuit, bench);
       bb.group.updateMatrixWorld(true);
       const pots: THREE.Object3D[] = [];
       bb.group.traverse((o) => {
         if ((o as THREE.Mesh).isMesh && String(o.userData.pick).startsWith("pot:")) pots.push(o);
       });
-      /** ¿Se ve el agujero (medio milímetro arriba de la superficie), o lo tapa un pote? */
       const seen = (hole: string) => {
         const p = bb.holeWorld(hole).add(new THREE.Vector3(0, 0.5 * MM, 0));
         ray.set(eye, p.clone().sub(eye).normalize());
         return !ray.intersectObjects(pots, false).some((h) => h.distance < p.distanceTo(eye) - 0.3 * MM);
       };
       const potStrips = new Set(c.parts.filter((p) => p.kind === "pot").flatMap((p) => legHoles(p).map(stripName)));
-      // las patas de las piezas (menos los potes) y las puntas de los puentes que no van a la tira de una pata de pote
       for (const p of c.parts) if (p.kind !== "pot") for (const h of legHoles(p)) if (!seen(h)) hidden.push(`${c.id} ${p.id} ${h}`);
       for (const j of c.jumpers) for (const h of [j.a, j.b]) if (!potStrips.has(stripName(h)) && !seen(h)) hidden.push(`${c.id} ${j.id} ${h}`);
-      // las tiras de las patas quedan detrás de la carcasa: cada pata que se usa sale por puentes puestos a una tira que se ve
+      // Las tiras de las patas quedan detrás de la carcasa: cada pata que se usa sale por puentes a una tira que se ve.
       const used = [...c.parts.flatMap((p) => legHoles(p)), ...c.jumpers.flatMap((j) => [j.a, j.b])].map(stripName);
       for (const p of c.parts) {
         if (p.kind !== "pot") continue;
         for (const leg of legHoles(p)) {
           const strip = stripName(leg);
-          if (used.filter((x) => x === strip).length < 2) continue; // pata suelta
+          if (used.filter((x) => x === strip).length < 2) continue; // Pata suelta.
           const reach = new Set([strip]);
           for (let grew = true; grew; ) {
             grew = false;
@@ -469,7 +451,7 @@ describe("Pote de 16 mm (WH148)", () => {
     bb.syncPot(bench.pots.get("P1")!);
     const shaft = bb.group.getObjectByName("shaft")!;
     expect(shaft.rotation.z).toBeCloseTo(potKnobAngle(1), 9);
-    expect(shaft.rotation.z).toBeLessThan(0); // alrededor de +Z (hacia quien mira de frente): negativo es horario
+    expect(shaft.rotation.z).toBeLessThan(0); // Alrededor de +Z, hacia quien mira de frente: negativo es horario.
     expect(shaft.rotation.x).toBe(0);
     expect(shaft.rotation.y).toBe(0);
   });
@@ -485,7 +467,7 @@ describe("Potes: cuándo se rearman", () => {
     const bb = new Breadboard3D();
     bb.build(bench.circuit, bench);
     let group!: THREE.Object3D;
-    // el grupo de la pieza es el primero con ese id en el recorrido (sus hijos lo heredan)
+    // El grupo de la pieza es el primero con ese id en el recorrido: sus hijos lo heredan.
     bb.group.traverse((o) => {
       if (o.userData.pick === "pot:P1") group ??= o;
     });

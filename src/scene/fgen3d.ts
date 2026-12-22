@@ -3,11 +3,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { FunctionGenerator, WAVE_LABEL, formatFreq, type GenParam, type Wave } from "../sim/fgen";
 import { MM, canvasTexture, mmMapper, roundRect, shadows, std, tag, text, type BncPose, type CanvasTex } from "./util";
 
-/**
- * Generador de funciones DDS compacto a escala real (200 × 85 × 200 mm): pantalla TFT a color,
- * botones de forma de onda y de parámetro, perilla codificadora, OUTPUT con LED y BNC de 50 Ω.
- * Origen abajo al centro; el frente mira a +Z. Medidas en mm salvo indicación.
- */
+/** En mm. El origen va abajo al centro y el frente mira a +Z. */
 export const FGEN_W = 200;
 export const FGEN_H = 85;
 export const FGEN_D = 200;
@@ -32,13 +28,12 @@ const BTN: Record<GenButton, { x: number; y: number; w: number; h: number }> = {
 const KNOB = { x: 38, y: 6, r: 12 };
 const LED = { x: 76, y: 23 };
 const BNC = { x: 76, y: -16 };
-/** Largo de la ficha macho enchufada + su manguito desde el frente (mm): ahí nace el cable. */
+/** En mm desde el frente, hasta el final del manguito de la ficha: ahí nace el cable. */
 const PLUG_END = 31;
 
 const WAVE_OF: Partial<Record<GenButton, Wave>> = { SINE: "sine", SQUARE: "square", TRI: "triangle" };
 const PARAM_OF: Partial<Record<GenButton, GenParam>> = { FREQ: "freq", AMPL: "vpp", OFFSET: "offset" };
 
-/** Dibuja `periods` períodos de la forma de onda en el rectángulo dado. */
 function waveIcon(ctx: CanvasRenderingContext2D, w: Wave, x: number, y: number, wd: number, ht: number, periods: number, color: string, lw: number): void {
   ctx.save();
   ctx.strokeStyle = color;
@@ -55,7 +50,7 @@ function waveIcon(ctx: CanvasRenderingContext2D, w: Wave, x: number, y: number, 
     const py = y + ht / 2 - (v * ht) / 2;
     if (i === 0) ctx.moveTo(px, py);
     else {
-      // flancos verticales de la cuadrada
+      // Sin el punto extra, los flancos de la cuadrada saldrían inclinados.
       if (w === "square" && v !== prev) ctx.lineTo(px, y + ht / 2 - (prev * ht) / 2);
       ctx.lineTo(px, py);
     }
@@ -121,7 +116,6 @@ export class Fgen3D {
     tag(led, "fgen:body");
     this.group.add(led);
 
-    // perilla codificadora (con el hueco para el dedo)
     const skirt = new THREE.Mesh(new THREE.CylinderGeometry(KNOB.r * 1.12 * MM, KNOB.r * 1.12 * MM, 2 * MM, 40), std("#1d1f22", 0.55));
     skirt.rotation.x = Math.PI / 2;
     skirt.position.z = 1 * MM;
@@ -137,7 +131,6 @@ export class Fgen3D {
     tag(this.knob, "fgen:knob");
     this.group.add(this.knob);
 
-    // BNC de salida con la ficha del cable enchufada
     const bnc = new THREE.Group();
     const metal = std("#c3c7cc", 0.25, 0.95);
     const ring = new THREE.Mesh(new THREE.RingGeometry(6.6 * MM, 8.4 * MM, 40), new THREE.MeshBasicMaterial({ color: "#c62a22" }));
@@ -159,7 +152,6 @@ export class Fgen3D {
     tag(bnc, "fgen:bnc");
     this.group.add(bnc);
 
-    // encendido (decorativo)
     const power = new THREE.Mesh(new RoundedBoxGeometry(9 * MM, 9 * MM, 3 * MM, 2, 1.5 * MM), std("#1b1b1b", 0.5));
     power.position.set(12 * MM, (YC - 27) * MM, this.panelZ + 1.4 * MM);
     tag(power, "fgen:body");
@@ -178,13 +170,11 @@ export class Fgen3D {
     grd.addColorStop(1, "#202328");
     ctx.fillStyle = grd;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // marco de la pantalla
     ctx.fillStyle = "#0a0b0d";
     roundRect(ctx, M.x(TFT.x - TFT.w / 2 - 3), M.y(TFT.y + TFT.h / 2 + 3), M.s(TFT.w + 6), M.s(TFT.h + 6), M.s(2));
     ctx.fill();
     text(ctx, "GEN-2010", M.x(-93), M.y(34.5), M.s(3.6), "#f2f4f7", "left", 800);
     text(ctx, "GENERADOR DE FUNCIONES · 0,1 Hz – 20 kHz", M.x(-70), M.y(34.5), M.s(2.1), "#aab1ba", "left", 600);
-    // íconos de forma de onda debajo de sus botones
     for (const [b, w] of [
       ["SINE", "sine"],
       ["SQUARE", "square"],
@@ -193,7 +183,6 @@ export class Fgen3D {
       const d = BTN[b];
       waveIcon(ctx, w, M.x(d.x - 5.5), M.y(d.y - d.h / 2 - 2.6), M.s(11), M.s(4), 1, "#d9dde2", M.s(0.5));
     }
-    // etiquetas de los parámetros, a la derecha de cada botón
     for (const [b, s] of [
       ["FREQ", "FREC"],
       ["AMPL", "AMPL"],
@@ -203,7 +192,6 @@ export class Fgen3D {
       text(ctx, s, M.x(d.x + d.w / 2 + 2.2), M.y(d.y), M.s(2.4), "#d9dde2", "left", 700);
     }
     text(ctx, "AJUSTE", M.x(KNOB.x), M.y(KNOB.y - KNOB.r - 4), M.s(2.2), "#aab1ba", "center", 700);
-    // escala alrededor de la perilla
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
       const r0 = KNOB.r * 1.2;
@@ -237,7 +225,6 @@ export class Fgen3D {
       return;
     }
     const accent = "#ffd84a";
-    // barra superior: canal, forma de onda y estado de la salida
     ctx.fillStyle = "#13264a";
     ctx.fillRect(0, 0, W, 42);
     ctx.fillStyle = accent;
@@ -249,7 +236,6 @@ export class Fgen3D {
     roundRect(ctx, W - 118, 8, 108, 26, 5);
     ctx.fill();
     text(ctx, g.output ? "OUT  ON" : "OUT  OFF", W - 64, 21.5, 17, g.output ? "#04140a" : "#b9c3d4", "center", 800);
-    // ícono grande de la forma de onda
     ctx.strokeStyle = "rgba(120,150,200,0.35)";
     ctx.lineWidth = 1.5;
     roundRect(ctx, 12, 56, 160, 132, 8);
@@ -262,7 +248,6 @@ export class Fgen3D {
     waveIcon(ctx, g.wave, 24, 76, 136, 92, 1.5, g.output ? accent : "#8a96ab", 4);
     text(ctx, "Carga: Hi-Z", 14, 214, 17, "#8a96ab", "left", 600);
     text(ctx, "Salida 50 Ω", 14, 240, 17, "#8a96ab", "left", 600);
-    // parámetros
     const rows: [GenParam, string, string][] = [
       ["freq", "FREC", formatFreq(g.freq)],
       ["vpp", "AMPL", `${num(g.vpp, 3)} Vpp`],
@@ -278,7 +263,6 @@ export class Fgen3D {
         ctx.strokeStyle = accent;
         ctx.lineWidth = 2;
         ctx.stroke();
-        // marcador del parámetro que edita la perilla
         ctx.fillStyle = accent;
         ctx.beginPath();
         ctx.moveTo(192, y + 26);
@@ -292,8 +276,6 @@ export class Fgen3D {
     });
     tex.needsUpdate = true;
   }
-
-  // ------------------------------------------------------------------ interacción
 
   turnKnob(dir: number): void {
     this.knob.rotation.z -= dir * 0.3;

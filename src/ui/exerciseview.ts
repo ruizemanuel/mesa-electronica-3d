@@ -17,18 +17,13 @@ import {
 import { esc } from "./esc";
 
 export interface ExerciseViewActions {
-  /** Otro ejercicio del mismo circuito (valores nuevos). */
+  /** Del mismo circuito. */
   newExercise(): void;
   share(text: string): void;
 }
 
 const ORD = ["1.er", "2.º", "3.er"];
 
-/**
- * Consignas del ejercicio con su respuesta: número + prefijo, «Comprobar», el diagnóstico si está mal
- * y, al terminar cada una, la medición de referencia con su tolerancia. Las referencias se calculan
- * con los componentes del banco (si se reemplaza uno, se recalculan).
- */
 export class ExerciseView {
   private el!: HTMLElement;
   private readonly refs = new Map<number, { key: string; ref: Reference }>();
@@ -75,14 +70,13 @@ export class ExerciseView {
     });
   }
 
-  /** Referencia de una consigna, guardada mientras no cambien los componentes ni la fuente. */
+  /** Con los componentes del banco: si se reemplaza uno, cambia. */
   private ref(i: number): Reference {
     const b = this.bench;
     const key = [
       [...b.parts.values()].map((p) => p.r25).join(),
       [...b.diodes.values()].map((d) => d.type + d.vfOffset).join(),
       [...b.caps.values()].map((c) => c.farads).join(),
-      // otro transistor (otro β) o el cursor de un pote en otro lugar cambian el circuito
       [...b.bjts.values()].map((q) => q.type + q.betaScale + q.vbeOffset).join(),
       [...b.pots.values()].map((p) => p.r25 + ":" + p.pos).join(),
       b.psu.vset,
@@ -101,7 +95,7 @@ export class ExerciseView {
     };
   }
 
-  /** Muestra cómo se leyó lo escrito (para el «1.590», que puede ser 1,59 o 1590). */
+  /** Muestra cómo se leyó: «1.590» puede ser 1,59 o 1590. */
   private preview(i: number): void {
     const { inp, sel } = this.input(i);
     const out = this.el.querySelector<HTMLElement>(`#exParse${i}`);
@@ -196,7 +190,7 @@ export class ExerciseView {
     this.renderFoot();
     const st = this.session.states[i];
     if (st.done) {
-      // a la próxima consigna sin responder (en el celular no: abriría el teclado encima del resultado)
+      // En el celular no: se abriría el teclado encima del resultado.
       const next = this.session.states.findIndex((x, k) => k > i && !x.done);
       if (!IS_TOUCH) this.input(next).inp?.focus({ preventScroll: true });
     } else if (!IS_TOUCH) this.input(i).inp?.focus();

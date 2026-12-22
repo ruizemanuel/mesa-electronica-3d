@@ -1,18 +1,6 @@
 /**
- * Graba el video showcase de la mesa de electrónica, cuadro a cuadro (60 fps exactos).
- *
- *   pnpm dev                                  # en otra terminal
- *   node tools/record-showcase.mjs            # -> media/showcase.mp4 (1920x1080, H.264)
- *   node tools/record-showcase.mjs --guion led   # -> media/led.mp4: clip corto del LED que se quema
- *   node tools/record-showcase.mjs --guion osciloscopio   # -> media/osciloscopio.mp4: filtro RC con barrido de frecuencia
- *   node tools/record-showcase.mjs --guion transistores   # -> media/transistores.mp4: emisor común, ganancia y recorte
- *   node tools/record-showcase.mjs --guion novedades      # -> media/novedades.mp4: modo ejercicio y transistores (v0.5.0)
- *   node tools/record-showcase.mjs --guion armado         # -> media/armado.mp4: armado libre y práctico compartido (v0.6.0)
- *   node tools/record-showcase.mjs --preview  # cuadros sueltos en media/preview/ para revisar encuadres
- *   node tools/record-showcase.mjs --url github.com/usuario/repo   # texto de la placa final
- *
- * La app corre con ?capture: el tiempo solo avanza cuando este script pide un cuadro, y los
- * timers (toasts, animaciones de botones) usan el reloj falso de Playwright.
+ * Con ?capture el tiempo de la app solo avanza cuando este script pide un cuadro, y sus timers (avisos, animaciones de
+ * botones) siguen el reloj falso de Playwright.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -36,11 +24,10 @@ const CHROME = opt(
   "chrome",
   ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe"].find((p) => existsSync(p)),
 );
-// 1600x900 CSS a 1.2x -> 1920x1080: la interfaz se ve un poco más grande (mejor en celular)
+// 1600×900 px CSS a 1,2× son 1920×1080: la interfaz se ve un poco más grande, mejor para el celular.
 const VIEW = { width: 1600, height: 900 };
 const DSF = 1920 / VIEW.width;
 
-// ------------------------------------------------------------------ navegador
 const browser = await chromium.launch({
   executablePath: CHROME,
   headless: true,
@@ -58,7 +45,6 @@ const gpu = await page.evaluate(() => {
 });
 console.log("GPU:", gpu);
 
-// ------------------------------------------------------------------ salida
 let ff = null;
 const PREVIEW_DIR = "media/preview";
 if (PREVIEW) {
@@ -74,7 +60,7 @@ if (PREVIEW) {
       "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
       "-map", "0:v", "-map", "1:a", "-shortest",
       "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-maxrate", "25M", "-bufsize", "50M",
-      // las capturas JPEG son BT.601 rango completo: se pasan a BT.709 rango TV (lo que esperan X y los reproductores)
+      // Las capturas JPEG son BT.601 de rango completo: se pasan a BT.709 de rango TV, lo que esperan X y los reproductores.
       "-vf", "scale=in_range=pc:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p",
       "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
       "-profile:v", "high", "-level", "4.2", "-r", String(FPS),
@@ -86,7 +72,6 @@ if (PREVIEW) {
   );
 }
 
-// ------------------------------------------------------------------ primitivas de tiempo
 let frame = 0;
 const marks = [];
 const t0 = Date.now();
@@ -122,12 +107,10 @@ function mark(name) {
   console.log(`▶ ${name} @ ${(frame / FPS).toFixed(1)} s`);
 }
 
-// ------------------------------------------------------------------ cámara, mouse, teclado
 const cam = (pos, target) => ev(([p, q]) => window.__capture.cam(p, q), [pos, target]);
 const getCam = () => ev(() => window.__capture.getCam());
 let mouse = [VIEW.width * 0.42, VIEW.height * 0.55];
 
-/** Mueve cámara (y opcionalmente el mouse hacia un objetivo) en `sec` s. */
 async function camTo(shot, sec, { mouseTo = null, curve = ease } = {}) {
   const from = await getCam();
   const m0 = mouse;
@@ -147,7 +130,7 @@ async function moveMouseRaw(xy) {
 const screen = (target) => ev((t) => window.__capture.screen(t), target);
 const elXY = (sel) => ev((s) => window.__capture.el(s), sel);
 
-/** Desplazamiento del mouse con una curva leve (movimiento humano). */
+/** Por una curva leve, como lo mueve una persona. */
 async function moveTo(target, sec = 0.6) {
   const goal = Array.isArray(target) ? target : typeof target === "string" && target.startsWith("#") ? await elXY(target) : typeof target === "string" && target.startsWith(".") ? await elXY(target) : await screen(target);
   if (!goal) throw new Error(`Objetivo no encontrado: ${target}`);
@@ -174,7 +157,6 @@ async function clickOn(target, move = 0.55, after = 0.25) {
   await hold(0.08);
   await click(after);
 }
-/** Escribe en el campo con foco, una tecla por vez (como alguien escribiendo). */
 async function typeText(text, perChar = 0.07) {
   for (const ch of text) {
     await page.keyboard.type(ch);
@@ -204,14 +186,13 @@ async function panelScrollTo(selector, sec = 0.8, margin = 12) {
 async function selectIn(selector, value, move = 0.6) {
   await moveTo(selector, move);
   await hold(0.1);
-  // solo el efecto visual del clic: el desplegable nativo no se abre en headless
+  // El desplegable nativo no se abre en headless: del clic va solo el efecto visual.
   await ev(([x, y]) => window.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y })), mouse);
   await renderFrame();
   await page.selectOption(selector, String(value));
   await hold(0.25);
 }
 
-// ------------------------------------------------------------------ planos de cámara
 const SHOT = {
   open: { pos: [-0.62, 1.32, 1.18], target: [0.02, 0.72, 0.0] },
   wide: { pos: [0.02, 1.09, 0.92], target: [-0.02, 0.71, 0.02] },
@@ -224,9 +205,9 @@ const SHOT = {
   mid: { pos: [0.13, 0.9, 0.44], target: [0.12, 0.705, 0.075] },
   end: { pos: [-0.35, 1.2, 1.05], target: [0.0, 0.71, 0.0] },
 };
-/** Estado inicial + calentamiento (compila shaders y asienta la simulación; no se graba). */
+/** Sin grabar: compila los shaders y asienta la simulación. */
 async function warmup(shot) {
-  // la vista que fija la app al cargar un circuito (0,9 s) le ganaría a la cámara del guion en los primeros cuadros
+  // La vista que fija la app al cargar un circuito (0,9 s) le ganaría a la cámara del guion en los primeros cuadros.
   const run = async (n) => {
     for (let i = 0; i < n; i++) {
       await page.clock.runFor(16);
@@ -239,7 +220,7 @@ async function warmup(shot) {
   await run(20);
 }
 
-/** Elige un circuito desde el panel, como lo haría alguien (reconstruye también el protoboard 3D). */
+/** Por el selector y no por `bench`: así la app rearma también el protoboard 3D. */
 const loadCircuit = (id) =>
   ev((c) => {
     const sel = document.querySelector("#circuit");
@@ -247,8 +228,6 @@ const loadCircuit = (id) =>
     sel.dispatchEvent(new Event("change"));
   }, id);
 
-// ================================================================== GUIONES
-/** Video principal (~1 min): entorno SimReady, instrumentos, mediciones y sobrecarga. */
 async function guionShowcase() {
   const lcd = await ev(() => window.__capture.facing("dmm:lcd", 0.17, 0.005, 0.0));
   await warmup(SHOT.open);
@@ -296,7 +275,7 @@ async function guionShowcase() {
   await click(0.4);
   await camTo(lcd, 1.3);
   await hold(1.6);
-  await key(" ", 0.2); // anotar lectura
+  await key(" ", 0.2);
 
   mark("corriente");
   await caption("Medir corriente: en serie", "Se quita el puente J1 y el multímetro cierra el circuito");
@@ -313,7 +292,7 @@ async function guionShowcase() {
   await click(0.3);
   await caption("Llave en mA y punta roja a la borna mA", "El shunt interno (1,8 Ω) y el fusible de 440 mA están modelados");
   await camTo(SHOT.dmm, 1.1, { mouseTo: "dial+" });
-  // V⎓ → mV⎓ → Ω (con ▶| y ·))) en la misma posición) → mA
+  // De V⎓ a mV⎓, Ω y mA: ▶| y ·))) comparten la posición de Ω.
   for (let i = 0; i < 3; i++) await clickOn("dial+", i === 0 ? 0.2 : 0.08, 0.18);
   await clickOn("dmm:jack:mA", 0.45, 0.4);
   await camTo(lcd, 1.0);
@@ -336,7 +315,7 @@ async function guionShowcase() {
   await hold(0.3);
   await camTo(SHOT.bbLow, 1.3, { mouseTo: '.resistor[data-id="R1"] select[data-k="nominal"]' });
   await selectIn('.resistor[data-id="R1"] select[data-k="nominal"]', 47, 0.2);
-  await moveTo([VIEW.width * 0.06, VIEW.height * 0.07], 0.6); // esquina libre: sin tooltips
+  await moveTo([VIEW.width * 0.06, VIEW.height * 0.07], 0.6); // Esquina libre: sin carteles.
   await hold(3.6);
 
   mark("final");
@@ -346,10 +325,8 @@ async function guionShowcase() {
   await hold(0.6);
 }
 
-/** Clip corto para X (~11 s): un LED rojo con su resistencia; se la puentea y se quema. */
 async function guionLed() {
-  // LED1 entre 12h y 11h, R1 en la fila c y el puente J3 (quitado) en la fila b, columnas 8–12.
-  // La cámara va alta (~50°) y desde la izquierda: si no, el LED queda delante de J3 y el clic le cae al LED.
+  // Alta (~50°) y desde la izquierda: si no, el LED queda delante de J3 y el clic le cae al LED.
   const ledFar = { pos: [-0.075, 0.772, 0.168], target: [-0.032, 0.6835, 0.099] };
   const ledNear = { pos: [-0.06, 0.74, 0.142], target: [-0.032, 0.6835, 0.1] };
   const ledBurn = { pos: [-0.053, 0.729, 0.134], target: [-0.031, 0.6845, 0.104] };
@@ -373,7 +350,7 @@ async function guionLed() {
 
   mark("se quema");
   await caption("500 mA en un LED de 30 mA", "La juntura pasa los 170 °C en medio segundo y se abre");
-  // sin el cartel del mouse encima del LED justo en el fogonazo; el mouse se va a una esquina vacía
+  // Sin el cartel del mouse encima del LED justo en el fogonazo.
   await ev(() => document.querySelector(".tooltip")?.style.setProperty("visibility", "hidden"));
   await camTo(ledBurn, 3.6, { mouseTo: [VIEW.width * 0.05, VIEW.height * 0.06], curve: (t) => t });
 
@@ -384,17 +361,12 @@ async function guionLed() {
   await hold(0.5);
 }
 
-/**
- * Clip corto (~16 s): filtro RC pasabajos con una cuadrada. Se enciende el generador, el osciloscopio
- * muestra la salida redondeada, se sube la frecuencia con la perilla (la salida se achica y se vuelve
- * un triángulo) y AUTOSET acomoda las escalas.
- */
 async function guionOsciloscopio() {
   const gen = await ev(() => window.__capture.facing("fgen:body", 0.36, 0.06, 0.0));
   const scope = await ev(() => window.__capture.facing("scope:screen", 0.235, 0.02, 0.0));
-  // el frente entero (con los botones de la derecha, que desde la toma de la pantalla quedan detrás del panel)
+  // El frente entero: desde la toma de la pantalla, los botones de la derecha quedan detrás del panel.
   const scopeWide = await ev(() => window.__capture.facing("scope:body", 0.43, 0.05, 0.0));
-  // alta y atrás: entran la pantalla del osciloscopio y la perilla del generador (el panel ocupa la derecha)
+  // Alta y atrás: entran la pantalla del osciloscopio y la perilla del generador, y el panel ocupa la derecha.
   const both = { pos: [0.215, 1.03, 0.6], target: [0.2, 0.735, -0.1] };
   const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
   await loadCircuit("pasabajos");
@@ -439,15 +411,9 @@ async function guionOsciloscopio() {
   await hold(0.5);
 }
 
-/**
- * Clip corto (~21 s): emisor común con un BC547B. Se enciende el generador, el osciloscopio muestra la
- * salida amplificada e invertida, se sube la amplitud con la perilla hasta que se recorta (saturación
- * abajo, corte arriba) y AUTOSET acomoda las escalas.
- */
 async function guionTransistores() {
   await loadCircuit("emisor");
-  // el protoboard desde la izquierda y arriba: el TO-92, los resistores y el capacitor de entrada, sin
-  // que las puntas del osciloscopio (a la derecha) los tapen
+  // Desde la izquierda y arriba: las puntas del osciloscopio, a la derecha, no tapan el circuito.
   const [bbFar, bbNear] = await ev(() => {
     const t = window.bb.holeWorld("17g");
     return [
@@ -458,11 +424,11 @@ async function guionTransistores() {
   const gen = await ev(() => window.__capture.facing("fgen:body", 0.36, 0.06, 0.0));
   const scope = await ev(() => window.__capture.facing("scope:screen", 0.235, 0.02, 0.0));
   const scopeWide = await ev(() => window.__capture.facing("scope:body", 0.43, 0.05, 0.0));
-  // alta y atrás: entran la pantalla del osciloscopio y la perilla del generador (el panel ocupa la derecha)
+  // Alta y atrás: entran la pantalla del osciloscopio y la perilla del generador, y el panel ocupa la derecha.
   const both = { pos: [0.215, 1.03, 0.6], target: [0.2, 0.735, -0.1] };
   const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
   const corner = [VIEW.width * 0.06, VIEW.height * 0.9];
-  await ev(() => (window.__capture.bench.psu.output = true)); // la fuente de 12 V polariza el transistor
+  await ev(() => (window.__capture.bench.psu.output = true));
   mouse = [VIEW.width * 0.3, VIEW.height * 0.82];
   await warmup(bbFar);
 
@@ -486,7 +452,7 @@ async function guionTransistores() {
   await caption("Con más señal, se recorta", "Abajo el transistor se satura y arriba se corta");
   await camTo(both, 1.3, { mouseTo: "fgen:btn:AMPL" });
   await clickOn("fgen:btn:AMPL", 0.3, 0.3);
-  await wheel("fgen:knob", 3, { shift: true, every: 14 }); // de a 1 V: 0,5 → 3,5 Vpp
+  await wheel("fgen:knob", 3, { shift: true, every: 14 }); // De a 1 V: de 0,5 a 3,5 Vpp.
   await hold(0.4);
   const vpp = await ev(() => window.__capture.bench.gen.vpp);
   if (vpp < 3.4) throw new Error(`La perilla no llegó a subir la amplitud (quedó en ${vpp} Vpp): ¿la tapa algo desde esta toma?`);
@@ -506,15 +472,11 @@ async function guionTransistores() {
   await hold(0.5);
 }
 
-/**
- * Clip de la v0.5.0 (~35 s): el modo Ejercicio (valores tapados, una medición, un error de prefijo que la
- * corrección explica y la respuesta correcta) y después el emisor común (ganancia, recorte y AUTOSET).
- */
 async function guionNovedades() {
-  const SEED = 4821; // serie-4821: R2 tapado, 4,26 V
+  const SEED = 4821; // serie-4821: R2 tapado, 4,26 V.
   await loadCircuit("serie");
   const lcd = await ev(() => window.__capture.facing("dmm:lcd", 0.17, 0.005, 0.0));
-  // el protoboard de frente y arriba: las cintas de los resistores se leen
+  // De frente y arriba: las cintas de los resistores se leen.
   const [exFar, exNear] = await ev(() => {
     const a = window.bb.holeWorld("12c");
     const b = window.bb.holeWorld("16c");
@@ -531,7 +493,7 @@ async function guionNovedades() {
   await caption("Nuevo: modo Ejercicio", "Valores al azar y tapados, como en un práctico de laboratorio");
   await moveTo('.seg.mode [data-mode="exercise"]', 0.9);
   await hold(0.2);
-  // la semilla sale de Math.random: se fija solo durante el clic para que el clip sea siempre el mismo
+  // La semilla sale de Math.random: se fija solo durante el clic, para que el clip sea siempre el mismo.
   await ev((r) => {
     window.__rnd = Math.random;
     Math.random = () => r;
@@ -573,7 +535,7 @@ async function guionNovedades() {
   await typeText(`${reading} mV`);
   await clickOn('.ex-task[data-i="0"] .ex-check', 0.4, 0.2);
   if (!(await ev(() => !!document.querySelector('.ex-task[data-i="0"] .ex-msg.bad')))) throw new Error("La corrección no marcó el error de prefijo");
-  await hold(2.8); // el mouse queda sobre el panel: sobre el protoboard aparecerían sus carteles
+  await hold(2.8); // El mouse queda sobre el panel: sobre el protoboard aparecerían sus carteles.
 
   mark("correcto");
   await caption("La tolerancia es la del instrumento", "Tres intentos por consigna, con puntaje y link para compartir");
@@ -586,7 +548,7 @@ async function guionNovedades() {
   await hold(2.4);
 
   mark("transistores");
-  // detrás de la placa: vuelve a la práctica y arma el emisor común
+  // El cambio de circuito queda detrás de la placa.
   await caption(null);
   await card("Y además, transistores", "BC547B y 2N2222A, zener y potenciómetros", "Nuevo");
   await hold(0.5);
@@ -597,15 +559,15 @@ async function guionNovedades() {
   const scopeWide = await ev(() => window.__capture.facing("scope:body", 0.43, 0.05, 0.0));
   const both = { pos: [0.215, 1.03, 0.6], target: [0.2, 0.735, -0.1] };
   const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
-  const corner = [VIEW.width * 0.05, VIEW.height * 0.07]; // arriba, sobre el panel perforado: lejos de la leyenda
+  const corner = [VIEW.width * 0.05, VIEW.height * 0.07]; // Arriba, sobre el panel perforado: lejos de la leyenda.
   await ev(() => (window.__capture.bench.psu.output = true));
   await ev(() => window.__capture.panelScroll(0));
-  // la placa se va (τ ≈ 0,45 s) mientras la cámara se acerca al generador
+  // Más lejos que `gen`: la cámara se acerca mientras la placa se va.
   const genFar = { pos: gen.pos.map((v, i) => gen.target[i] + (v - gen.target[i]) * 1.35), target: gen.target };
   await cam(genFar.pos, genFar.target);
   await hold(1.6);
   await card(null);
-  await camTo(gen, 2.4, { curve: easeOut }); // 5 τ: la placa ya no se ve cuando aparece la leyenda
+  await camTo(gen, 2.4, { curve: easeOut }); // 5 τ (τ ≈ 0,45 s): la placa ya no se ve cuando aparece la leyenda.
 
   mark("generador");
   await caption("Amplificador emisor común", "Senoidal de 0,5 Vpp y 1 kHz a la entrada de un BC547B");
@@ -637,26 +599,20 @@ async function guionNovedades() {
   await hold(0.6);
 }
 
-/**
- * Novedades de la v0.6.0 (~38 s): arma el circuito del LED desde el protoboard vacío, con piezas de
- * la bandeja y puentes de agujero a agujero, lo enciende, lo comparte como práctico con los valores
- * tapados y abre el link como lo vería un alumno.
- */
 async function guionArmado() {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new globalThis.URL(URL).origin });
   await loadCircuit("libre");
   if ((await ev(() => document.querySelector("#circuit").value)) !== "libre") throw new Error("No se abrió el protoboard vacío");
-  // protoboard y bandeja, más cerca que la vista «Armado»: en el teléfono las piezas se tienen que leer
+  // Más cerca que la vista «Armado»: en el teléfono las piezas se tienen que leer.
   const build = { pos: [0.049, 0.831, 0.247], target: [0.049, 0.676, 0.137] };
   const bbClose = { pos: [-0.034, 0.737, 0.17], target: [-0.034, 0.677, 0.1] };
   const far = { pos: [0.03, 1.0, 0.6], target: [0.04, 0.68, 0.06] };
   const end = { pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] };
-  const corner = [VIEW.width * 0.05, VIEW.height * 0.07]; // arriba, sobre el panel perforado: lejos de la leyenda
+  const corner = [VIEW.width * 0.05, VIEW.height * 0.07]; // Arriba, sobre el panel perforado: lejos de la leyenda.
   mouse = corner;
   await warmup(far);
   const parts = () => ev(() => window.__capture.bench.circuit.parts.map((p) => p.id).join(","));
   const jumpers = () => ev(() => window.__capture.bench.circuit.jumpers.length);
-  /** Toma una pieza de la bandeja y la clava, un clic por agujero. */
   async function place(bin, holes) {
     await clickOn(`tray:${bin}`, 0.65, 0.2);
     for (const h of holes) await clickOn(`hole:${h}`, 0.5, 0.15);
@@ -697,24 +653,23 @@ async function guionArmado() {
   await clickOn("#freeShare", 0.5, 0.5);
   const link = await ev(() => (document.querySelector("#freeLinks")?.hidden ? "" : document.querySelector("#freeShareUrl")?.value ?? ""));
   if (!link.includes("?practico=")) throw new Error("Compartir no generó el link");
-  // el clic se ve, pero no abre otra pestaña: el video corta a la misma mesa con el link cargado
+  // El clic se ve, pero no abre otra pestaña: el video corta a la misma mesa con el link cargado.
   await ev(() => document.querySelector("#freeOpen").addEventListener("click", (e) => e.preventDefault(), { once: true }));
   await clickOn("#freeOpen", 0.6, 0.35);
 
   mark("practico");
-  // corte: la misma mesa con el link abierto, como la ve el alumno (con ?capture no se abre solo al cargar)
+  // Con ?capture, la app no abre el link sola al cargar.
   await ev((l) => window.openPractico(new globalThis.URL(l).searchParams.get("practico")), link);
   const title = await ev(() => document.querySelector("#circuit").selectedOptions[0]?.textContent ?? "");
   if (!title.includes("LED con resistencia")) throw new Error(`El link no abrió el práctico (${title})`);
   await ev(() => {
     window.__capture.bench.psu.output = true;
     window.__capture.panelScroll(window.__capture.panelOffset("ol.tasks", 60));
-    for (const t of document.querySelectorAll(".toast")) t.remove(); // el «copiado» es de la otra pestaña
+    for (const t of document.querySelectorAll(".toast")) t.remove(); // El «copiado» es de la otra pestaña.
   });
   await moveMouseRaw(corner);
   await cam(bbClose.pos, bbClose.target);
   await caption("Quien abre el link recibe el práctico", "Los valores van tapados y las consignas, en la guía");
-  // acercamiento lento a la cinta de R1
   await camTo({ pos: [-0.034, 0.718, 0.14], target: [-0.034, 0.678, 0.096] }, 3.0);
 
   mark("final");
@@ -728,7 +683,6 @@ const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsc
 if (!GUIONES[GUION]) throw new Error(`Guion desconocido: ${GUION} (hay: ${Object.keys(GUIONES).join(", ")})`);
 await GUIONES[GUION]();
 
-// ------------------------------------------------------------------ fin
 console.log(`Total: ${(frame / FPS).toFixed(1)} s (${frame} cuadros) en ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 writeFileSync(PREVIEW ? join(PREVIEW_DIR, "marks.json") : OUT.replace(/\.mp4$/, ".marks.json"), JSON.stringify(marks, null, 2));
 await browser.close();

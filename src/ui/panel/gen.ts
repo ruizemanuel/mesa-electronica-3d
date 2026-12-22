@@ -8,8 +8,6 @@ export class GenCard {
 
   constructor(private readonly ctx: PanelCtx) {}
 
-  // ---------------------------------------------------------------- generador
-
   html(): string {
     return `
       <section>
@@ -56,7 +54,7 @@ export class GenCard {
     r.querySelectorAll<HTMLButtonElement>("[data-genclip]").forEach((btn) =>
       btn.addEventListener("click", () => {
         this.ctx.act.pickGenClip(btn.dataset.genclip as "pos");
-        // si la pinza estaba clavada el panel se rearmó sin ella: el foco vuelve al botón nuevo
+        // Si la pinza estaba clavada, el panel se rearmó sin ella: el foco vuelve al botón nuevo.
         r.querySelector<HTMLElement>(`[data-genclip="${btn.dataset.genclip}"]`)?.focus();
       }),
     );

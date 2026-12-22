@@ -33,7 +33,7 @@ describe("Cable: cuándo se rearma la geometría", () => {
     const geo = c.mesh.geometry;
     for (let i = 1; i <= 40; i++) update(c, 0.1 + i * 2.5e-5);
     expect(c.mesh.geometry).not.toBe(geo);
-    // el primer anillo del tubo (10 lados) queda a menos de 0,1 mm del extremo pedido
+    // El primer anillo del tubo (de 10 lados) está en el extremo pedido.
     const pos = c.mesh.geometry.getAttribute("position");
     let x = 0;
     for (let i = 0; i < 10; i++) x += pos.getX(i) / 10;

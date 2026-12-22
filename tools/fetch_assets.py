@@ -1,10 +1,4 @@
-"""Descarga los assets SimReady listados en tools/assets.json desde Hugging Face.
-
-Solo baja lo necesario para renderizar: capas USD y la carpeta Textures/.
-Omite miniaturas (.thumbs) y source_assets (duplicados de texturas + MDL).
-
-Uso:  .venv/Scripts/python.exe -I tools/fetch_assets.py [asset_id ...]
-"""
+"""Solo baja lo necesario para renderizar: ni miniaturas (.thumbs) ni source_assets (texturas repetidas y MDL)."""
 from __future__ import annotations
 
 import json

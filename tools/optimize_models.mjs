@@ -1,15 +1,3 @@
-/**
- * Comprime los GLB crudos de .cache/glb (salida de usd_to_glb.py) hacia public/models:
- *  - geometría: meshopt + cuantización (EXT_meshopt_compression, KHR_mesh_quantization)
- *  - texturas: WebP (EXT_texture_webp), máx. 1024 px
- *  - dedup, instancing, join, weld
- *  - chapa perforada de la mesa: simplificada + normales planas (ver FLAT_SIMPLIFY)
- *  - sin "palette": se conservan los nombres de material (la app busca el emisivo de la lámpara)
- *
- * three.js decodifica todo con GLTFLoader + MeshoptDecoder, sin archivos wasm aparte.
- *
- *   node tools/optimize_models.mjs [asset_id ...]
- */
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join as joinPath } from "node:path";
 import { NodeIO } from "@gltf-transform/core";
@@ -22,16 +10,8 @@ const RAW = ".cache/glb";
 const OUT = "public/models";
 
 /**
- * Versiones livianas ("<id>.lite.glb") para celulares y GPUs modestas, por asset y material.
- *
- * La chapa perforada de la mesa (371 mil triángulos por los agujeros modelados uno a uno) es lo
- * que más cuesta dibujar: en un Moto G32 (Adreno 610) ocultarla sube de 19 a 30 FPS. El USD trae
- * normales suavizadas en el borde de cada agujero: si solo se simplifica, ese suavizado se
- * estira sobre triángulos grandes y aparece un sombreado en estrella. Como es chapa plana,
- * después de simplificar se recalculan normales planas.
- *
- * Aun así, de muy cerca y en pantallas de escritorio quedan líneas de un píxel en las sombras
- * de la chapa, por eso la versión completa se sigue generando y es la que usa la PC.
+ * La chapa perforada de la mesa es lo que más cuesta dibujar: en un Moto G32, ocultarla sube de 19 a 30 FPS. De muy
+ * cerca, la simplificada deja líneas de un píxel en las sombras: por eso la PC usa la completa.
  */
 const LITE = {
   furniture_workbench_standard_e01: [{ material: /painted_black/, error: 0.0001 }],
@@ -44,7 +24,10 @@ const triangleCount = (prim) => {
   return (idx ? idx.getCount() : prim.getAttribute("POSITION").getCount()) / 3;
 };
 
-/** Simplifica las primitivas indicadas y les pone normales planas (por cara). */
+/**
+ * El USD trae normales suavizadas en el borde de cada agujero: al simplificar se estiran sobre triángulos grandes y dejan
+ * un sombreado en estrella. Como es chapa plana, se recalculan planas.
+ */
 function flatSimplify(rules) {
   return (doc) => {
     if (!rules?.length) return;
@@ -55,7 +38,7 @@ function flatSimplify(rules) {
         if (!rule) continue;
         const before = triangleCount(prim);
         simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio: 0, error: rule.error, lockBorder: true });
-        // cada triángulo con sus 3 vértices propios; el weld() siguiente une los coplanares
+        // Sin vértices compartidos, para que cada cara tenga su normal; el weld() siguiente une los coplanares.
         unweldPrimitive(prim);
         const pos = prim.getAttribute("POSITION").getArray();
         const nrm = new Float32Array(pos.length);
@@ -69,9 +52,8 @@ function flatSimplify(rules) {
           nx /= l;
           ny /= l;
           nz /= l;
-          // la simplificación mueve vértices unas centésimas de mm: caras casi planas quedan
-          // apenas inclinadas y el brillo marca líneas entre ellas. Se enderezan las que están
-          // a menos de 4° de un eje (la chapa está alineada con los ejes del modelo).
+          // La simplificación mueve vértices unas centésimas de mm: caras casi planas quedan apenas inclinadas y el brillo
+          // marca líneas entre ellas. Se enderezan las que están a menos de 4° de un eje del modelo, los de la chapa.
           const ax2 = Math.abs(nx), ay2 = Math.abs(ny), az2 = Math.abs(nz);
           const m = Math.max(ax2, ay2, az2);
           if (m > SNAP_COS) {
@@ -113,6 +95,7 @@ async function main() {
   const sizes = {};
   const build = async (src, dst, rules) => {
     const doc = await io.read(src);
+    // Sin `palette`: la app busca el emisivo de la lámpara por el nombre del material.
     await doc.transform(
       dedup(),
       instance({ min: 5 }),
@@ -146,7 +129,6 @@ async function main() {
   }
   console.log(`${"TOTAL".padEnd(44)} ${(before / 1e6).toFixed(2).padStart(6)} MB → ${(after / 1e6).toFixed(2).padStart(5)} MB`);
 
-  // manifest: el del conversor (bbox, triángulos) + el tamaño final
   const manifestSrc = joinPath(RAW, "manifest.json");
   if (existsSync(manifestSrc)) {
     const outPath = joinPath(OUT, "manifest.json");

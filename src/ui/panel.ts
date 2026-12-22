@@ -46,46 +46,38 @@ export interface PanelActions {
   stowProbes(): void;
   pickProbe(c: ProbeId): void;
   toggleMute(): boolean;
-  /** Cambios en el generador (forma, frecuencia, amplitud, offset, salida). */
   setGen(p: { wave?: Wave; freq?: number; vpp?: number; offset?: number; output?: boolean }): void;
-  /** Cualquier ajuste del osciloscopio (con el clic de la perilla o el botón). */
   scope(fn: (s: Oscilloscope) => void): void;
   setCap(id: string, nominal: number): void;
   flipCap(id: string): void;
   dischargeCap(id: string): void;
   replaceCap(id: string): void;
-  /** Otro transistor en el mismo lugar y con la cara plana para el mismo lado: de otro tipo, u otra muestra del mismo. */
+  /** En los mismos agujeros y con la cara plana para el mismo lado: con otro pinout, C y E cambian de tira. */
   setBjt(id: string, type: BjtType): void;
-  /** Lo saca y lo vuelve a poner dado vuelta (el colector y el emisor cambian de tira). */
+  /** El colector y el emisor cambian de tira. */
   flipBjt(id: string): void;
   replaceBjt(id: string): void;
-  /** Posición del cursor del potenciómetro (0 a 1) y su valor nominal. */
+  /** De 0, junto a la pata a, a 1. */
   setPot(id: string, pos: number): void;
+  /** Sin `nominal`, otra muestra del mismo valor. */
   setPotNominal(id: string, nominal?: number): void;
-  /** Práctica guiada (valores a la vista) o ejercicio (valores tapados y corrección). */
   setMode(mode: "practice" | "exercise"): void;
-  /** Otro ejercicio del mismo circuito. */
+  /** Del mismo circuito. */
   newExercise(): void;
-  /** Copia un texto (el resumen de un ejercicio o un link) al portapapeles, o abre la hoja de compartir del celular. */
   share(text: string, what?: "resumen" | "link"): void;
-  /** «Editar una copia»: pasa el circuito guía o el práctico a un armado libre nuevo. */
   copyToFree(): void;
-  /** Armado libre: título, consignas o tapado de los valores. Se guardan en el circuito y en la URL; el panel no se rearma. */
+  /** El panel no se rearma: lo llama cada tecla de los campos de texto. */
   setFreeMeta(m: { title?: string; tasks?: string[]; hidden?: boolean }): void;
-  /** Arma los dos links (el de compartir y el de seguir editando) y copia el de compartir. */
   shareFree(): void;
   undoFree(): void;
-  /** Saca todo del protoboard (se puede deshacer). */
   clearFree(): void;
-  /** Saca una pieza del protoboard. */
   removePart(id: string): void;
-  /** Toma una pinza del generador para clavarla en el protoboard. */
   pickGenClip(which: "pos" | "neg"): void;
 }
 
 const JACK_LABEL: Record<Jack, string> = { VOhm: "VΩ", mA: "mA", A: "10A" };
 const GROUPS: CircuitGroup[] = ["Resistores", "Diodos y LED", "Capacitores y señales", "Transistores"];
-/** Lo que queda por debajo de esto en un componente sin corriente es el residuo numérico del solver: 0. */
+/** Por debajo de esto, en un componente sin corriente, es residuo numérico del solver. */
 const tiny = (x: number, eps: number) => (Math.abs(x) < eps ? 0 : Math.abs(x));
 
 const MOUSE_HELP = `
@@ -110,20 +102,19 @@ export class Panel {
   private showTheory = false;
   private showTruth = false;
   private els: Record<string, HTMLElement> = {};
-  /** Canvas de la pantalla del osciloscopio (el mismo que usa el modelo 3D como textura). */
+  /** El mismo canvas que usa el modelo 3D como textura. */
   scopeCanvas: HTMLCanvasElement | null = null;
-  /** Ejercicio en curso (valores tapados) o null en la práctica guiada. */
+  /** null en la práctica guiada. */
   private session: ExerciseSession | null = null;
   private exerciseUrl = "";
-  /** Práctico compartido abierto desde un link (el título viene del link: se escapa al armar el HTML). */
+  /** El título viene de un link: se escapa al armar el HTML. */
   private shared: { title: string; hidden: boolean } | null = null;
-  /** Armado libre en curso (null si todavía no se empezó ninguno). */
+  /** null si todavía no se empezó ninguno. */
   private free: FreeInfo | null = null;
   private readonly gen: GenCard;
   private readonly scope: ScopeCard;
   private readonly parts: PartsList;
   private readonly notebook: Notebook;
-  /** Tarjeta del diagrama de Bode (sus puntos sobreviven a los re-render). */
   private readonly bode: BodeCard;
 
   constructor(
@@ -142,29 +133,27 @@ export class Panel {
     this.render();
   }
 
-  /** Pasa a un ejercicio (o vuelve a la práctica con null). Hay que llamar a render() después. */
+  /** Después hay que llamar a `render()`. */
   setExercise(session: ExerciseSession | null, url = ""): void {
     this.session = session;
     this.exerciseUrl = url;
-    this.bode.reset(); // los puntos de otro circuito armado no sirven
+    this.bode.reset(); // Los puntos de otro circuito no sirven.
     if (session) {
       this.showTheory = false;
       this.showTruth = false;
     }
   }
-  /** Recuerda el práctico compartido (o lo olvida con null). Hay que llamar a render() después. */
+  /** Después hay que llamar a `render()`. */
   setShared(info: { title: string; hidden: boolean } | null): void {
     this.shared = info;
     if (info?.hidden) {
-      // los valores tapados no se piden: ni los nominales ni la solución real
       this.showTheory = false;
       this.showTruth = false;
     }
   }
   /**
-   * Recuerda el armado libre en curso (o lo olvida con null) y pone al día, en el lugar, lo que se ve de él: el título
-   * en el selector y en la descripción, y los links. No rearma el panel: el que escribe el título o las consignas no
-   * puede perder el campo ni el cursor en cada tecla. Los campos de texto, en cambio, los arma `render()`.
+   * No rearma el panel: quien escribe el título o las consignas no puede perder el campo ni el cursor en cada tecla. Los
+   * campos de texto los arma `render()`.
    */
   setFree(info: FreeInfo | null): void {
     this.free = info;
@@ -176,16 +165,14 @@ export class Panel {
     if (name && this.bench.circuit.id === FREE_ID && name.textContent !== title) name.textContent = title;
     syncFreeLinks(this.root, info);
   }
-  /** ¿Se ve el Armado libre? Solo en escritorio y con el circuito libre en la mesa (el que quedó en memoria no cuenta). */
+  /** Con el circuito libre en la mesa: el que quedó en memoria no cuenta. En el teléfono no se arma. */
   private get inFree(): boolean {
     return !IS_TOUCH && this.free !== null && this.bench.circuit.id === FREE_ID;
   }
-  /** Si los valores de los componentes van tapados: en un ejercicio, o en el práctico compartido que se pidió tapado. */
   get hidden(): boolean {
     return this.session !== null || (this.shared?.hidden === true && this.bench.circuit.id === SHARED_ID);
   }
 
-  /** Re-renderiza la estructura (al cambiar de circuito). */
   render(): void {
     const b = this.bench;
     const c = b.circuit;
@@ -197,13 +184,12 @@ export class Panel {
         : c.id === FREE_ID
           ? `<b id="descName">${esc(titleOr(this.free?.title ?? c.name, FREE_TITLE))}</b><br>Armado libre: tomá una pieza de la bandeja y clavala pata por pata en el protoboard. El título, las consignas y el link para compartir están en la sección «Armado», más abajo.`
           : c.description;
-    // el grupo «Armado libre»: el circuito libre (en el teléfono no se arma) y el práctico abierto desde un link
     const freeOpts = [
       ...(IS_TOUCH ? [] : [`<option value="${FREE_ID}" ${c.id === FREE_ID ? "selected" : ""}>${esc(this.free ? titleOr(this.free.title, FREE_TITLE) : "Protoboard vacío")}</option>`]),
       ...(this.shared ? [`<option value="${SHARED_ID}" ${c.id === SHARED_ID ? "selected" : ""}>${esc(titleOr(this.shared.title, SHARED_TITLE))}</option>`] : []),
     ].join("");
     const canCopy = !IS_TOUCH && !ex && c.id !== FREE_ID;
-    // el armado libre y el práctico compartido no tienen modo: no son circuitos guía ni hay ejercicio para ellos
+    // El armado libre y el práctico compartido no tienen modo: no hay ejercicio para ellos.
     const hasMode = c.id !== FREE_ID && c.id !== SHARED_ID;
     const inFree = this.inFree;
     this.root.innerHTML = `
@@ -371,7 +357,6 @@ ${this.notebook.html(c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""
     this.parts.selectPart(id);
   }
 
-  /** Lleva el panel a la sección del osciloscopio o del generador. */
   scrollTo(which: "scope" | "gen"): void {
     const el = which === "scope" ? this.root.querySelector(".scope-sec") : this.root.querySelector("#genReadout")?.closest("section");
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -470,7 +455,6 @@ ${this.notebook.html(c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""
     if (this.els.hint.innerHTML !== html) this.els.hint.innerHTML = html;
   }
 
-  /** Refresco periódico de los valores dinámicos. */
   update(): void {
     const b = this.bench;
     const d = b.dmm.display;

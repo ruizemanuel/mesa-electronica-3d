@@ -14,7 +14,7 @@ describe("detección de calidad", () => {
     expect(isLowEnd({ touch: false, memoryGB: 4, cores: 8 })).toBe(true);
     expect(isLowEnd({ touch: false, memoryGB: 8, cores: 2 })).toBe(true);
     expect(isLowEnd({ touch: false, memoryGB: 8, cores: 4 })).toBe(false);
-    // Firefox y Safari no informan la memoria: sin dato no se asume nada
+    // Firefox y Safari no informan la memoria: sin dato no se asume nada.
     expect(isLowEnd({ touch: false, cores: 4 })).toBe(false);
     expect(detectQuality("", { ...pc, memoryGB: 4 }).lite).toBe(true);
   });
@@ -52,7 +52,7 @@ describe("resolución adaptativa", () => {
 
   it("si bajar la resolución alcanza, no avisa", () => {
     const { run, calls } = setup();
-    run(40, 30); // baja de a 0,25 hasta el mínimo pero queda por encima de 28 FPS
+    run(40, 30); // Menos de 42 FPS baja la resolución; más de 28 no avisa.
     expect(calls()).toBe(0);
   });
 
@@ -86,7 +86,7 @@ describe("sombras bajo demanda", () => {
       return renderer.shadowMap.needsUpdate;
     };
     expect(renderer.shadowMap.autoUpdate).toBe(false);
-    expect(changed()).toBe(true); // el primer cuadro
+    expect(changed()).toBe(true);
     expect(changed()).toBe(false);
     tray.visible = false;
     expect(changed()).toBe(true);

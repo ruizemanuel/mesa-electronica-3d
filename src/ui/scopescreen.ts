@@ -1,11 +1,6 @@
 import { formatFreq } from "../sim/fgen";
 import { HDIVS, POINTS, VDIVS_ON_SCREEN, type Oscilloscope, type ScopeStatus } from "../sim/scope";
 
-/**
- * Pantalla del osciloscopio (7", 800×480): cuadrícula de 10×8 divisiones, trazas, marcadores de
- * 0 V y de disparo, barra de estado arriba, canales abajo y, a la derecha, mediciones y cursores.
- * Se dibuja en cualquier canvas 2D (la textura del modelo 3D y la copia del panel son el mismo).
- */
 export const CH_COLOR = ["#f2d21b", "#27d3f5"] as const;
 const CURSOR_COLOR = ["#ffffff", "#ff9a3c"] as const;
 const BG = "#05070a";
@@ -20,7 +15,7 @@ const STATUS_STYLE: Record<ScopeStatus, { bg: string; fg: string }> = {
   ROLL: { bg: "#c9ced6", fg: "#121418" },
 };
 
-/** Rectángulo de la cuadrícula en píxeles del canvas (la usan el dibujo y el picking de la pantalla 3D). */
+/** En px del canvas. */
 export function graticuleRect(w: number, h: number): { x: number; y: number; w: number; h: number } {
   return { x: (12 / 800) * w, y: (40 / 480) * h, w: (600 / 800) * w, h: (392 / 480) * h };
 }
@@ -34,7 +29,7 @@ const PREFIX: [number, string][] = [
   [1e-9, "n"],
 ];
 
-/** Formato de ingeniería con cifras significativas fijas y coma decimal: 1,00 ms · −2,50 V · 100 kSa/s */
+/** Con cifras significativas fijas: 1,00 ms, −2,50 V, 100 kSa/s. */
 export function eng(v: number, unit: string, digits = 3, signed = false): string {
   if (!isFinite(v)) return "—";
   const abs = Math.abs(v);
@@ -79,7 +74,7 @@ function pill(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h:
   ctx.closePath();
 }
 
-/** Ícono de flanco (subida o bajada), dibujado con trazos: las flechas Unicode salen como emoji en algunos celulares. */
+/** Con trazos: algunos celulares muestran las flechas Unicode como emoji. */
 function slopeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rise: boolean, color: string): void {
   ctx.save();
   ctx.strokeStyle = color;
@@ -94,7 +89,6 @@ function slopeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
   ctx.lineTo(x, b);
   ctx.lineTo(x + s * 0.6, b);
   ctx.stroke();
-  // punta de flecha en el medio del flanco
   const dir = rise ? -1 : 1;
   ctx.beginPath();
   ctx.moveTo(x - s * 0.22, y - dir * s * 0.02);
@@ -106,9 +100,9 @@ function slopeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
 }
 
 export interface ScopeDrawOptions {
-  /** Reservado (sin uso por ahora). */
+  /** Sin uso. */
   fpsHint?: boolean;
-  /** Velocidad de la simulación respecto del tiempo real (si es menor que 1 se avisa en pantalla). */
+  /** Respecto del tiempo real. */
   speed?: number;
 }
 
@@ -125,7 +119,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
   ctx.fillRect(0, 0, w, g.y - 6 * k);
   ctx.fillRect(0, g.y + g.h + 6 * k, w, h - (g.y + g.h + 6 * k));
 
-  // ---------------------------------------------------------------- cuadrícula
   ctx.lineWidth = Math.max(1, k);
   ctx.strokeStyle = "rgba(150,160,176,0.30)";
   ctx.setLineDash([2 * k, 4 * k]);
@@ -144,7 +137,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
   ctx.setLineDash([]);
   ctx.strokeStyle = "rgba(170,180,196,0.55)";
   ctx.strokeRect(g.x + 0.5, g.y + 0.5, g.w, g.h);
-  // ejes centrales con marcas de subdivisión (5 por división)
   ctx.beginPath();
   const cx = g.x + g.w / 2;
   for (let i = 0; i <= HDIVS * 5; i++) {
@@ -161,7 +153,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
   }
   ctx.stroke();
 
-  // ---------------------------------------------------------------- trazas y cursores (recortados a la cuadrícula)
   ctx.save();
   ctx.beginPath();
   ctx.rect(g.x, g.y, g.w, g.h);
@@ -221,8 +212,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
   }
   ctx.restore();
 
-  // ---------------------------------------------------------------- marcadores
-  // 0 V de cada canal, en el borde izquierdo
   for (const c of [0, 1] as const) {
     if (!s.ch[c].on) continue;
     const pos = s.ch[c].pos;
@@ -237,7 +226,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
       ctx.lineTo(x0 + 15 * k, y + 9 * k);
       ctx.lineTo(x0, y + 9 * k);
     } else {
-      // fuera de pantalla: flecha hacia donde quedó
       const d = pos > 0 ? -1 : 1;
       ctx.moveTo(x0, y + d * 2 * k);
       ctx.lineTo(x0 + 18 * k, y + d * 2 * k);
@@ -247,7 +235,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
     ctx.fill();
     if (Math.abs(pos) <= 4) label(ctx, String(c + 1), x0 + 8.5 * k, y + 0.5 * k, 14 * k, "#05070a", "center", 800);
   }
-  // nivel de disparo en el borde derecho
   {
     const src = s.trig.src;
     const d = s.toDiv(src, s.trig.level);
@@ -264,7 +251,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
     ctx.fill();
     label(ctx, "T", x1 - 8.5 * k, y + 0.5 * k, 13 * k, "#05070a", "center", 800);
   }
-  // instante de disparo, arriba
   if (!s.roll) {
     const f = 0.5 - s.hpos / (HDIVS * s.tdiv);
     if (f >= 0 && f <= 1) {
@@ -282,7 +268,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
     }
   }
 
-  // ---------------------------------------------------------------- barra superior
   const barMid = (g.y - 6 * k) / 2;
   {
     const st = STATUS_STYLE[s.status];
@@ -301,7 +286,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
       label(ctx, "D", x, barMid, 16 * k, MUTED, "left", 700);
       label(ctx, eng(s.hpos, "s", 4, true), x + 16 * k, barMid, 17 * k, INK, "left", 600, true);
     }
-    // disparo, a la derecha
     const src = s.trig.src;
     const xr = w - 12 * k;
     const lvl = eng(s.trig.level, "V");
@@ -323,7 +307,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
     label(ctx, mode, xm - 30 * k, barMid, 15 * k, MUTED, "right", 700);
   }
 
-  // ---------------------------------------------------------------- barra inferior: canales
   const by = (g.y + g.h + 6 * k + h) / 2;
   for (const c of [0, 1] as const) {
     const ch = s.ch[c];
@@ -351,7 +334,6 @@ export function drawScope(ctx: CanvasRenderingContext2D, w: number, h: number, s
     }
   }
 
-  // ---------------------------------------------------------------- panel derecho: mediciones y cursores
   const px = g.x + g.w + 12 * k;
   const pw = w - px - 10 * k;
   const line = 21 * k;

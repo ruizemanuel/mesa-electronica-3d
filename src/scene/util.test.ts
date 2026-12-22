@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { disposeTree } from "./util";
 
-/** Anota en `out` el nombre de cada recurso que dispara su evento `dispose`. */
 function listen(out: string[], resources: Record<string, THREE.EventDispatcher<{ dispose: object }>>): void {
   for (const [name, r] of Object.entries(resources)) r.addEventListener("dispose", () => out.push(name));
 }

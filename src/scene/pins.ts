@@ -27,11 +27,10 @@ export interface Pins {
   probePose(c: ProbeId, t: ProbeTarget, hover?: boolean): { tip: THREE.Vector3; dir: THREE.Vector3 };
 }
 
-// cables de la fuente al protoboard (terminan en un pin en los rieles)
 const UP = new V3(0, 1, 0);
-/** Largo del pin con su funda: el cable entra por arriba, a esta distancia de la punta. */
+/** El borde de arriba de la funda de `pinGroup`, donde entra el cable. */
 const PIN_TOP = 16.5 * MM;
-/** Pin con funda de la punta de un cable: la punta en el origen y la funda hacia +Y. */
+/** El origen va en la boca del agujero (el pin entra 5,5 mm) y la funda, hacia +Y. */
 function pinGroup(color: string): THREE.Group {
   const g = new THREE.Group();
   const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * MM, 0.32 * MM, 9 * MM, 8), std("#cfd2d6", 0.3, 0.9));
@@ -43,7 +42,6 @@ function pinGroup(color: string): THREE.Group {
   return g;
 }
 
-// posición de reposo de las puntas sobre la mesa
 const REST: Record<ProbeId, { tip: THREE.Vector3; dir: THREE.Vector3 }> = {
   red: { tip: new V3(0.125, BENCH_TOP + 0.0035, 0.228), dir: new V3(0.62, 0.06, -0.36).normalize() },
   black: { tip: new V3(0.14, BENCH_TOP + 0.0035, 0.206), dir: new V3(0.66, 0.06, -0.3).normalize() },
@@ -61,22 +59,18 @@ export function createPins({ scene, bench, bb, psu3d, fgen3d, cables }: PinDeps)
   }
   const pinTop = { "psu+": makePin("#c62a22", PSU_PIN["psu+"]), "psu-": makePin("#1b1b1b", PSU_PIN["psu-"]) };
 
-  // cable del generador: del BNC a una pinza por cable, clavada en el protoboard o, si el circuito todavía no la usa
-  // (armado libre), en reposo sobre la mesa delante del generador
   const genPins = new THREE.Group();
   scene.add(genPins);
-  /** Cada pinza del generador (su grupo, para poder tomarla desde la escena) y por dónde y hacia dónde le entra el cable. */
   const genClips: Record<"pos" | "neg", { group: THREE.Group | null; end: THREE.Vector3; dir: THREE.Vector3 }> = {
     pos: { group: null, end: new V3(), dir: new V3() },
     neg: { group: null, end: new V3(), dir: new V3() },
   };
-  /** Pinza sin colocar: acostada sobre la mesa unos centímetros delante del BNC, con la funda hacia el generador. */
   function genClipRest(which: "pos" | "neg"): { at: THREE.Vector3; dir: THREE.Vector3 } {
     const bnc = fgen3d.bncWorld(bncPose());
     const fwd = bnc.dir.setY(0).normalize();
     const side = fwd.clone().cross(UP);
     const at = bnc.pos.addScaledVector(fwd, 0.085).addScaledVector(side, which === "pos" ? -0.011 : 0.011);
-    // un poco abiertas, como quedan al soltarlas; la funda (Ø 4 mm) apoyada en la mesa
+    // Un poco abiertas, como quedan al soltarlas; la funda, de Ø 4 mm, apoya en la mesa.
     const dir = fwd.negate().applyAxisAngle(UP, which === "pos" ? 0.22 : -0.22);
     return { at: at.setY(BENCH_TOP + 2 * MM), dir };
   }
@@ -100,7 +94,6 @@ export function createPins({ scene, bench, bb, psu3d, fgen3d, cables }: PinDeps)
         clip.dir.copy(rest.dir);
       }
       clip.end.copy(pin.position).addScaledVector(clip.dir, PIN_TOP);
-      // se toman con un clic en el armado libre (fuera de él, `skip` las ignora y el rayo sigue hasta el agujero)
       tag(pin, `genclip:${which}`);
       clip.group = pin;
       genPins.add(pin);
@@ -115,11 +108,10 @@ export function createPins({ scene, bench, bb, psu3d, fgen3d, cables }: PinDeps)
     const side = c === "red" || c === "ch2" ? 1 : -1;
     if (t.kind === "hole") {
       const tip = bb.holeWorld(t.hole, hover ? -3 : c === "sgnd" ? 0.5 : 1.5);
-      // mangos inclinados hacia atrás y hacia afuera para no tapar el protoboard; los del osciloscopio, hacia él
-      // las del osciloscopio, inclinadas hacia atrás y a la derecha, del lado de los BNC (paradas, o hacia
-      // la izquierda, taparían la pantalla)
+      // Hacia atrás y a la derecha, del lado de los BNC: paradas o hacia la izquierda taparían la pantalla.
       if (c === "ch1" || c === "ch2") return { tip, dir: (c === "ch1" ? new V3(0.42, 0.62, -0.66) : new V3(0.62, 0.6, -0.5)).normalize() };
       if (c === "sgnd") return { tip, dir: new V3(0, 1, -0.25).normalize() };
+      // Hacia atrás y hacia afuera, para no tapar el protoboard.
       return { tip, dir: new V3(0.5 * side, 1, -0.6).normalize() };
     }
     const { pos, dir } = psu3d.postWorld(t.post);

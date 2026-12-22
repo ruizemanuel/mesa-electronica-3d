@@ -1,15 +1,4 @@
-"""Convierte assets SimReady (OpenUSD) a GLB livianos para three.js.
-
-- Compone el stage completo con usd-core (referencias, payloads, variantes, instancias).
-- Toma solo mallas visibles con purpose default/render (descarta colisiones y guías).
-- Triangula, aplica la transformación de mundo, pasa de Z-up a Y-up y a metros.
-- Lee materiales UsdPreviewSurface (albedo / ORM / normal + UsdTransform2d) y hornea
-  el tiling de cada material en las UV de sus triángulos.
-- Reduce texturas (8K PNG -> 512/1024 JPG) y las embebe en el GLB.
-- Escribe en .cache/glb; después `pnpm assets:optimize` comprime (meshopt + WebP) a public/models.
-
-Uso:  .venv/Scripts/python.exe -I tools/usd_to_glb.py [asset_id ...]
-"""
+"""OpenUSD de SimReady a GLB crudos en .cache/glb. Los pasos y el uso están en el README."""
 from __future__ import annotations
 
 import io
@@ -28,16 +17,15 @@ Image.MAX_IMAGE_PIXELS = None
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache" / "simready"
-OUT = ROOT / ".cache" / "glb"  # crudos; tools/optimize_models.mjs los comprime a public/models
+OUT = ROOT / ".cache" / "glb"
 CONFIG = json.loads((ROOT / "tools" / "assets.json").read_text(encoding="utf-8"))
 
 
-# ---------------------------------------------------------------- materiales
 @dataclass
 class TexRef:
     path: str
-    channel: str  # rgb | r | g | b | a
-    uv_xform: tuple  # (sx, sy, rot_deg, tx, ty)
+    channel: str  # rgb, r, g, b o a.
+    uv_xform: tuple  # (sx, sy, rotación en °, tx, ty).
 
 
 @dataclass
@@ -63,7 +51,6 @@ class Mat:
 
 
 def _follow(inp: UsdShade.Input):
-    """Devuelve (shader, output_name) si la entrada está conectada."""
     if not inp or not inp.HasConnectedSource():
         return None
     srcs = inp.GetConnectedSources()[0]
@@ -142,7 +129,6 @@ def read_material(material: UsdShade.Material | None) -> Mat:
     return m
 
 
-# ---------------------------------------------------------------- geometría
 @dataclass
 class Bucket:
     mat: Mat
@@ -176,12 +162,12 @@ def _primvar(mesh: UsdGeom.Mesh, names):
 
 
 def triangulate(counts: np.ndarray):
-    """Abanico por cara. Devuelve (corner_idx[T*3], face_idx[T])."""
+    """En abanico, por cara: devuelve corner_idx[T*3] y face_idx[T]."""
     counts = counts.astype(np.int64)
     starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
     ntri = np.clip(counts - 2, 0, None)
     faces = np.repeat(np.arange(len(counts)), ntri)
-    # k = 1..c-2 dentro de cada cara
+    # k va de 1 a c − 2 dentro de cada cara.
     offs = np.concatenate([[0], np.cumsum(ntri)[:-1]])
     k = np.arange(ntri.sum()) - np.repeat(offs, ntri) + 1
     s = starts[faces]
@@ -189,7 +175,7 @@ def triangulate(counts: np.ndarray):
     return corners, faces
 
 
-# Z-up (USD SimReady) -> Y-up (three.js), vector fila: (x, y, z) -> (x, z, -y)
+# De Z-up (USD) a Y-up (three.js), con vectores fila: (x, y, z) → (x, z, −y).
 ZUP_TO_YUP = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], dtype=np.float64)
 
 
@@ -235,7 +221,7 @@ def collect(stage: Usd.Stage):
         if mesh.GetOrientationAttr().Get() == UsdGeom.Tokens.leftHanded:
             corners = corners.reshape(-1, 3)[:, [0, 2, 1]].reshape(-1)
 
-        M = np.array(cache.GetLocalToWorldTransform(prim), dtype=np.float64)  # vector fila
+        M = np.array(cache.GetLocalToWorldTransform(prim), dtype=np.float64)  # Vectores fila.
         R = M[:3, :3]
         T = M[3, :3]
         P = (pts @ R + T) @ axis * mpu
@@ -264,7 +250,6 @@ def collect(stage: Usd.Stage):
             pos, uv = pos[order], uv[order]
             nrm = nrm[order] if nrm is not None else None
 
-        # material por cara (GeomSubsets) o por malla
         tri_count = len(faces)
         tri_mat = [mat_for(prim)] * 1
         face_to_mat = None
@@ -308,7 +293,7 @@ def bake_uv(uv: np.ndarray, xf: tuple) -> np.ndarray:
         c, s = math.cos(r), math.sin(r)
         u, v = u * c - v * s, u * s + v * c
     u, v = u + tx, v + ty
-    return np.stack([u, 1.0 - v], axis=1)  # origen glTF arriba-izquierda
+    return np.stack([u, 1.0 - v], axis=1)  # El origen de las UV de glTF está arriba a la izquierda.
 
 
 def flat_normals(pos: np.ndarray) -> np.ndarray:
@@ -329,7 +314,6 @@ def build_primitive(b: Bucket):
     return uniq, inv.reshape(-1).astype(np.uint32)
 
 
-# ---------------------------------------------------------------- texturas
 _tex_cache: dict[tuple, bytes] = {}
 
 
@@ -350,7 +334,7 @@ def encode_texture(path: str, max_size: int, kind: str) -> bytes:
 
 
 def combine_mr(rough: TexRef | None, metal: TexRef | None, occl: TexRef | None, max_size: int, rough_c: float, metal_c: float) -> bytes:
-    """Arma una textura glTF metallicRoughness (R=AO, G=rough, B=metal)."""
+    """Canales de glTF: R = AO, G = rugosidad, B = metal."""
     if rough and metal and rough.path == metal.path and rough.channel == "g" and metal.channel == "b":
         return encode_texture(rough.path, max_size, "orm")
     size = None
@@ -374,7 +358,6 @@ def combine_mr(rough: TexRef | None, metal: TexRef | None, occl: TexRef | None, 
     return buf.getvalue()
 
 
-# ---------------------------------------------------------------- GLB
 class GLB:
     def __init__(self):
         self.bin = bytearray()

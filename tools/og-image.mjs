@@ -1,11 +1,3 @@
-/**
- * Genera public/og.jpg (1200×630), la imagen de vista previa del link en X y otras redes.
- * Se renderiza desde la escena real en modo ?capture, con una medición en curso.
- * La cámara se puede probar sin tocar el código: OG_CAM='[[x,y,z],[tx,ty,tz]]' node tools/og-image.mjs
- *
- *   pnpm dev                       # en otra terminal
- *   node tools/og-image.mjs        # -> public/og.jpg
- */
 import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { chromium } from "playwright";
@@ -24,8 +16,6 @@ await page.goto(APP, { waitUntil: "load" });
 await page.waitForFunction(() => window.__capture?.loaded, null, { timeout: 120000 });
 await page.evaluate(() => document.fonts.ready);
 
-// escena: circuito RC con el generador encendido (cuadrada en CH1, carga del capacitor en CH2) y el
-// multímetro midiendo el promedio sobre el capacitor; panel lateral oculto
 const CAM = JSON.parse(process.env.OG_CAM ?? "null") ?? [[0.03, 0.93, 0.6], [0.03, 0.735, -0.07]];
 await page.evaluate((cam) => {
   const s = document.createElement("style");
@@ -39,7 +29,7 @@ await page.evaluate((cam) => {
   b.gen.setOutput(true);
   b.dmm.setDial("VDC");
   b.probes.red = { kind: "hole", hole: "14c" };
-  b.probes.black = { kind: "hole", hole: "RB-:29" }; // en la punta derecha del riel −: así no tapa la pantalla
+  b.probes.black = { kind: "hole", hole: "RB-:29" }; // En la punta derecha del riel −: así no tapa la pantalla.
   window.__capture.cam(cam[0], cam[1]);
 }, CAM);
 for (let i = 0; i < 120; i++) {
@@ -47,7 +37,6 @@ for (let i = 0; i < 120; i++) {
   await page.evaluate(() => window.__capture.frame(1 / 60));
 }
 
-// título
 await page.evaluate(() => {
   const o = document.createElement("div");
   o.innerHTML = `
@@ -65,7 +54,7 @@ await page.evaluate(() => window.__capture.frame(1 / 60));
 await page.screenshot({ path: TMP });
 await browser.close();
 
-// 2400×1260 -> 1200×630 (supermuestreo para bordes nítidos)
+// De 2400×1260 a 1200×630: supermuestreo, para bordes nítidos.
 const r = spawnSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-i", TMP, "-vf", `scale=${W}:${H}:flags=lanczos`, "-q:v", "3", OUT], { stdio: "inherit" });
 rmSync(TMP, { force: true });
 if (r.status !== 0) process.exit(r.status ?? 1);

@@ -36,17 +36,14 @@ import { AdaptiveResolution, QUALITY, ShadowInvalidator, detectQuality } from ".
 const V3 = THREE.Vector3;
 const CAPTURE = new URLSearchParams(location.search).has("capture");
 if (CAPTURE) document.body.classList.add("capture");
-// el video se graba siempre en calidad alta
 const quality = CAPTURE ? detectQuality("?calidad=alta") : detectQuality();
 const bench = new Bench();
-// pasos de simulación por cuadro: si no alcanzan, la simulación va en cámara lenta (solo se nota en señales rápidas)
 bench.budget = CAPTURE ? { maxSteps: 40000 } : quality.lite ? { maxSteps: 8000, maxMs: 5 } : { maxSteps: 30000, maxMs: 9 };
 const audio = new BenchAudio();
 const viewportEl = document.getElementById("viewport")!;
 const world = createWorld(viewportEl, quality, { preserveDrawingBuffer: CAPTURE });
 const { scene, camera } = world;
 
-// ------------------------------------------------------------------ instrumentos
 const dmm3d = new Dmm3D();
 dmm3d.group.position.set(0.255, BENCH_TOP, 0.025);
 dmm3d.group.rotation.y = -0.38;
@@ -58,8 +55,7 @@ psu3d.group.rotation.y = 0.3;
 scene.add(psu3d.group);
 
 const scope3d = new Scope3D();
-// pantalla del osciloscopio: subir una textura de 800×480 cuesta, sobre todo en los celulares, así que
-// se redibuja según cuánto se ve (fuera de cuadro, nada; chiquita, pocas veces por segundo)
+// Subir una textura de 800×480 cuesta, sobre todo en los celulares: se redibuja según cuánto se ve.
 const SCOPE_FPS = quality.lite ? 15 : 25;
 let scopePanelVisible = false;
 if (typeof IntersectionObserver === "function")
@@ -92,17 +88,15 @@ bb.group.position.set(-0.02, BENCH_TOP, 0.1);
 scene.add(bb.group);
 bb.build(bench.circuit, bench);
 
-// bandeja de piezas del armado libre (oculta fuera de él; en el teléfono no se arma, así que ni existe). Va adelante a
-// la derecha del protoboard: justo a la derecha la cruzarían los cables del generador y del multímetro, que van por
-// detrás, y más adelante quedan las puntas en reposo.
+// En el teléfono no se arma y la bandeja ni existe. Va adelante a la derecha: justo a la derecha del protoboard la
+// cruzarían los cables del generador y del multímetro, y más adelante quedan las puntas en reposo.
 const tray = IS_TOUCH ? null : new Tray3D();
 if (tray) {
   tray.group.position.set(0.082, BENCH_TOP, 0.163);
   scene.add(tray.group);
 }
-/** Editor del armado libre (solo en escritorio, como la bandeja). */
 const editor = tray ? new Editor({ bench, bb, tray, toast, changed: freeChanged, hidden: () => valuesHidden() }) : null;
-/** Compartimento de la bandeja por id de selección, para no armar cadenas al mover el puntero. */
+/** Para no armar strings al mover el puntero. */
 const TRAY_PICK = new Map<string, TrayBin>(TRAY_BINS.map((b) => [`tray:${b}`, b]));
 
 const probes: Record<ProbeId, Holdable> = {
@@ -128,12 +122,8 @@ for (const c of Object.values(cables)) scene.add(c.mesh);
 
 const { pinTop, genPins, genClips, buildGenPins, probePose } = createPins({ scene, bench, bb, psu3d, fgen3d, cables });
 
-// ------------------------------------------------------------------ UI
 const toasts = document.getElementById("toasts")!;
-/**
- * Aviso que se va solo. Con `action` suma un botón (el texto se escapa acá) que corre `run` y cierra el aviso, y `ms`
- * es cuánto dura: tiene que dar tiempo a leer y decidir.
- */
+/** `html` va sin escapar: el que llama escapa lo que viene de un link. La etiqueta de la acción se escapa acá. */
 function toast(html: string, kind: "info" | "bad" | "ok" = "info", opts: { ms?: number; action?: { label: string; run: () => void } } = {}): void {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
@@ -155,14 +145,12 @@ let preview: ProbeTarget = null;
 const HOLD_NAME: Record<ProbeId, string> = { red: "la punta roja", black: "la punta negra", ch1: "la punta CH1", ch2: "la punta CH2", sgnd: "la pinza de masa" };
 
 function setHolding(c: ProbeId | null): void {
-  // tomar una punta suelta lo que se tenga del armado libre
   if (c) editor?.cancel();
   holding = c;
   preview = null;
   bb.showMarker(null);
   syncHoldClass();
 }
-/** El cursor en cruz mientras se sostiene una punta o algo del armado libre. */
 function syncHoldClass(): void {
   document.body.classList.toggle("holding", holding !== null || !!editor?.hold);
 }
@@ -174,31 +162,25 @@ function placeProbe(c: ProbeId, t: ProbeTarget): void {
   freeTouched();
 }
 
-/** Ajuste del osciloscopio desde el panel, las perillas o los botones. */
 function scopeDo(fn: (s: Oscilloscope) => void): void {
   fn(bench.scope);
   audio.click();
   freeTouched();
 }
 
-/** Dónde quedaron el colector, la base y el emisor de un transistor, y si la cara plana mira hacia el alumno. */
 function bjtPlacement(id: string): { c: string; b: string; e: string; front: boolean } {
   const def = partsOf(bench.circuit, "bjt").find((q) => q.id === id)!;
   const holes = bench.bjtHoles(def);
   return { ...holes, front: flatFaceFront(bench.bjts.get(id)!.model.pinout, holes) };
 }
 
-// ------------------------------------------------------------------ ejercicios
-/** Ejercicio en curso: valores tapados y corrección automática (null en la práctica guiada). */
 let session: ExerciseSession | null = null;
-/** Práctico compartido abierto desde un link: sigue en memoria aunque se elija otro circuito del selector. */
+/** Sigue en memoria aunque se elija otro circuito del selector. */
 let shared: FreeCircuit | null = null;
-/** Si la mesa tapa los valores (cinta, carteles, panel): en un ejercicio o en un práctico compartido con los valores tapados. */
 function valuesHidden(): boolean {
   return session !== null || (bench.circuit.id === SHARED_ID && shared?.hidden === true);
 }
 const randomSeed = () => 1000 + Math.floor(Math.random() * 9000);
-/** Semilla de un circuito libre nuevo (sus valores reales; viaja en el link). */
 const freeSeed = () => Math.floor(Math.random() * 1e9);
 const exerciseUrl = (ex: Exercise) => `${location.origin}${location.pathname}?ejercicio=${exerciseKey(ex)}`;
 const freeSession = createFreeSession({
@@ -219,12 +201,11 @@ const freeSession = createFreeSession({
   shareText,
 });
 const { syncUrl, freeTouched, freeInfo, shareFree, enterFree, restoreFree, leaveFree } = freeSession;
-/** El editor aplicó una edición (o entró al armado libre): pinzas, panel y URL. */
 function freeChanged(fc: FreeCircuit): void {
   buildGenPins();
   panel.setFree(freeInfo(fc));
   panel.render();
-  // la pista enseguida: si la sección queda vacía hasta el próximo cuadro, al llenarse el panel se corre (se edita seguido)
+  // La pista enseguida: con la sección vacía hasta el próximo ciclo, al llenarse correría el panel.
   panel.setHint(hints.compute());
   syncHoldClass();
   syncUrl();
@@ -252,10 +233,6 @@ function exitExercise(): void {
   panel.render();
   syncUrl();
 }
-/**
- * Arma el práctico de un link con los instrumentos como venían (sus valores reales salen de la semilla del link).
- * `link` es el texto del link, para que la URL lo siga llevando.
- */
 function openShared(fc: FreeCircuit, link: string): void {
   leaveFree();
   if (session) {
@@ -264,7 +241,7 @@ function openShared(fc: FreeCircuit, link: string): void {
   }
   bench.loadCircuit({ ...fc.def, id: SHARED_ID });
   rebuildBoard(fc.hidden);
-  // recién con la mesa armada: si algo fallara antes, el práctico anterior sigue siendo el de la memoria
+  // Recién con la mesa armada: si algo fallara antes, el práctico anterior sigue siendo el de la memoria.
   shared = fc;
   freeSession.rememberSharedLink(link);
   panel.setShared({ title: fc.def.name, hidden: fc.hidden });
@@ -275,7 +252,6 @@ const COPIED = {
   resumen: { done: "Resumen copiado: pegalo donde quieras.", fail: "No pude copiarlo: abrí «Ver el resumen» y copialo a mano." },
   link: { done: "Link para compartir copiado: pegalo donde quieras.", fail: "No pude copiarlo: elegilo en el campo de la sección «Armado» y copialo a mano." },
 };
-/** En el celular, la hoja de compartir del sistema; si no, al portapapeles. `what` dice qué se copia, para el aviso. */
 async function shareText(text: string, what: keyof typeof COPIED = "resumen"): Promise<void> {
   if (IS_TOUCH && typeof navigator.share === "function") {
     try {
@@ -311,7 +287,6 @@ const panel = new Panel(
         startExercise(id, randomSeed());
         return;
       }
-      // sin ejercicio para ese circuito: vuelve a la práctica guiada
       session = null;
       panel.setExercise(null);
       toast("Ese circuito es solo de práctica guiada: volviste a los valores a la vista.", "info");
@@ -333,7 +308,7 @@ const panel = new Panel(
   },
   copyToFree() {
     if (!editor || session) return;
-    // lo que la copia reemplaza se guarda un rato (sin ventana que frene la mesa): el aviso trae un botón para volver
+    // Sin una ventana de confirmación, que frenaría la mesa: el aviso trae un botón para volver.
     const old = editor.fc;
     const replaced = old && old.def.parts.length + old.def.jumpers.length > 0 ? old : null;
     freeSession.rememberReplaced(replaced);
@@ -354,7 +329,7 @@ const panel = new Panel(
   },
   setFreeMeta(m) {
     if (!editor?.active) return;
-    // no es una edición del protoboard: no se rearma nada ni el panel (el campo que se escribe no se pierde); la URL, con la demora de siempre
+    // Sin rearmar el panel: el campo que se escribe perdería el foco.
     editor.setMeta(m);
     panel.setFree(freeInfo(editor.fc!));
     freeTouched();
@@ -391,7 +366,7 @@ const panel = new Panel(
   pickGenClip(which) {
     if (!editor?.active) return;
     audio.unlock();
-    // con una punta del multímetro en la mano, los clics de la mesa serían de ella
+    // Con una punta en la mano, los clics de la mesa serían de ella.
     setHolding(null);
     editor.pickGen(which);
     audio.click();
@@ -422,7 +397,7 @@ const panel = new Panel(
   flipDiode(id) {
     audio.click();
     if (editor?.active) {
-      // en el armado libre la orientación está en las patas
+      // En el armado libre la orientación está en las patas, no en `reversed`.
       editor.flip(id);
       const { a, k } = bench.diodeHoles(partsOf(bench.circuit, "diode").find((d) => d.id === id)!);
       toast(`${id} dado vuelta: ahora el ánodo está en ${a} y el cátodo en ${k}.`, "info");
@@ -525,7 +500,6 @@ const panel = new Panel(
     toast(`${id} reemplazado por uno nuevo (descargado, otra muestra del lote).`, "ok");
   },
   setBjt(id, type) {
-    // en el armado libre el cambio de pinout cambia las patas C y E del circuito (ver setPartValue)
     if (editor?.active) editor.setValue(id, { type });
     else {
       bench.setBjt(id, type);
@@ -554,7 +528,7 @@ const panel = new Panel(
     toast(`${id} reemplazado por otro ${bench.bjts.get(id)!.type} (otra muestra del lote: otro β).`, "ok");
   },
   setPot(id, pos) {
-    // la posición del cursor no es una edición: la toma `snapshot` al armar el link
+    // La posición del cursor no es una edición: la toma `snapshot` al armar el link.
     bench.setPot(id, pos);
     bench.refreshDmm();
     freeTouched();
@@ -636,7 +610,6 @@ bench.on((e) => {
   }
 });
 
-// ------------------------------------------------------------------ picking
 function nearestOf(holes: string[], point: THREE.Vector3): string {
   let best = holes[0];
   let bd = Infinity;
@@ -658,31 +631,24 @@ function holeUnderRay(maxMM = 1.3): string | null {
   return hit ? bb.nearestHole(hit, maxMM) : null;
 }
 
-// ------------------------------------------------------------------ armado libre: clics y carteles
-/** Agujero apuntado con algo del armado libre en la mano: el que está bajo el cursor (detrás de las piezas, incluso). */
 function editHole(p: PickHit | null): string | null {
-  // sobre un instrumento no hay agujero; 1,8 mm cubre todo el protoboard (la mitad de la diagonal entre agujeros)
   if (onInstrument(p)) return null;
+  // En mm, la mitad de la diagonal entre agujeros: ningún punto del protoboard queda sin agujero.
   return holeUnderRay(1.8);
 }
-/** ¿Apunta a un instrumento? (a algo que no es el protoboard ni una pieza o un puente puestos en él) */
 function onInstrument(p: PickHit | null): boolean {
   return p !== null && p.id !== "breadboard" && !/^(resistor|diode|cap|bjt|pot|jumper):/.test(p.id);
 }
-/** El último agujero que vio `move`: el cartel que se pide enseguida es el del mismo puntero. */
+/** Lo escribe `move`, que corre antes que `label` con el mismo puntero. */
 let editHoleNow: string | null = null;
-/** Lo que da cada compartimento (de la pieza que se toma, ver `binDefaultLabel`). */
 const BIN_DEFAULT = Object.fromEntries(TRAY_BINS.map((b) => [b, binDefaultLabel(b)])) as Record<TrayBin, string>;
-/** Cartel de la bandeja con algo en la mano: qué pasa si se hace clic ahí. */
 function trayDropLabel(): string {
   const h = editor!.hold!;
   if (h.kind === "bin") return `<span class="k">Clic: devolverla a la bandeja</span>`;
   if (h.kind === "gen") return `<span class="k">Clic: dejar la pinza sin colocar</span>`;
-  // un puente es «lo» y una pieza, «la»
   const jumper = h.before.def.jumpers.some((j) => j.id === h.id);
   return `<span class="k">Clic: descartar ${h.id} (sale del circuito; <kbd>Ctrl</kbd>+<kbd>Z</kbd> ${jumper ? "lo" : "la"} trae)</span>`;
 }
-/** Carteles propios del armado libre sin nada en la mano (null: el de siempre). */
 function freeLabel(p: PickHit): string | null {
   const id = p.id;
   const bin = TRAY_PICK.get(id);
@@ -699,12 +665,11 @@ function freeLabel(p: PickHit): string | null {
   }
   return null;
 }
-/** Un clic en el armado libre. Devuelve false si no es del editor (instrumentos, puntas). */
 function freeClick(p: PickHit | null): boolean {
   const e = editor!;
   if (e.hold) {
     if (p && (TRAY_PICK.has(p.id) || p.id === "tray:body")) e.discard();
-    // un clic en un instrumento no es un error de colocación: no avisa y lo que se tiene en la mano sigue ahí
+    // Un clic en un instrumento no es un error de colocación: no avisa y lo que se tiene en la mano sigue ahí.
     else if (onInstrument(p)) return true;
     else e.click(editHole(p));
     if (!e.hold) audio.click();
@@ -731,7 +696,7 @@ function targetFromPick(p: PickHit | null): ProbeTarget {
     return hole ? { kind: "hole", hole } : null;
   }
   if (/^(resistor|jumper|diode|cap|bjt|pot):/.test(p.id)) {
-    // primero el agujero que está realmente bajo el cursor (el rayo cortando la superficie)
+    // Primero el agujero que se ve bajo el cursor: el rayo tocó la pieza, que está por encima.
     const onBoard = holeUnderRay();
     if (onBoard) return { kind: "hole", hole: onBoard };
     const holes = p.id.startsWith("resistor:")
@@ -797,7 +762,7 @@ const GEN_BTN: Record<GenButton, string> = {
   OUTPUT: "OUTPUT: conecta o desconecta la salida",
 };
 
-/** Un paso de perilla del osciloscopio (dir > 0: sentido horario). */
+/** `dir` > 0: sentido horario. */
 function turnScopeKnob(k: ScopeKnob, dir: number): void {
   const s = bench.scope;
   if (k === "tdiv") s.stepTdiv(-dir);
@@ -854,7 +819,7 @@ function pressGenButton(b: GenButton): void {
   audio.click();
   freeTouched();
 }
-/** Acumulador del arrastre de perillas de paso (osciloscopio y generador): un paso cada 12 px. */
+/** En px: cada 12, un paso de la perilla. */
 let knobDrag = 0;
 
 const picker = new Picker(camera, world.renderer.domElement, world.controls, [dmm3d.group, psu3d.group, scope3d.group, fgen3d.group, bb.group, genPins, ...PROBE_IDS.map((p) => probes[p].group), ...(tray ? [tray.group] : [])], {
@@ -870,7 +835,6 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
       const free = freeLabel(p);
       if (free) return free;
     }
-    // en el armado libre un clic sobre una pieza la toma
     const take = editor?.active ? `<br><span class="k">Clic: tomarla para moverla</span>` : "";
     if (id === "breadboard") {
       const h = bb.nearestHole(p.hit.point, 1.6);
@@ -974,7 +938,7 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     audio.unlock();
     if (holding) {
       const t = targetFromPick(p);
-      if (p?.id === `probe:${holding}`) return; // clic sobre la misma punta: seguir sosteniendo
+      if (p?.id === `probe:${holding}`) return; // La misma punta no es un destino: se sigue sosteniendo.
       placeProbe(holding, t);
       setHolding(null);
       return;
@@ -1119,11 +1083,11 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
     return holding !== null;
   },
   skip(id) {
-    // con una punta o una pieza en la mano, las puntas no se pueden tocar y taparían el agujero apuntado
+    // Con una punta o una pieza en la mano, las puntas no se pueden tocar y taparían el agujero apuntado.
     if ((holding !== null || editor?.hold) && id.startsWith("probe:")) return true;
-    // las pinzas del generador se toman solo en el armado libre y con la mano vacía; si no, el rayo sigue al agujero
+    // Las pinzas del generador se toman solo en el armado libre y con la mano vacía; si no, el rayo sigue al agujero.
     if (id.startsWith("genclip:")) return !editor?.active || holding !== null || !!editor.hold;
-    // el rayo de three.js también toca lo oculto: la bandeja, fuera del armado libre, no está
+    // El rayo de three.js también toca lo oculto: la bandeja, fuera del armado libre, no está.
     return id.startsWith("tray:") && !tray?.group.visible;
   },
   aimEmptyLabel() {
@@ -1131,14 +1095,14 @@ const picker = new Picker(camera, world.renderer.domElement, world.controls, [dm
   },
 });
 
-// los desplegables del panel sueltan el foco al cambiar, así los atajos de teclado siguen andando
+// Los desplegables del panel sueltan el foco al cambiar: así los atajos de teclado siguen andando.
 document.addEventListener("change", (e) => {
   if (e.target instanceof HTMLSelectElement) e.target.blur();
 });
 
 window.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement;
-  // en los campos de texto las teclas son del campo (Ctrl+Z incluido: deshace lo escrito)
+  // En los campos de texto las teclas son del campo, Ctrl+Z incluido.
   if (target.closest("input, select, textarea") || target.isContentEditable) return;
   audio.unlock();
   if (editor?.active) {
@@ -1168,7 +1132,6 @@ window.addEventListener("keydown", (e) => {
   else if (/^[1-6]$/.test(e.key)) world.goTo(Object.values(VIEWS)[Number(e.key) - 1]);
 });
 
-// ------------------------------------------------------------------ pistas contextuales
 const hints = createHints({
   bench,
   editor,
@@ -1178,17 +1141,15 @@ const hints = createHints({
   },
 });
 
-// el link de un ejercicio (?ejercicio=serie-4821) o de un práctico (?practico=…) lo abre directamente
 {
   const start = CAPTURE ? null : parseStartup(location.search, IS_TOUCH);
   if (start?.kind === "ejercicio") {
     const ex = parseExerciseKey(start.key);
     if (ex) startExercise(ex.circuit, ex.seed);
   } else if (start) {
-    // `armado` entra al armado libre; en el teléfono ya llega como `practico` (ahí no se arma)
     const broken = (e: unknown) => toast(e instanceof ShareError ? e.message : BROKEN_LINK, "bad");
-    // la mesa por defecto queda armada y la URL deja de llevar el link roto (si no, recargar lo vuelve a intentar); el
-    // aviso espera a que se vaya la pantalla de carga, que lo taparía
+    // La URL deja de llevar el link roto: si no, recargar lo vuelve a intentar. El aviso espera a que se vaya la
+    // pantalla de carga, que lo taparía.
     decodeCircuit(start.payload)
       .then((fc) => (start.kind === "armado" && editor ? enterFree(fc) : openShared(fc, start.payload)))
       .catch((e: unknown) => {
@@ -1198,7 +1159,6 @@ const hints = createHints({
   }
 }
 
-// ------------------------------------------------------------------ carga de assets
 let simready: Map<string, THREE.Object3D> | null = null;
 const loading = document.getElementById("loading")!;
 const bar = loading.querySelector<HTMLElement>(".bar i")!;
@@ -1221,8 +1181,6 @@ const assetsReady = loadSimReady(scene, quality, (n, total, id) => {
   else setTimeout(() => loading.classList.add("done"), 300);
 });
 
-// ------------------------------------------------------------------ loop
-// sombras: solo se recalculan si se movió o cambió algo que proyecta sombra
 const shadowInvalidator = new ShadowInvalidator(world.renderer, [
   dmm3d.group,
   psu3d.group,
@@ -1282,7 +1240,7 @@ function stepFrame(dt: number): void {
     const bnc = scope3d.bncWorld(n, scopeBnc[c]);
     cables[c].update(bnc.pos, bnc.dir, probes[c].tail(), probes[c].dir, 1.0);
   }
-  // el cablecito de masa sale del cuerpo de la punta CH1, a unos centímetros de la punta
+  // En mm desde la punta de CH1: el cablecito de masa sale del cuerpo.
   const gndFrom = (probes.ch1 as ScopeProbe3D).along(26);
   cables.sgnd.update(gndFrom, probes.ch1.dir, probes.sgnd.tail(), probes.sgnd.dir, 0.6, 0.008);
   if (genClips.pos.group || genClips.neg.group) {
@@ -1314,7 +1272,6 @@ function stepFrame(dt: number): void {
 }
 
 if (CAPTURE) {
-  // modo captura: el tiempo avanza solo cuando el grabador pide un cuadro (ver tools/record-showcase.mjs)
   installCapture({ world, bench, bb, stepFrame, ready: assetsReady });
 } else {
   const adaptive = new AdaptiveResolution(
@@ -1323,8 +1280,6 @@ if (CAPTURE) {
     quality.minPixelRatio,
     Math.min(window.devicePixelRatio, quality.maxPixelRatio),
   );
-  // si ni en la resolución mínima anda fluido (equipo de gama baja que no se detectó al arrancar),
-  // pasa a la versión liviana sin recargar: mesa simplificada y sombras de 2048
   adaptive.onStruggle = () => {
     if (quality.lite || !simready || new URLSearchParams(location.search).get("calidad") === "alta") return;
     Object.assign(quality, QUALITY.baja);
@@ -1345,7 +1300,7 @@ if (CAPTURE) {
   requestAnimationFrame(loop);
 }
 
-// para depurar desde la consola
+// Para la consola y para el grabador.
 if (import.meta.env.DEV || CAPTURE) {
   Object.assign(window, {
     bench,
@@ -1362,13 +1317,12 @@ if (import.meta.env.DEV || CAPTURE) {
     THREE,
     quality,
     exercise: () => session,
-    /** El link de práctico de la mesa que se ve ahora (valores con semilla 1234), para probar sin el botón de compartir. */
     async shareCurrent(): Promise<string> {
       const link = `${location.origin}${location.pathname}?practico=${await encodeCircuit(freeFromGuided(bench, 1234))}`;
       console.log(link);
       return link;
     },
-    /** Abre un práctico por su payload sin recargar (con ?capture la mesa ignora los links al arrancar; el grabador lo usa). */
+    /** Para el grabador: con `?capture` la mesa ignora los links al arrancar. */
     async openPractico(payload: string): Promise<void> {
       openShared(await decodeCircuit(payload), payload);
     },

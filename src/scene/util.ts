@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+/** La escena está en metros; las medidas de las piezas, en mm. */
 export const MM = 0.001;
 
 export interface CanvasTex {
@@ -19,7 +20,7 @@ export function canvasTexture(w: number, h: number, srgb = true): CanvasTex {
   return { canvas, ctx, tex };
 }
 
-/** Mapea coordenadas en mm (origen en el centro, y hacia arriba) a píxeles de un canvas. */
+/** De mm, con el origen en el centro y la Y hacia arriba, a px del canvas. */
 export function mmMapper(canvas: HTMLCanvasElement, wMM: number, hMM: number) {
   const sx = canvas.width / wMM;
   const sy = canvas.height / hMM;
@@ -61,7 +62,7 @@ export function std(color: THREE.ColorRepresentation, roughness = 0.5, metalness
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
 }
 
-/** Tubo que sigue una polilínea con esquinas redondeadas (radio r en m). */
+/** `r`, en m. */
 export function roundedPath(points: THREE.Vector3[], r: number): THREE.CurvePath<THREE.Vector3> {
   const path = new THREE.CurvePath<THREE.Vector3>();
   if (points.length < 2) return path;
@@ -85,17 +86,15 @@ export function roundedPath(points: THREE.Vector3[], r: number): THREE.CurvePath
   return path;
 }
 
-/** Marca un objeto y sus hijos como interactivos con un id lógico. */
 export function tag(obj: THREE.Object3D, id: string): void {
   obj.traverse((o) => {
     o.userData.pick = id;
   });
 }
 
-/** ¿Es un recurso cacheado que usan varias piezas (`userData.shared`)? `disposeTree` no lo libera. */
+/** Los cachés de módulo que usan varias piezas (`userData.shared`): `disposeTree` no los libera. */
 const isShared = (r: { userData: Record<string, unknown> }): boolean => r.userData.shared === true;
 
-/** Libera un material y sus texturas (salvo lo marcado como compartido). */
 export function disposeMaterial(m: THREE.Material, done: Set<object> = new Set()): void {
   if (done.has(m) || isShared(m)) return;
   done.add(m);
@@ -109,12 +108,7 @@ export function disposeMaterial(m: THREE.Material, done: Set<object> = new Set()
   m.dispose();
 }
 
-/**
- * Libera la geometría, los materiales y sus texturas de cada malla, puntos, línea o sprite del árbol, para
- * reconstruirlo sin dejar memoria tomada en la GPU. Cada recurso se libera una vez. No toca lo marcado con
- * `userData.shared` (cachés de módulo que usan varias piezas) ni la geometría de los sprites, que three.js
- * comparte entre todos.
- */
+/** La geometría de los sprites no se libera: three.js la comparte entre todos. */
 export function disposeTree(obj: THREE.Object3D): void {
   const done = new Set<object>();
   obj.traverse((o) => {
@@ -138,7 +132,7 @@ export function shadows(obj: THREE.Object3D, cast = true, receive = true): void 
   });
 }
 
-/** Posición de un conector y hacia dónde sale su cable, en coordenadas del mundo. */
+/** En coordenadas del mundo; `dir` es hacia dónde sale el cable. */
 export interface BncPose {
   pos: THREE.Vector3;
   dir: THREE.Vector3;

@@ -4,20 +4,15 @@ import type { Oscilloscope } from "../sim/scope";
 import { CH_COLOR, drawScope, graticuleRect } from "../ui/scopescreen";
 import { MM, canvasTexture, mmMapper, roundRect, shadows, std, tag, text, type BncPose, type CanvasTex } from "./util";
 
-/**
- * Osciloscopio digital de 2 canales a escala real (320 × 160 × 130 mm), al estilo de los de banco
- * actuales: pantalla de 7" a la izquierda y los controles agrupados a la derecha (horizontal,
- * vertical, disparo). Origen abajo al centro; el frente mira a +Z. Medidas en mm salvo indicación.
- */
+/** En mm. El origen va abajo al centro y el frente mira a +Z. */
 export const SCOPE_W = 320;
 export const SCOPE_H = 160;
 export const SCOPE_D = 130;
 const FEET = 4;
-/** Altura del centro del frente sobre el origen (mm). */
 const YC = FEET + SCOPE_H / 2;
 const PANEL_W = 312;
 const PANEL_H = 152;
-/** Pantalla de 7" (5:3, 800×480): centro y tamaño en el frente. */
+/** De 7″ y 5:3 (800×480), en mm. */
 const SCREEN = { x: -70, y: 15, w: 152.4, h: 91.4 };
 export const SCREEN_PX = { w: 800, h: 480 };
 
@@ -53,13 +48,12 @@ const KNOB: Record<ScopeKnob, { x: number; y: number; r: number; ring?: string; 
 };
 const BNC_Y = -64;
 const BNC_X = { 1: 38, 2: 74 } as const;
-/** Largo del conector macho enchufado + su manguito, desde el frente (mm): ahí nace el cable. */
+/** En mm desde el frente, hasta el final del manguito de la ficha: ahí nace el cable. */
 const PLUG_END = 31;
 
 export class Scope3D {
   readonly group = new THREE.Group();
   readonly screen: HTMLCanvasElement;
-  /** Tope de redibujos de la pantalla por segundo (bajarlo en equipos lentos). */
   maxFps = 25;
   private readonly scr: CanvasTex;
   private readonly knobs = new Map<ScopeKnob, THREE.Group>();
@@ -69,12 +63,10 @@ export class Scope3D {
   private lastDraw = -Infinity;
 
   constructor() {
-    // carcasa antracita con el frente un poco más claro
     const body = new THREE.Mesh(new RoundedBoxGeometry(SCOPE_W * MM, SCOPE_H * MM, SCOPE_D * MM, 4, 6 * MM), std("#34373c", 0.62, 0.15));
     body.position.y = YC * MM;
     tag(body, "scope:body");
     this.group.add(body);
-    // tapa trasera más angosta (la fuente y los ventiladores)
     const back = new THREE.Mesh(new RoundedBoxGeometry((SCOPE_W - 50) * MM, (SCOPE_H - 30) * MM, 40 * MM, 3, 8 * MM), std("#2a2c30", 0.7, 0.1));
     back.position.set(0, (YC - 2) * MM, (-SCOPE_D / 2 - 14) * MM);
     tag(back, "scope:body");
@@ -97,7 +89,6 @@ export class Scope3D {
     tag(panel, "scope:body");
     this.group.add(panel);
 
-    // pantalla: el canvas es la textura (y se puede mostrar también en el panel de la página)
     this.scr = canvasTexture(SCREEN_PX.w, SCREEN_PX.h);
     this.screen = this.scr.canvas;
     this.scr.tex.anisotropy = 8;
@@ -113,7 +104,7 @@ export class Scope3D {
     tag(glass, "scope:screen");
     this.group.add(glass);
 
-    // botones (cada uno con su material, para iluminarlo)
+    // Un material por botón, para iluminarlos por separado.
     for (const [b, d] of Object.entries(BTN) as [ScopeButton, (typeof BTN)[ScopeButton]][]) {
       const base = b === "CH1" ? "#6e6324" : b === "CH2" ? "#1f5966" : b === "RUN" ? "#3b4a3c" : b === "SINGLE" ? "#5a4a2e" : b === "AUTO" ? "#3c4a66" : "#4a4e55";
       const mat = new THREE.MeshStandardMaterial({ color: base, roughness: 0.45, emissive: "#000000", emissiveIntensity: 0 });
@@ -123,7 +114,6 @@ export class Scope3D {
       this.buttons.set(b, { mesh, mat, color: "" });
       this.group.add(mesh);
     }
-    // botones decorativos debajo de la pantalla (menú)
     const softMat = std("#3e4248", 0.5);
     const softGeo = new RoundedBoxGeometry(18 * MM, 6 * MM, 2.4 * MM, 2, 1 * MM);
     for (let i = 0; i < 5; i++) {
@@ -133,7 +123,6 @@ export class Scope3D {
       this.group.add(m);
     }
 
-    // perillas
     const skirtMat = std("#1d1f22", 0.55);
     const capMat = std("#2b2e33", 0.38);
     const topMat = std("#8f969f", 0.3, 0.8);
@@ -163,7 +152,6 @@ export class Scope3D {
       this.group.add(g);
     }
 
-    // BNC de los canales (con la ficha de la punta enchufada), uno decorativo de disparo externo
     for (const ch of [1, 2] as const) {
       const g = this.makeBnc(CH_COLOR[ch - 1], true);
       g.position.set(BNC_X[ch] * MM, (YC + BNC_Y) * MM, this.panelZ);
@@ -174,7 +162,6 @@ export class Scope3D {
     ext.position.set(112 * MM, (YC + BNC_Y) * MM, this.panelZ);
     tag(ext, "scope:body");
     this.group.add(ext);
-    // terminales de compensación de la punta
     const metal = std("#c9ccd1", 0.3, 0.9);
     for (const [x, h] of [
       [134, 7],
@@ -185,7 +172,6 @@ export class Scope3D {
       tag(t, "scope:body");
       this.group.add(t);
     }
-    // encendido y USB (decorativos)
     const power = new THREE.Mesh(new THREE.CylinderGeometry(5 * MM, 5 * MM, 3 * MM, 24), std("#1b1b1b", 0.5));
     power.rotation.x = Math.PI / 2;
     power.position.set(-140 * MM, (YC + BNC_Y) * MM, this.panelZ + 1.5 * MM);
@@ -203,7 +189,6 @@ export class Scope3D {
     glass.castShadow = false;
   }
 
-  /** Conector BNC hembra del panel; con `plugged`, además la ficha macho de la punta con su manguito. */
   private makeBnc(ring: string | null, plugged: boolean): THREE.Group {
     const g = new THREE.Group();
     const metal = std("#c3c7cc", 0.25, 0.95);
@@ -251,11 +236,9 @@ export class Scope3D {
     grd.addColorStop(1, "#2c2f34");
     ctx.fillStyle = grd;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // zona de controles, apenas más oscura
     ctx.fillStyle = "rgba(0,0,0,0.14)";
     roundRect(ctx, M.x(14), M.y(75), M.s(142), M.s(150), M.s(3));
     ctx.fill();
-    // marco de la pantalla
     ctx.fillStyle = "#0b0c0e";
     roundRect(ctx, M.x(SCREEN.x - SCREEN.w / 2 - 4), M.y(SCREEN.y + SCREEN.h / 2 + 4), M.s(SCREEN.w + 8), M.s(SCREEN.h + 8), M.s(3));
     ctx.fill();
@@ -264,7 +247,6 @@ export class Scope3D {
     ctx.stroke();
     text(ctx, "OSC-2072", M.x(-146), M.y(70.5), M.s(4.4), "#f2f4f7", "left", 800);
     text(ctx, "OSCILOSCOPIO DIGITAL · 2 CANALES", M.x(-118), M.y(70.5), M.s(2.6), "#aab1ba", "left", 600);
-    // títulos de sección y separadores
     const title = (s: string, x: number, y: number) => text(ctx, s, M.x(x), M.y(y), M.s(2.7), "#e3e6ea", "center", 800);
     title("HORIZONTAL", 115, 52.5);
     title("VERTICAL", 56, 22.5);
@@ -287,16 +269,13 @@ export class Scope3D {
     hline(18, 152, 26);
     vline(92, 24, -48);
     hline(18, 152, -48.5);
-    // etiquetas de botones (debajo de cada uno)
     for (const d of Object.values(BTN)) {
       const isCh = d.label === "CH1" || d.label === "CH2";
       text(ctx, d.label, M.x(d.x), M.y(d.y - BTN_H / 2 - 2.3), M.s(2.3), isCh ? (d.label === "CH1" ? CH_COLOR[0] : CH_COLOR[1]) : "#c9ced5", "center", 700);
     }
-    // etiquetas de perillas
     for (const d of Object.values(KNOB)) if (d.label) text(ctx, d.label, M.x(d.x), M.y(d.ly), M.s(2.2), "#c9ced5", "center", 700);
     text(ctx, "VOLTS/DIV", M.x(56), M.y(-8), M.s(2.2), "#c9ced5", "center", 700);
     text(ctx, "POSICIÓN", M.x(56), M.y(-27), M.s(2.2), "#c9ced5", "center", 700);
-    // marcas alrededor de la perilla de base de tiempo
     for (let i = 0; i <= 18; i++) {
       const a = THREE.MathUtils.degToRad(225 - i * 15);
       const r0 = KNOB.tdiv.r * 1.3;
@@ -308,7 +287,6 @@ export class Scope3D {
       ctx.lineTo(M.x(KNOB.tdiv.x + Math.cos(a) * r1), M.y(KNOB.tdiv.y + Math.sin(a) * r1));
       ctx.stroke();
     }
-    // BNC y conexiones
     text(ctx, "CH1", M.x(BNC_X[1]), M.y(BNC_Y + 11), M.s(2.6), CH_COLOR[0], "center", 800);
     text(ctx, "CH2", M.x(BNC_X[2]), M.y(BNC_Y + 11), M.s(2.6), CH_COLOR[1], "center", 800);
     text(ctx, "1 MΩ · 15 pF · 300 Vpk", M.x(56), M.y(-75), M.s(1.9), "#9aa1aa", "center", 600);
@@ -320,8 +298,6 @@ export class Scope3D {
     tex.anisotropy = 16;
     return tex;
   }
-
-  // ------------------------------------------------------------------ interacción
 
   turnKnob(k: ScopeKnob, dir: number): void {
     const g = this.knobs.get(k);
@@ -353,8 +329,6 @@ export class Scope3D {
     if (x < 0 || x > 1 || y < 0 || y > 1) return null;
     return { x, y };
   }
-
-  // ------------------------------------------------------------------ estado
 
   update(s: Oscilloscope, now: number, speed = 1): void {
     this.light("RUN", s.running ? "#3cff5a" : "#ff3a2a", 1.6);

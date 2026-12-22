@@ -9,7 +9,7 @@ describe("Curvas de salida en el cuaderno", () => {
     const s = ocSeries(pts);
     expect(s.map((x) => x.points.map((p) => p.id))).toEqual([[3, 1], [2, 5], [4]]);
     expect(s.map((x) => x.slot)).toEqual([0, 1, 2]);
-    // la Ib de la serie es el promedio de sus puntos
+    // La Ib de la serie es el promedio de sus puntos.
     expect(s[0].ib).toBeCloseTo(20.5e-6, 12);
     expect(s[1].ib).toBeCloseTo(10e-6, 12);
   });

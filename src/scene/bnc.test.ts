@@ -4,7 +4,7 @@ import { Fgen3D } from "./fgen3d";
 import { Scope3D } from "./scope3d";
 import { MM, bncPose } from "./util";
 
-/** Canvas de mentira para armar texturas sin DOM (como en tray3d.test.ts). */
+/** Los tests corren en Node, sin DOM: este canvas acepta cualquier llamada y no dibuja nada. */
 function stubCanvas(): void {
   const ctx: object = new Proxy(function () {}, { get: (_, k) => (k === "width" ? 10 : ctx), apply: () => ctx, set: () => true });
   vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) });
@@ -32,7 +32,7 @@ describe("bncWorld escribe en la salida que recibe", () => {
     g.group.rotation.y = Math.PI / 2;
     const out = bncPose();
     expect(g.bncWorld(out)).toBe(out);
-    // girado un cuarto de vuelta, el frente mira hacia +X
+    // Girado un cuarto de vuelta, el frente mira hacia +X.
     expect(out.dir.distanceTo(new THREE.Vector3(1, 0, 0))).toBeLessThan(1e-9);
     expect(out.pos.x).toBeGreaterThan(0.45);
     const again = g.bncWorld(bncPose());

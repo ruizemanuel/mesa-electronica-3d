@@ -6,7 +6,6 @@ import { Bench } from "./sim/bench";
 import type { PartDef } from "./sim/circuits";
 import { addPart, emptyFree } from "./sim/freebuild";
 
-/** Editor sobre un banco de verdad (la simulación es pura) con la escena y los avisos de mentira. */
 function setup() {
   const bench = new Bench();
   const bb = { build: vi.fn(), showGhost: vi.fn(), showMarker: vi.fn() };
@@ -20,7 +19,6 @@ function setup() {
 }
 type Ed = ReturnType<typeof setup>["ed"];
 const part = (ed: Ed, id: string): PartDef | undefined => ed.fc!.def.parts.find((p) => p.id === id);
-/** Toma una pieza de la bandeja y la clava, un clic por agujero. */
 function put(ed: Ed, bin: Parameters<Ed["pickBin"]>[0], ...holes: string[]): void {
   ed.pickBin(bin);
   for (const h of holes) ed.click(h);
@@ -81,7 +79,7 @@ describe("Editor: colocar", () => {
     ed.pickPlaced("P1");
     ed.click("5f");
     expect(part(ed, "P1")?.legs).toEqual({ a: "5f", w: "7f", b: "9f" });
-    // uno girado (la pata a en la columna mayor), como el que puede traer un link: sigue girado
+    // Uno girado (la pata a en la columna mayor), como puede traer un link.
     ed.start(addPart(emptyFree(1234), { kind: "pot", id: "P1", legs: { a: "24j", w: "22j", b: "20j" }, nominal: 10e3, pos: 0.5 }));
     ed.pickPlaced("P1");
     ed.click("5f");
@@ -121,7 +119,7 @@ describe("Editor: colocar", () => {
     put(ed, "resistor", "9a");
     expect(toast).toHaveBeenLastCalledWith("El agujero 9a ya está ocupado por R1.", "bad");
     expect(ed.hold).toEqual({ kind: "bin", bin: "resistor", first: null });
-    // la carcasa del pote tapa los agujeros de la fila j entre sus patas: con las patas en 14j, 16j y 18j, la 15j
+    // La carcasa del pote tapa los agujeros de la fila j entre sus patas: con las patas en 14j, 16j y 18j, la 15j.
     put(ed, "resistor", "15j", "20j");
     put(ed, "pot", "14j");
     expect(toast).toHaveBeenLastCalledWith("El agujero 15j ya está ocupado por R2.", "bad");
@@ -213,14 +211,13 @@ describe("Editor: mover, descartar y deshacer", () => {
   it("con una pieza de la bandeja a medio clavar, deshacer que ocupa su primera pata la deja sin clavar (no queda trabada)", () => {
     const { ed, toast } = setup();
     put(ed, "resistor", "5a", "9a");
-    ed.remove("R1"); // 5a queda libre
+    ed.remove("R1");
     ed.pickBin("resistor");
-    ed.click("5a"); // primera pata en 5a
+    ed.click("5a");
     expect(ed.hold).toMatchObject({ kind: "bin", first: "5a" });
-    ed.undo(); // vuelve R1, con una pata en 5a
+    ed.undo();
     expect(part(ed, "R1")?.legs).toEqual({ a: "5a", b: "9a" });
     expect(ed.hold).toMatchObject({ kind: "bin", bin: "resistor", first: null });
-    // los clics siguientes clavan la pieza nueva desde cero, sin el aviso de 5a ocupado
     toast.mockClear();
     ed.click("12a");
     ed.click("15a");
@@ -233,7 +230,7 @@ describe("Editor: mover, descartar y deshacer", () => {
     put(ed, "resistor", "5a", "9a");
     ed.pickBin("led");
     ed.click("20c");
-    ed.setValue("R1", { nominal: 2200 }); // edición desde el panel con la pata en la mano
+    ed.setValue("R1", { nominal: 2200 });
     expect(ed.hold).toMatchObject({ kind: "bin", bin: "led", first: "20c" });
     ed.click("23c");
     expect(part(ed, "LED1")?.legs).toEqual({ a: "20c", k: "23c" });
@@ -356,7 +353,7 @@ describe("Editor: pinzas del generador", () => {
 });
 
 describe("Editor: el cursor de los potes", () => {
-  /** Un pote en 20j–22j con el cursor llevado al 30 % desde la mesa (como la rueda o el panel: no pasa por el editor). */
+  /** El cursor se mueve desde la mesa, como con la rueda: no pasa por el editor. */
   function withPot() {
     const s = setup();
     put(s.ed, "pot", "20j");
@@ -415,7 +412,6 @@ describe("Editor: el cursor de los potes", () => {
 
   it("lo que se apila para deshacer lleva el cursor como estaba en la mesa", () => {
     const { ed } = withPot();
-    // otra pieza nueva, una pieza movida y una pinza del generador: cada paso de deshacer guarda el cursor
     put(ed, "resistor", "5a", "9a");
     ed.pickPlaced("R1");
     ed.click("5b");
@@ -443,7 +439,6 @@ describe("Editor: título, consignas y tapado", () => {
     expect(ed.undoDepth).toBe(0);
     expect(bb.build.mock.calls.length).toBe(builds);
     expect(changed.mock.calls.length).toBe(avisos);
-    // lo que no se pasa queda como estaba
     ed.setMeta({ title: "Otro" });
     expect(fc.def.tasks).toEqual(["Medí R1.", "Medí R2."]);
     expect(fc.hidden).toBe(true);
@@ -460,7 +455,6 @@ describe("Editor: título, consignas y tapado", () => {
     expect(ed.fc!.def.name).toBe("Divisor");
     expect(ed.fc!.def.tasks).toEqual(["Medí R1."]);
     expect(ed.fc!.hidden).toBe(true);
-    // el banco ve el mismo título (es el mismo objeto)
     expect(bench.circuit.name).toBe("Divisor");
   });
 
@@ -473,7 +467,6 @@ describe("Editor: título, consignas y tapado", () => {
     expect(part(ed, "R1")).toBeDefined();
     expect(ed.fc!.def.name).toBe("Mientras muevo");
     expect(ed.fc!.def.tasks).toEqual(["Una."]);
-    // soltarla en otro lugar tampoco
     ed.pickPlaced("R1");
     ed.setMeta({ title: "Otra vez" });
     ed.click("6a");
@@ -509,7 +502,6 @@ describe("Editor: canUndo", () => {
     expect(ed.canUndo).toBe(true);
     ed.undo();
     expect(ed.canUndo).toBe(false);
-    // un circuito con piezas pero sin pasos: tomar una pieza de la mesa se puede deshacer (Ctrl+Z la devuelve)
     put(ed, "resistor", "5a", "9a");
     ed.stop();
     ed.start(structuredClone(ed.fc!));
@@ -519,7 +511,6 @@ describe("Editor: canUndo", () => {
     expect(ed.canUndo).toBe(true);
     ed.cancel();
     expect(ed.canUndo).toBe(false);
-    // una pieza de la bandeja no cuenta
     ed.pickBin("led");
     expect(ed.canUndo).toBe(false);
   });

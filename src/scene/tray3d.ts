@@ -11,7 +11,6 @@ import { buildLed } from "./diode3d";
 import { POT, buildPot, buildTo92 } from "./semis3d";
 import { MM, canvasTexture, roundRect, shadows, std, tag, text } from "./util";
 
-/** Compartimentos de la bandeja: la fila de atrás de izquierda a derecha y después la de adelante. */
 export const TRAY_BINS: TrayBin[] = ["resistor", "led", "diode", "capacitor", "bjt", "pot", "jumper"];
 export const TRAY_LABEL: Record<TrayBin, string> = {
   resistor: "Resistores",
@@ -23,19 +22,16 @@ export const TRAY_LABEL: Record<TrayBin, string> = {
   jumper: "Cables",
 };
 
-/**
- * Organizador de piezas a escala real (mm): caja de polipropileno de 100 × 70 mm con paredes bajas, para que se vea
- * adentro desde la vista de armado, y goma antiestática gris en el fondo, donde las muestras quedan clavadas.
- */
+/** En mm. Las paredes son bajas para que se vea adentro desde la vista de armado. */
 const T = { w: 100, d: 70, h: 8.5, wall: 1.6, floor: 1.5, foam: 4.5, div: 1.2 };
-/** Las dos filas, con el ancho relativo de cada compartimento (las etiquetas largas, en los anchos). */
+/** `widths` es relativo: las etiquetas largas van en los anchos. */
 const ROWS: { bins: TrayBin[]; widths: number[] }[] = [
   { bins: ["resistor", "led", "diode", "capacitor"], widths: [25, 19, 22, 30] },
   { bins: ["bjt", "pot", "jumper"], widths: [30, 36, 30] },
 ];
-/** Franja de la etiqueta, contra el frente de cada compartimento (lo que tapa la pared de adelante queda libre). */
+/** En mm: `gap` es lo que tapa la pared de adelante. */
 const LABEL = { gap: 2.4, depth: 5.6 };
-/** Alto de la zona de selección de cada compartimento (por encima de la pieza más alta, el pote parado: 21 mm). */
+/** En mm, por encima de la pieza más alta: el pote parado, de 21 mm. */
 const HIT_H = 23;
 
 interface Cell {
@@ -68,19 +64,18 @@ function layout(): Cell[] {
   return cells;
 }
 
-/** Punto de la goma (en m, en el marco de la bandeja) donde se clava una pata. */
+/** De mm en el marco de la bandeja a un punto de la goma, en m. */
 const at = (x: number, z: number) => new THREE.Vector3(x * MM, T.foam * MM, z * MM);
 const PITCH = 2.54;
 
-/** Las piezas de muestra de un compartimento, clavadas en la goma con los mismos constructores del protoboard. */
 function samples(c: Cell): THREE.Group {
   const g = new THREE.Group();
   const x = cx(c);
-  // fondo del compartimento (lejos de la etiqueta)
+  // Al fondo, lejos de la etiqueta.
   const zb = c.z0 + 9;
   switch (c.bin) {
     case "resistor":
-      buildResistor(g, at(x - 2 * PITCH - 1, zb), at(x + 2 * PITCH - 1, zb), binPart("resistor").spec); // el que se toma
+      buildResistor(g, at(x - 2 * PITCH - 1, zb), at(x + 2 * PITCH - 1, zb), binPart("resistor").spec); // Igual al que se toma.
       buildResistor(g, at(x - 2 * PITCH + 1.5, zb + 8), at(x + 2 * PITCH + 1.5, zb + 8), { nominal: 330, tolerance: 0.05, power: 0.25 });
       break;
     case "led":
@@ -96,7 +91,7 @@ function samples(c: Cell): THREE.Group {
       g.add(buildElectrolytic(capModel(100e-6), at(x + 6 - PITCH / 2, zb + 3), at(x + 6 + PITCH / 2, zb + 3), false).group);
       break;
     case "bjt": {
-      // la cara plana hacia el alumno: la primera pata del pinout a la izquierda
+      // La cara plana hacia el alumno: la primera pata del pinout, a la izquierda.
       const to92 = (type: BjtType, x0: number) => {
         const m = BJT_MODELS[type];
         const pins = {} as Record<BjtPin, THREE.Vector3>;
@@ -107,8 +102,8 @@ function samples(c: Cell): THREE.Group {
       break;
     }
     case "pot": {
-      // uno solo y de costado: del dorso a la punta del eje mide 26 mm, más que el fondo libre hasta la etiqueta.
-      // Las patas van en fila hacia el fondo (a adelante) y el eje mira a la derecha, centrado en el compartimento.
+      // Uno solo y de costado: del dorso a la punta del eje mide 26 mm, más que el fondo libre hasta la etiqueta. Las patas
+      // van hacia el fondo (la a, adelante) y el eje mira a la derecha.
       const xp = x - (POT.front + POT.shaftL - POT.back) / 2;
       const zc = (c.z0 + c.z1 - LABEL.gap - LABEL.depth) / 2;
       g.add(buildPot(10e3, at(xp, zc + 2 * PITCH), at(xp, zc), at(xp, zc - 2 * PITCH)).group);
@@ -129,7 +124,6 @@ function samples(c: Cell): THREE.Group {
   return g;
 }
 
-/** Goma gris con los poros y la etiqueta de cada compartimento (una sola textura para toda la bandeja). */
 function foamTexture(cells: Cell[], wMM: number, dMM: number): THREE.CanvasTexture {
   const pxmm = 12;
   const { canvas, ctx, tex } = canvasTexture(Math.round(wMM * pxmm), Math.round(dMM * pxmm));
@@ -153,7 +147,6 @@ function foamTexture(cells: Cell[], wMM: number, dMM: number): THREE.CanvasTextu
     ctx.strokeStyle = "rgba(40,50,70,0.25)";
     ctx.lineWidth = 2;
     ctx.stroke();
-    // letras de 3,6 mm, más chicas si no entran
     const label = TRAY_LABEL[c.bin];
     let size = 3.6 * pxmm;
     ctx.font = `700 ${size}px "Inter", "Segoe UI", Arial, sans-serif`;
@@ -165,10 +158,8 @@ function foamTexture(cells: Cell[], wMM: number, dMM: number): THREE.CanvasTextu
 }
 
 /**
- * Bandeja de piezas del armado libre, adelante a la derecha del protoboard. Cada compartimento tiene una zona de selección
- * invisible con el tag `tray:<bin>` (las muestras también lo llevan, pero no se seleccionan solas: la zona las cubre)
- * y la caja, `tray:body`. Arranca oculta: oculta no dibuja nada, pero el rayo de three.js igual la toca, así que
- * el que elige descarta los `tray:` mientras no se ve.
+ * Cada compartimento se toca por una zona invisible que cubre las muestras. Oculta, la bandeja no dibuja nada, pero el
+ * rayo de three.js igual la toca: el que elige descarta los `tray:` mientras no se ve.
  */
 export class Tray3D {
   readonly group = new THREE.Group();
@@ -181,7 +172,6 @@ export class Tray3D {
     const inW = T.w - 2 * T.wall;
     const inD = T.d - 2 * T.wall;
 
-    // caja: piso, paredes y divisiones en una sola malla
     const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w * MM, h * MM, d * MM).translate(x * MM, y * MM, z * MM);
     const parts = [
       box(T.w, T.floor, T.d, 0, T.floor / 2, 0),
@@ -221,7 +211,7 @@ export class Tray3D {
       this.group.add(bin);
     }
 
-    // resaltado del compartimento apuntado: un velo celeste sobre la goma (se mueve y se escala, no se rearma)
+    // Se mueve y se escala, no se rearma.
     this.highlight = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({ color: "#2ef2ff", transparent: true, opacity: 0.32, depthWrite: false }),
@@ -239,7 +229,7 @@ export class Tray3D {
     if (!v) this.setHighlight(null);
   }
 
-  /** Resalta un compartimento (o ninguno). No aloca: se puede llamar al mover el puntero. */
+  /** Sin alocar: corre al mover el puntero. */
   setHighlight(bin: TrayBin | null): void {
     const c = bin ? this.cells.get(bin) : undefined;
     if (!c) {

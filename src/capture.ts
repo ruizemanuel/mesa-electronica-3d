@@ -1,10 +1,7 @@
 /**
- * Modo captura (?capture): el grabador (tools/record-showcase.mjs) avanza el tiempo cuadro a
- * cuadro con `__capture.frame(dt)` y saca una captura por cuadro. Así el video sale a 60 fps
- * exactos aunque el render de cada cuadro tarde más que 16 ms.
- *
- * Agrega overlays solo para el video: subtítulos, placas de título, un cursor visible y el
- * "ripple" de los clics (los navegadores headless no dibujan el cursor).
+ * El grabador (tools/record-showcase.mjs) pide cada cuadro con `__capture.frame(dt)`: así el video sale a 60 fps
+ * exactos aunque dibujar uno tarde más de 16 ms. El cursor y las ondas de los clics se dibujan acá porque el
+ * navegador headless no muestra el cursor.
  */
 import * as THREE from "three";
 import type { Bench } from "./sim/bench";
@@ -29,7 +26,6 @@ export function installCapture(ctx: CaptureCtx): void {
   const canvas = world.renderer.domElement;
   const viewport = document.getElementById("viewport")!;
 
-  // ---------------------------------------------------------------- overlays
   const cap = document.createElement("div");
   cap.className = "cap-caption";
   cap.innerHTML = `<b></b><span></span>`;
@@ -65,12 +61,10 @@ export function installCapture(ctx: CaptureCtx): void {
   const fade = { cap: 0, capTarget: 0, card: 0, cardTarget: 0 };
   let lastCamKey = "";
 
-  // ---------------------------------------------------------------- proyección
   const findTagged = (id: string): THREE.Object3D | null => {
     let found: THREE.Object3D | null = null;
     world.scene.traverse((o) => {
       if (found || o.userData.pick !== id) return;
-      // raíz del subárbol etiquetado
       let r = o;
       while (r.parent && r.parent.userData.pick === id) r = r.parent;
       found = r;
@@ -86,7 +80,6 @@ export function installCapture(ctx: CaptureCtx): void {
 
   const bb = () => ctx.bb;
 
-  /** Punto 3D (mundo) de un objeto interactivo. Admite "hole:14b", "jumper:J1", "resistor:R1", "dial+", "dial-" o cualquier id de pick. */
   const worldOf = (target: string): THREE.Vector3 | null => {
     if (target.startsWith("hole:")) return bb().holeWorld(target.slice(5));
     if (target.startsWith("jumper:")) return bb().jumperMidWorld(target.slice(7));
@@ -104,21 +97,19 @@ export function installCapture(ctx: CaptureCtx): void {
     return new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());
   };
 
-  // ---------------------------------------------------------------- API
   const api = {
     loaded: false,
     bench,
-    /** Avanza la simulación y dibuja un cuadro. */
     frame(dt: number) {
       ctx.stepFrame(dt);
-      // con la cámara en movimiento el tooltip queda desubicado: se oculta hasta el próximo movimiento del mouse
+      // Con la cámara en movimiento el cartel queda desubicado: se oculta hasta que se mueva el mouse.
       const camKey = world.camera.matrixWorld.elements.map((v) => v.toFixed(5)).join(",");
       if (camKey !== lastCamKey) {
         const tip = document.querySelector<HTMLElement>(".tooltip");
         if (tip && lastCamKey) tip.style.opacity = "0";
         lastCamKey = camKey;
       }
-      // overlays animados en tiempo virtual
+      // Con el tiempo del video: una transición de CSS correría en tiempo real.
       const k = Math.min(1, dt / 0.35);
       fade.cap += (fade.capTarget - fade.cap) * k;
       fade.card += (fade.cardTarget - fade.card) * Math.min(1, dt / 0.45);
@@ -126,7 +117,6 @@ export function installCapture(ctx: CaptureCtx): void {
       cap.style.transform = `translateY(${((1 - fade.cap) * 14).toFixed(1)}px)`;
       card.style.opacity = fade.card.toFixed(3);
       card.style.pointerEvents = "none";
-      // cursor
       const holding = document.body.classList.contains("holding");
       const kind = holding ? "cross" : canvas.style.cursor === "pointer" || (document.elementFromPoint(mouse.x, mouse.y) as HTMLElement | null)?.closest("button, select, a") ? "hand" : "arrow";
       if (kind !== cursorKind) {
@@ -170,15 +160,12 @@ export function installCapture(ctx: CaptureCtx): void {
       card.querySelector("small")!.innerHTML = kicker;
       fade.cardTarget = 1;
     },
-    /** Coordenadas de pantalla (px CSS) de un objetivo 3D. */
+    /** En px CSS. */
     screen(target: string): [number, number] | null {
       const w = worldOf(target);
       return w ? toScreen(w) : null;
     },
-    /**
-     * Pose de cámara mirando de frente un objeto plano etiquetado (su +Z local), a `dist` m,
-     * con `lift` m hacia arriba y `side` m hacia el costado.
-     */
+    /** De frente al +Z local del objeto. En m; `side` positivo va a la derecha de quien lo mira. */
     facing(target: string, dist: number, lift = 0, side = 0): { pos: Vec3; target: Vec3 } | null {
       const o = findTagged(target);
       if (!o) return null;
@@ -189,7 +176,7 @@ export function installCapture(ctx: CaptureCtx): void {
       const pos = c.clone().addScaledVector(n, dist).add(new THREE.Vector3(0, lift, 0)).addScaledVector(right, side);
       return { pos: pos.toArray() as Vec3, target: c.toArray() as Vec3 };
     },
-    /** Centro (px CSS) de un elemento del panel. */
+    /** En px CSS. */
     el(selector: string): [number, number] | null {
       const e = document.querySelector(selector);
       if (!e) return null;
@@ -202,7 +189,6 @@ export function installCapture(ctx: CaptureCtx): void {
       p.scrollTop = top;
       return top;
     },
-    /** scrollTop necesario para que `selector` quede cerca del borde superior del panel. */
     panelOffset(selector: string, margin = 12): number {
       const p = document.getElementById("panel")!;
       const e = p.querySelector(selector) as HTMLElement | null;

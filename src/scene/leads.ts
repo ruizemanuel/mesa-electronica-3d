@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { MM, shadows, std, tag } from "./util";
 
-/** Punta de prueba: el origen local es la punta metálica; +Y apunta hacia el mango. */
+/** El origen local es la punta metálica y +Y va hacia el mango. */
 export class Probe3D {
   readonly group = new THREE.Group();
   readonly length = 140 * MM;
@@ -41,7 +41,6 @@ export class Probe3D {
     shadows(this.group, true, false);
   }
 
-  /** Coloca la punta en `tip` con el mango hacia `dir` (unitario). */
   setTarget(tip: THREE.Vector3, dir: THREE.Vector3, immediate = false): void {
     this.target.tip.copy(tip);
     this.target.dir.copy(dir).normalize();
@@ -65,7 +64,6 @@ export class Probe3D {
     this.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.pose.dir);
   }
 
-  /** Extremo trasero del mango, donde entra el cable. */
   tail(): THREE.Vector3 {
     return this.pose.tip.clone().addScaledVector(this.pose.dir, this.length);
   }
@@ -74,13 +72,12 @@ export class Probe3D {
   }
 }
 
-/** Cambio mínimo (m, o componente de la dirección) que justifica rearmar un cable. */
+/** En m: un cambio menor no se ve y no paga rearmar el tubo. */
 const REBUILD_STEP = 5e-5;
 
 const movedFrom = (v: THREE.Vector3, last: Float64Array, i: number): boolean =>
   Math.abs(v.x - last[i]) >= REBUILD_STEP || Math.abs(v.y - last[i + 1]) >= REBUILD_STEP || Math.abs(v.z - last[i + 2]) >= REBUILD_STEP;
 
-/** Cable flexible con caída: se apoya sobre la mesa (y >= floorY). */
 export class Cable {
   readonly mesh: THREE.Mesh;
   // Valores del último rearmado, no de la última llamada: así un movimiento lento se acumula hasta rearmar.
@@ -95,10 +92,7 @@ export class Cable {
     this.mesh.receiveShadow = true;
   }
 
-  /**
-   * start/startDir: salida del conector; end/endDir: entrada al otro extremo (dir apunta
-   * hacia afuera del extremo). slack: cuánto cable sobra (≥ 1).
-   */
+  /** Las dos direcciones apuntan hacia afuera de cada extremo. */
   update(start: THREE.Vector3, startDir: THREE.Vector3, end: THREE.Vector3, endDir: THREE.Vector3, slack = 1.25, endLen?: number): void {
     const built = this.built;
     if (!movedFrom(start, built, 0) && !movedFrom(startDir, built, 3) && !movedFrom(end, built, 6) && !movedFrom(endDir, built, 9)) return;
@@ -132,16 +126,15 @@ export class Cable {
   }
 }
 
-/** Interfaz común de todo lo que se apoya en el circuito (puntas y pinzas). */
 export interface Holdable {
   readonly group: THREE.Group;
+  /** `dir` va de la punta hacia el mango. */
   setTarget(tip: THREE.Vector3, dir: THREE.Vector3, immediate?: boolean): void;
   tick(dt: number): void;
   tail(): THREE.Vector3;
   readonly dir: THREE.Vector3;
 }
 
-/** Movimiento suave hacia la pose pedida (compartido por las puntas del osciloscopio y la pinza). */
 class Posed {
   readonly group = new THREE.Group();
   protected readonly pose = { tip: new THREE.Vector3(), dir: new THREE.Vector3(0, 1, 0) };
@@ -171,7 +164,6 @@ class Posed {
   tail(): THREE.Vector3 {
     return this.pose.tip.clone().addScaledVector(this.pose.dir, this.length);
   }
-  /** Punto del cuerpo a `mm` de la punta (de ahí sale el cablecito de masa). */
   along(mm: number): THREE.Vector3 {
     return this.pose.tip.clone().addScaledVector(this.pose.dir, mm * MM);
   }
@@ -180,15 +172,11 @@ class Posed {
   }
 }
 
-/**
- * Punta ×10 del osciloscopio: gancho retráctil, cuerpo gris con el aro del color del canal, el
- * resalto para los dedos y el pasacable. El origen local es la punta; +Y va hacia el cable.
- */
+/** El origen local es la punta y +Y va hacia el cable. */
 export class ScopeProbe3D extends Posed implements Holdable {
   constructor(id: "ch1" | "ch2", ring: string) {
     super(118 * MM);
     const metal = std("#d5d8dc", 0.22, 1.0);
-    // gancho: una aguja fina con la uña curva (como un mini-grabber cerrado)
     const needle = new THREE.Mesh(new THREE.CylinderGeometry(0.35 * MM, 0.45 * MM, 9 * MM, 10), metal);
     needle.position.y = 4.5 * MM;
     const hook = new THREE.Mesh(new THREE.TorusGeometry(0.9 * MM, 0.22 * MM, 6, 14, Math.PI * 1.3), metal);
@@ -211,7 +199,6 @@ export class ScopeProbe3D extends Posed implements Holdable {
     const handle = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), body);
     const ringMesh = new THREE.Mesh(new THREE.CylinderGeometry(4.3 * MM, 4.3 * MM, 3.5 * MM, 24), std(ring, 0.45));
     ringMesh.position.y = 90 * MM;
-    // la llavecita ×1/×10 (fija en ×10)
     const sw = new THREE.Mesh(new THREE.BoxGeometry(2.2 * MM, 6 * MM, 1.6 * MM), std("#1d1f22", 0.5));
     sw.position.set(0, 60 * MM, 4.1 * MM);
     this.group.add(needle, hook, handle, ringMesh, sw);
@@ -220,7 +207,6 @@ export class ScopeProbe3D extends Posed implements Holdable {
   }
 }
 
-/** Pinza cocodrilo chica del cablecito de masa de la punta del osciloscopio. */
 export class GroundClip3D extends Posed implements Holdable {
   constructor() {
     super(30 * MM);

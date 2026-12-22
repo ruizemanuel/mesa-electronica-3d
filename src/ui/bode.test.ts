@@ -20,7 +20,7 @@ describe("Gráfico de Bode", () => {
     ];
     const svg = bodeChartSvg(pts, null);
     expect(svg).toContain('role="img"');
-    // tres en dB y dos en fase (el último no tiene fase)
+    // Tres en dB y dos de fase: el último no la tiene.
     expect(svg.match(/class="bd-pt"/g)).toHaveLength(5);
     expect(svg).not.toContain("bd-theory");
     const withTheory = bodeChartSvg(pts, [

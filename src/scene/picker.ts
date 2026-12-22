@@ -9,26 +9,21 @@ export interface PickHit {
 export interface PickHandlers {
   label(p: PickHit): string | null;
   click(p: PickHit | null, ev: PointerEvent): void;
-  /** Devuelve true si consume la rueda (para que no haga zoom). */
   wheel?(p: PickHit, delta: number, ev: WheelEvent): boolean;
+  /** Con true, la rueda no hace zoom. */
   wantsWheel?(p: PickHit): boolean;
-  /** Arrastre vertical sobre un control (perillas). */
   canDrag?(p: PickHit): boolean;
+  /** `dy` en px, positivo hacia arriba. */
   drag?(p: PickHit, dy: number, ev: PointerEvent): void;
   move?(p: PickHit | null, ev: PointerEvent): void;
   contextMenu?(): void;
-  /**
-   * Con el dedo, mientras devuelva true (p. ej. sosteniendo una punta) se apunta con una mira
-   * desplazada por encima del dedo: apoyar, arrastrar y soltar dispara click() en la mira.
-   */
+  /** Con el dedo, mientras devuelva true se apunta con una mira corrida hacia arriba y el clic va al soltar. */
   aiming?(): boolean;
-  /** Texto del cartel mientras se apunta y la mira no está sobre nada. */
   aimEmptyLabel?(): string | null;
-  /** Objetos a ignorar en el pick (p. ej. la punta que se está sosteniendo, que tapa el agujero). */
   skip?(id: string): boolean;
 }
 
-/** Distancia (px) entre el dedo y la mira: el dedo tapa justo lo que se quiere tocar. */
+/** En px: el dedo tapa justo lo que se quiere tocar. */
 const AIM_OFFSET = 64;
 const AIM_SVG = `<svg viewBox="0 0 34 34" width="34" height="34"><circle cx="17" cy="17" r="7" fill="none" stroke="#2ef2ff" stroke-width="2.4"/><path d="M17 1v9M17 24v9M1 17h9M24 17h9" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M17 1v9M17 24v9M1 17h9M24 17h9" stroke="#111" stroke-width="1" stroke-linecap="round"/></svg>`;
 
@@ -71,7 +66,6 @@ export class Picker {
     });
   }
 
-  /** Rayo del último pick (útil para intersectar planos). */
   get lastRay(): THREE.Ray {
     return this.ray.ray;
   }
@@ -138,7 +132,7 @@ export class Picker {
     }
     if (this.down && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > tol) {
       this.tip.style.opacity = "0";
-      return; // orbitando
+      return; // La cámara está orbitando: no se busca qué hay debajo.
     }
     const p = this.pick(e);
     this.hovered = p;
@@ -164,7 +158,7 @@ export class Picker {
     let x = place === "below" ? e.clientX + 16 : e.clientX - w / 2;
     let y = place === "above" ? e.clientY - 26 - h : e.clientY + 18;
     if (place === "top") {
-      // arriba de la vista 3D, centrado: no tapa lo que se está apuntando
+      // Arriba de la vista 3D, centrado: no tapa lo que se está apuntando.
       const r = this.dom.getBoundingClientRect();
       x = r.left + (r.width - w) / 2;
       y = r.top + 8;
@@ -174,7 +168,7 @@ export class Picker {
     this.tip.style.transform = `translate(${x}px, ${y}px)`;
   }
 
-  /** En pantallas táctiles no hay "sacar el mouse": el cartel se va solo. */
+  /** En pantallas táctiles no hay «sacar el mouse»: el cartel se va solo. */
   private autoHideTip(): void {
     clearTimeout(this.tipTimer);
     this.tipTimer = window.setTimeout(() => (this.tip.style.opacity = "0"), 2600);

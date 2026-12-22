@@ -6,7 +6,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { LITE_MODELS, type Quality } from "../quality";
 import { canvasTexture, shadows } from "./util";
 
-/** Altura del tablero de furniture_workbench_standard_e01 (medida sobre la geometría convertida). */
+/** Medida sobre la geometría convertida. */
 export const BENCH_TOP = 0.668;
 
 export interface Placement {
@@ -15,7 +15,7 @@ export interface Placement {
   rotY: number;
 }
 
-/** Assets SimReady y dónde van. La mesa se gira para que su frente (+X en el USD) mire a +Z. */
+/** La mesa se gira para que su frente (+X en el USD) mire a +Z. */
 export const SIMREADY_LAYOUT: Placement[] = [
   { id: "furniture_workbench_standard_e01", pos: [0, 0, 0], rotY: -Math.PI / 2 },
   { id: "lamp_table_bedside_a01", pos: [-0.615, BENCH_TOP, -0.165], rotY: -0.5 },
@@ -30,10 +30,7 @@ export interface CameraView {
   name: string;
   pos: [number, number, number];
   target: [number, number, number];
-  /**
-   * Ancho (m) que tiene que entrar en pantalla. Con este dato, en pantallas angostas la cámara solo se
-   * aleja lo necesario, sin cambiar el ángulo (para mirar de frente la pantalla de un instrumento).
-   */
+  /** En m: en pantallas angostas la cámara se aleja hasta que este ancho entra, sin cambiar el ángulo. */
   width?: number;
 }
 export const VIEWS: Record<string, CameraView> = {
@@ -43,11 +40,11 @@ export const VIEWS: Record<string, CameraView> = {
   fuente: { name: "Fuente", pos: [-0.28, 0.84, 0.31], target: [-0.35, 0.74, 0.04] },
   osciloscopio: { name: "Osciloscopio", pos: [-0.05, 0.855, 0.2], target: [-0.04, 0.752, -0.1], width: 0.34 },
   generador: { name: "Generador", pos: [0.3, 0.82, 0.215], target: [0.45, 0.712, -0.045], width: 0.23 },
-  // el protoboard y la bandeja de piezas (adelante a su derecha), desde más arriba para ver adentro de los compartimentos
+  // Desde más arriba, para ver adentro de los compartimentos de la bandeja.
   armado: { name: "Armado", pos: [0.044, 0.8645, 0.275], target: [0.044, 0.672, 0.14], width: 0.215 },
 };
 
-/** Proporción de pantalla con la que se diseñaron las vistas (zona 3D de un monitor 16:9). */
+/** La de la zona 3D de un monitor 16:9, con la que se diseñaron las vistas. */
 const DESIGN_ASPECT = 1.55;
 
 export interface World {
@@ -56,10 +53,8 @@ export interface World {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   lampLight: THREE.PointLight;
-  /** Cambia la resolución del mapa de sombras del sol (se regenera en el próximo cuadro). */
   setShadowMapSize(size: number): void;
   goTo(view: CameraView): void;
-  /** La vista ajustada a la proporción actual de la pantalla. */
   fit(view: CameraView): CameraView;
   tick(dt: number): void;
 }
@@ -94,13 +89,9 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.zoomToCursor = true;
   controls.screenSpacePanning = true;
-  /**
-   * En pantallas más angostas que el diseño (celular vertical, notebooks) la cámara se aleja en
-   * proporción, para que entre el mismo ancho de mesa.
-   */
   const fit = (view: CameraView): CameraView => {
     if (camera.aspect >= DESIGN_ASPECT) return view;
-    // 0 = pantalla de diseño, 1 = celular vertical (aspecto ≈ 0,85)
+    // 0 = pantalla de diseño, 1 = celular vertical (aspecto ≈ 0,85).
     const narrow = Math.min(1, (DESIGN_ASPECT / camera.aspect - 1) / 0.85);
     const t0 = new THREE.Vector3(...view.target);
     const s = new THREE.Spherical().setFromVector3(new THREE.Vector3(...view.pos).sub(t0));
@@ -110,9 +101,9 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
       const p = new THREE.Vector3().setFromSpherical(s).add(t0);
       return { ...view, pos: p.toArray() as [number, number, number] };
     }
-    // alejarse lo justo para que entren fuente, protoboard y multímetro (las vistas cercanas, menos)
+    // Lo justo para que entren la fuente, el protoboard y el multímetro; las vistas cercanas se alejan menos.
     s.radius *= 1 + 0.42 * narrow * Math.min(1, s.radius / 0.6);
-    s.phi *= 1 - 0.4 * narrow; // mirar más desde arriba: usa el alto de la pantalla y saltea la silla
+    s.phi *= 1 - 0.4 * narrow; // Más desde arriba: usa el alto de la pantalla y saltea la silla.
     const t = t0;
     const p = new THREE.Vector3().setFromSpherical(s).add(t);
     return { ...view, pos: p.toArray() as [number, number, number], target: t.toArray() as [number, number, number] };
@@ -121,7 +112,6 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   camera.position.set(...v0.pos);
   controls.target.set(...v0.target);
 
-  // luces
   scene.add(new THREE.HemisphereLight("#f3f5f8", "#6d6a64", 0.55));
   const sun = new THREE.DirectionalLight("#fffaf0", 2.0);
   sun.position.set(-1.2, 2.6, 1.6);
@@ -144,7 +134,6 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   lampLight.position.set(-0.615, BENCH_TOP + 0.28, -0.165);
   scene.add(lampLight);
 
-  // piso y paredes
   const floorTex = canvasTexture(512, 512);
   {
     const { ctx } = floorTex;
@@ -204,7 +193,7 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
     setShadowMapSize(size: number) {
       sun.shadow.mapSize.set(size, size);
       sun.shadow.map?.dispose();
-      sun.shadow.map = null; // three.js lo vuelve a crear con el tamaño nuevo
+      sun.shadow.map = null; // three.js lo vuelve a crear con el tamaño nuevo.
       renderer.shadowMap.needsUpdate = true;
     },
     goTo,
@@ -222,7 +211,7 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   };
 }
 
-// los modelos van comprimidos con meshopt + WebP (tools/optimize_models.mjs)
+// tools/optimize_models.mjs los comprime con meshopt.
 const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 async function loadPlaced(pl: Placement, lite: boolean): Promise<THREE.Object3D> {
@@ -239,7 +228,6 @@ async function loadPlaced(pl: Placement, lite: boolean): Promise<THREE.Object3D>
   return obj;
 }
 
-/** Reemplaza en la escena los modelos que tienen versión liviana (sin recargar la página). */
 export async function swapToLiteModels(scene: THREE.Scene, objs: Map<string, THREE.Object3D>): Promise<void> {
   for (const pl of SIMREADY_LAYOUT) {
     const old = objs.get(pl.id);

@@ -16,7 +16,7 @@ export interface HintDeps {
 
 export function createHints(deps: HintDeps): { compute(): string } {
   const { bench, editor } = deps;
-  /** La pista del circuito libre, calculada solo cuando cambia el circuito (cada edición da un objeto nuevo): no aloca en el resto de los ciclos. */
+  /** Cada edición da un circuito nuevo: alcanza con comparar por identidad, y sin cambios no aloca. */
   let hintFc: FreeCircuit | null = null;
   let hintText: string | null = null;
   function freeHintOf(fc: FreeCircuit): string | null {
@@ -29,7 +29,7 @@ export function createHints(deps: HintDeps): { compute(): string } {
   function computeHint(): string {
     const b = bench;
     const d = b.dmm;
-    // en el armado libre el generador está siempre, pero cuenta recién cuando tiene alguna pinza clavada
+    // En el armado libre el generador está siempre, pero cuenta recién cuando tiene alguna pinza clavada.
     const gen = b.circuit.gen?.pos || b.circuit.gen?.neg ? b.circuit.gen : undefined;
     const t = (s: string) => `<span class="i">💡</span> ${s}`;
     const w = (s: string) => `<span class="i">⚠️</span> ${s}`;
@@ -53,8 +53,8 @@ export function createHints(deps: HintDeps): { compute(): string } {
     if (hot) return w(`<b>${hot.id}</b> conduce ${formatSI(hot.current, "A", 2)} y su máximo es ${formatSI(hot.model.ifMax, "A")}: se está calentando (${hot.tempC.toFixed(0)} °C).`);
     const burnt = [...b.diodes.values()].find((p) => p.state === "quemado");
     if (burnt) return w(`<b>${burnt.id}</b> está quemado (abierto). Reemplazalo en el panel de componentes.`);
-    // las pistas del protoboard van después de los avisos de lo que pasa en el circuito (lazo de masa, calor, humo, un fusible, el LEAd):
-    // un riel suelto no puede esconder un LED que se quema. Son solo de quien arma: un práctico compartido no las muestra (delatarían las fallas puestas a propósito)
+    // Después de los avisos de lo que pasa en el circuito: un riel suelto no puede esconder un LED que se quema. Solo para
+    // quien arma: en un práctico compartido delatarían las fallas puestas a propósito.
     if (editor?.active && editor.fc) {
       const hint = freeHintOf(editor.fc);
       if (hint) return t(esc(hint));

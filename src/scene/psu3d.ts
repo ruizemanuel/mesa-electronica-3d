@@ -34,7 +34,6 @@ export class Psu3D {
     caseMesh.position.y = (PSU_H / 2) * MM;
     tag(caseMesh, "psu:body");
     this.group.add(caseMesh);
-    // patas de goma
     for (const [x, z] of [
       [-50, -100],
       [50, -100],
@@ -113,7 +112,6 @@ export class Psu3D {
       tag(g, `psu:post:${p}`);
       this.group.add(g);
     }
-    // interruptor de encendido (decorativo)
     const sw = new THREE.Mesh(new RoundedBoxGeometry(10 * MM, 14 * MM, 6 * MM, 2, 1.5 * MM), std("#1b1b1b", 0.6));
     sw.position.set(-50 * MM, yc + POST_Y * MM, panelZ + 2 * MM);
     sw.rotation.x = -0.15;
@@ -138,7 +136,6 @@ export class Psu3D {
     text(ctx, "OUTPUT", M.x(OUT.x), M.y(OUT.y - 8), M.s(2.8), "#c9ccd1");
     text(ctx, "VOLTAGE", M.x(KNOB_X.V), M.y(KNOB_Y - 17), M.s(3), "#e8eaed", "center", 700);
     text(ctx, "CURRENT", M.x(KNOB_X.A), M.y(KNOB_Y - 17), M.s(3), "#e8eaed", "center", 700);
-    // escala alrededor de las perillas
     for (const k of ["V", "A"] as const) {
       for (let i = 0; i <= 10; i++) {
         const a = THREE.MathUtils.degToRad(225 - i * 27);
@@ -159,7 +156,7 @@ export class Psu3D {
     return tex;
   }
 
-  /** Punto de contacto para una punta de prueba (centro del borne) y su normal hacia afuera. */
+  /** `dir` va del borne hacia afuera. */
   postWorld(p: PsuPost): { pos: THREE.Vector3; dir: THREE.Vector3 } {
     this.group.updateMatrixWorld(true);
     const yc = (PSU_H / 2 + 3) * MM;
@@ -167,7 +164,6 @@ export class Psu3D {
     const dir = new THREE.Vector3(0, 0, 1).transformDirection(this.group.matrixWorld);
     return { pos, dir };
   }
-  /** Punto donde nace el cable de la fuente al protoboard (atrás del borne). */
   postCableStart(p: PsuPost): THREE.Vector3 {
     const yc = (PSU_H / 2 + 3) * MM;
     return this.group.localToWorld(new THREE.Vector3(POST_X[p] * MM, yc + POST_Y * MM - 3 * MM, (PSU_D / 2 + 12) * MM));
@@ -179,7 +175,7 @@ export class Psu3D {
   }
 
   update(psu: BenchSupply, now: number): void {
-    const vTurns = (psu.vset / psu.vMax) * Math.PI * 2 * 5; // perilla multivuelta
+    const vTurns = (psu.vset / psu.vMax) * Math.PI * 2 * 5; // Perillas multivuelta: 5 vueltas de tope a tope.
     const aTurns = (psu.iset / psu.iMax) * Math.PI * 2 * 5;
     this.knobs.V.rotation.z = -vTurns;
     this.knobs.A.rotation.z = -aTurns;

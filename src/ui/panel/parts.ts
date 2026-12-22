@@ -45,8 +45,6 @@ export class PartsList {
     this.renderPots();
   }
 
-  // ---------------------------------------------------------------- transistores y potenciómetros
-
   private renderBjts(): void {
     const wrap = this.els.bjts;
     wrap.innerHTML = "";
@@ -75,7 +73,7 @@ export class PartsList {
       }
       row.querySelector("[data-flip]")!.addEventListener("click", () => {
         this.ctx.act.flipBjt(q.id);
-        this.renderBjts(); // los agujeros del renglón cambiaron
+        this.renderBjts(); // Cambiaron los agujeros del renglón.
         wrap.querySelector<HTMLElement>(`[data-qid="${q.id}"] [data-flip]`)?.focus();
       });
       row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceBjt(q.id));
@@ -113,8 +111,6 @@ export class PartsList {
       wrap.appendChild(row);
     }
   }
-
-  // ---------------------------------------------------------------- capacitores
 
   private renderCaps(): void {
     const wrap = this.els.caps;
@@ -237,7 +233,7 @@ export class PartsList {
     }
   }
 
-  /** En el Armado libre cada pieza se puede sacar desde el panel (también sin mouse): el botón «Quitar», con un espacio antes. */
+  /** En el armado libre cada pieza se puede sacar también sin el mouse. */
   private removeBtn(id: string): string {
     return this.ctx.inFree() ? removeButtonHtml(id) : "";
   }
@@ -246,13 +242,12 @@ export class PartsList {
       const all = [...this.ctx.root.querySelectorAll<HTMLElement>("[data-remove]")];
       const at = all.indexOf(e.currentTarget as HTMLElement);
       this.ctx.act.removePart(id);
-      // el panel se rearmó sin esa pieza: el foco pasa a la que quedó en su lugar (o, sin piezas, a «Deshacer»)
+      // El panel se rearmó sin esa pieza: el foco pasa a la que quedó en su lugar o, sin piezas, a «Deshacer».
       const rest = this.ctx.root.querySelectorAll<HTMLElement>("[data-remove]");
       (rest[Math.min(at, rest.length - 1)] ?? this.ctx.root.querySelector<HTMLElement>("#freeUndo"))?.focus();
     });
   }
 
-  /** Resalta un componente en el panel. */
   selectPart(id: string): void {
     this.selectedPart = id;
     this.renderResistors();
@@ -280,10 +275,10 @@ export class PartsList {
       const label = part.state === "quemado" ? "QUEMADO" : part.state === "humo" ? "¡HUMO!" : part.drift > 1.001 ? "dañado" : part.tempC > 80 ? "caliente" : "ok";
       st.textContent = label;
       st.className = `rstate ${part.state === "ok" && part.drift <= 1.001 ? (part.tempC > 80 ? "warm" : "ok") : "bad"}`;
-      // la potencia disipada solo se muestra con la solución visible (es lo que hay que medir)
+      // La potencia solo se muestra con la solución visible: es lo que hay que medir.
       const p = b.power.get(part.id) ?? 0;
       const extra = showTruth ? ` · disipa ${formatSI(p, "W", 3)} de ${POWER_LABEL[part.spec.power]}` : ` · máx. ${POWER_LABEL[part.spec.power]}`;
-      // en un ejercicio no se muestra la temperatura: con ella se despeja la potencia
+      // Con los valores tapados no se muestra la temperatura: con ella se despeja la potencia.
       row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? `${techOf(part.spec) === "metal" ? "metal film" : "carbón"} · máx. ${POWER_LABEL[part.spec.power]}` : `${part.tempC.toFixed(0)} °C${extra}`;
       const repR = row.querySelector<HTMLElement>("[data-replace]");
       if (repR && hidden) repR.hidden = part.state === "ok" && part.drift <= 1.001;
@@ -328,7 +323,7 @@ export class PartsList {
       st.className = `rstate ${part.state === "quemado" || hot ? "bad" : part.tempC > 70 ? "warm" : "ok"}`;
       const rating = `máx. ${formatSI(m.icMax, "A")} · ${m.vceo} V · ${formatSI(m.pd, "W")}`;
       const extra = showTruth ? ` · Ic ${formatSI(part.ic, "A", 3)} · Ib ${formatSI(part.ib, "A", 3)} · ${formatSI(part.power, "W", 3)}` : "";
-      // en un ejercicio no se muestra la temperatura: con ella se despeja la potencia
+      // Con los valores tapados no se muestra la temperatura: con ella se despeja la potencia.
       row.querySelector<HTMLElement>("[data-temp]")!.textContent = hidden ? rating : `${part.tempC.toFixed(0)} °C · ${rating}${extra}`;
       const rep = row.querySelector<HTMLElement>("[data-replace]");
       if (rep && hidden) rep.hidden = part.state !== "quemado";
@@ -336,7 +331,7 @@ export class PartsList {
     this.ctx.root.querySelectorAll<HTMLElement>(".pot").forEach((row) => {
       const part = b.pots.get(row.dataset.pid!);
       if (!part) return;
-      // el cursor también se mueve desde la mesa (rueda o arrastre sobre la perilla)
+      // El cursor también se mueve desde la mesa.
       const inp = row.querySelector<HTMLInputElement>("[data-pos]")!;
       const v = Math.round(part.pos * 1000) / 10;
       if (document.activeElement !== inp && Math.abs(inp.valueAsNumber - v) > 0.05) inp.value = v.toFixed(1);

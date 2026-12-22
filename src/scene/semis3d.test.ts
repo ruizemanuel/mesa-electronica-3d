@@ -11,13 +11,10 @@ const at = (hole: string) => {
 };
 const pins = (legs: Record<BjtPin, string>) => ({ c: at(legs.c), b: at(legs.b), e: at(legs.e) });
 
-/**
- * Quien mira la cara plana de frente (desde el lado de la normal, con +Y arriba) ve las patas en el orden
- * del pinout, de izquierda a derecha.
- */
+/** De izquierda a derecha, para quien mira la cara plana de frente con +Y arriba. */
 function seenFromFlat(type: BjtType, legs: Record<BjtPin, string>): BjtPin[] {
   const f = to92Frame(BJT_MODELS[type].pinout, pins(legs));
-  const right = f.normal.clone().negate().cross(new THREE.Vector3(0, 1, 0)); // mira hacia −normal
+  const right = f.normal.clone().negate().cross(new THREE.Vector3(0, 1, 0)); // Mira hacia −normal.
   const p = pins(legs);
   return (["c", "b", "e"] as BjtPin[]).sort((a, b) => p[a].dot(right) - p[b].dot(right));
 }
@@ -30,7 +27,7 @@ describe("TO-92 con el pinout de cada modelo", () => {
   });
 
   it("2N2222A en los mismos agujeros que el BC547 queda dado vuelta: E-B-C mirando la cara plana", () => {
-    // el error típico: cambiar uno por otro sin girarlo cambia colector por emisor
+    // El error típico: cambiar uno por otro sin girarlo cambia colector por emisor.
     const f = to92Frame(BJT_MODELS["2N2222A"].pinout, pins({ c: "6e", b: "7e", e: "8e" }));
     expect(f.normal.z).toBeCloseTo(-1, 6);
     expect(seenFromFlat("2N2222A", { c: "6e", b: "7e", e: "8e" })).toEqual(["e", "b", "c"]);
@@ -42,7 +39,7 @@ describe("TO-92 con el pinout de cada modelo", () => {
     for (const legs of [
       { c: "6e", b: "7e", e: "8e" },
       { c: "12f", b: "11f", e: "10f" },
-      { c: "20b", b: "20c", e: "20d" }, // a lo ancho del protoboard (en la misma tira no conduce, pero se puede poner)
+      { c: "20b", b: "20c", e: "20d" }, // A lo ancho: en la misma tira no conduce, pero se puede poner.
     ]) {
       const f = to92Frame(BJT_MODELS.BC547B.pinout, pins(legs));
       const m = new THREE.Matrix4().makeRotationFromQuaternion(f.quaternion);
@@ -62,10 +59,10 @@ describe("TO-92 con el pinout de cada modelo", () => {
 describe("Potenciómetro", () => {
   it("la perilla recorre 300°: el cursor junto a la pata a es el tope antihorario visto desde arriba", () => {
     expect(POT_TURN).toBeCloseTo((300 * Math.PI) / 180, 9);
-    expect(potKnobAngle(0)).toBeCloseTo(POT_TURN / 2, 9); // +Y gira antihorario visto desde arriba
+    expect(potKnobAngle(0)).toBeCloseTo(POT_TURN / 2, 9); // Alrededor de +Z, positivo es antihorario visto de frente.
     expect(potKnobAngle(1)).toBeCloseTo(-POT_TURN / 2, 9);
     expect(potKnobAngle(0.5)).toBeCloseTo(0, 9);
-    // girar en sentido horario (ángulo decreciente) lleva el cursor hacia la pata b
+    // Girar en sentido horario (ángulo decreciente) lleva el cursor hacia la pata b.
     expect(potKnobAngle(0.7)).toBeLessThan(potKnobAngle(0.3));
   });
   it("con las patas a, w, b de izquierda a derecha, el frente de las patas mira al alumno", () => {

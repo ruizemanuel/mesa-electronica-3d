@@ -3,13 +3,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Tray3D } from "./tray3d";
 import { MM } from "./util";
 
-/** Canvas de mentira para armar texturas sin DOM (como en breadboard3d.test.ts; `measureText(...).width` da un número). */
+/** Como en breadboard3d.test.ts, pero `measureText(...).width` tiene que dar un número. */
 function stubCanvas(): void {
   const ctx: object = new Proxy(function () {}, { get: (_, k) => (k === "width" ? 10 : ctx), apply: () => ctx, set: () => true });
   vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) });
 }
 
-/** Caja exacta (por vértices) de unas mallas, en el marco de la bandeja. */
+/** Por vértices: la caja de `setFromObject` queda más grande en las mallas giradas. */
 function boxOf(meshes: THREE.Mesh[]): THREE.Box3 {
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
@@ -27,7 +27,7 @@ describe("Bandeja de piezas", () => {
   it("cada muestra queda dentro de su compartimento, debajo de la zona de selección y sin tapar la etiqueta", () => {
     const tray = new Tray3D();
     tray.group.updateMatrixWorld(true);
-    /** Franja de la etiqueta contra el frente del compartimento (`LABEL` de tray3d.ts: 2,4 + 5,6 mm). */
+    /** `LABEL` de tray3d.ts: 2,4 + 5,6 mm. */
     const label = 8 * MM;
     const bins = tray.group.children.filter((o) => typeof o.userData.pick === "string" && o.userData.pick !== "tray:body" && o.children.length > 0);
     expect(bins.map((o) => o.userData.pick).sort()).toEqual(["tray:bjt", "tray:capacitor", "tray:diode", "tray:jumper", "tray:led", "tray:pot", "tray:resistor"]);

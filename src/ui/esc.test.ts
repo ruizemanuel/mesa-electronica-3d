@@ -39,7 +39,7 @@ describe("Consignas escritas en un campo de texto y títulos vacíos", () => {
     expect(titleOr("Divisor", "Mi circuito")).toBe("Divisor");
     expect(titleOr("", "Mi circuito")).toBe("Mi circuito");
     expect(titleOr("   ", "Práctico compartido")).toBe("Práctico compartido");
-    // el título que sí tiene texto se deja como está (espacios incluidos)
+    // Con texto, se deja como está, espacios incluidos.
     expect(titleOr(" Divisor ", "Mi circuito")).toBe(" Divisor ");
   });
 });

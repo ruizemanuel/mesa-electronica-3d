@@ -25,14 +25,11 @@ export class Notebook {
   private iv: IvPoint[] = [];
   private ivSeq = 1;
   private ivMsg = "";
-  /** Cantidad de anotaciones la última vez que se armaron los selectores de la curva. */
   private ivSeenNotes = 0;
-  /** Puntos de las curvas de salida del transistor. */
   private oc: OcPoint[] = [];
   private ocSeq = 1;
   private ocMsg = "";
   private ocSeenNotes = 0;
-  /** Última anotación que había al agregar un punto (las de después son de un punto nuevo). */
   private ocLastNote = 0;
 
   constructor(private readonly ctx: PanelCtx) {}
@@ -111,10 +108,10 @@ export class Notebook {
 
     const ivAdd = this.ctx.root.querySelector("#ivAdd");
     const ivIds = ["ivV", "ivI", "ivR", "ivMsg", "ivLegend", "ivChart", "ivPts"];
-    for (const id of ivIds) delete this.els[id]; // los del circuito anterior ya no están en la página
+    for (const id of ivIds) delete this.els[id]; // Los del circuito anterior ya no están en la página.
     if (ivAdd) {
       for (const id of ivIds) this.els[id] = $(id);
-      // con los valores tapados el valor de R no se muestra: hay que medirlo
+      // Con los valores tapados, el de R no se muestra: hay que medirlo.
       const r1 = partsOf(c, "resistor")[0]?.spec.nominal;
       if (r1 && !this.ctx.hidden()) (this.els.ivR as HTMLInputElement).value = String(r1);
       ivAdd.addEventListener("click", () => this.addIvPoint());
@@ -124,7 +121,7 @@ export class Notebook {
     for (const id of ocIds) delete this.els[id];
     if (ocAdd) {
       for (const id of ocIds) this.els[id] = $(id);
-      // con los valores tapados no se muestran: hay que medirlos
+      // Con los valores tapados no se muestran: hay que medirlos.
       const nom = (id: string) => partsOf(c, "resistor").find((r) => r.id === id)?.spec.nominal;
       if (!this.ctx.hidden()) {
         (this.els.ocRc as HTMLInputElement).value = String(nom("RC") ?? "");
@@ -195,9 +192,8 @@ export class Notebook {
   }
 
   /**
-   * Opciones de las curvas de salida: Vce (lecturas de tensión), Ic e Ib (de corriente, o V ÷ R). Con
-   * anotaciones nuevas se proponen las últimas en el orden de la guía (…, V_RC o Ic, Vce); la de la base
-   * se mantiene, porque para una misma curva no se vuelve a medir.
+   * Con anotaciones nuevas se proponen las últimas, en el orden de la guía (…, V_RC o Ic, Vce). La de la base se
+   * mantiene: para una misma curva no se vuelve a medir.
    */
   private renderOcSelects(): void {
     const sv = this.els.ocV as HTMLSelectElement | undefined;
@@ -223,7 +219,7 @@ export class Notebook {
     if (has(si, pi)) si.value = pi;
     else if (lastA && (!prevV || lastA.n > prevV.n)) si.value = `i:${lastA.n}`;
     else if (prevV) si.value = `v:${prevV.n}`;
-    // tres tensiones nuevas desde el último punto: V_RB, V_RC y Vce de una curva nueva
+    // Tres tensiones nuevas desde el último punto: V_RB, V_RC y Vce de una curva nueva.
     const fresh = volts.filter((n) => n.n > this.ocLastNote);
     if (grew && fresh.length >= 3) sb.value = `v:${fresh[fresh.length - 3].n}`;
     else if (has(sb, pb)) sb.value = pb;
@@ -277,14 +273,13 @@ export class Notebook {
     );
   }
 
-  /** Opciones de la curva I-V: V del diodo (lecturas de tensión) e I (de corriente, o V_R ÷ R). */
   private renderIvSelects(): void {
     const sv = this.els.ivV as HTMLSelectElement | undefined;
     const si = this.els.ivI as HTMLSelectElement | undefined;
     if (!sv || !si) return;
     const volts = this.notes.filter((n) => n.baseUnit === "V" && n.value !== null);
     const amps = this.notes.filter((n) => n.baseUnit === "A" && n.value !== null);
-    // con anotaciones nuevas se proponen las últimas (Vd y después V_R); si no, se respeta lo elegido
+    // Con anotaciones nuevas se proponen las últimas; si no, se respeta lo elegido.
     const grew = this.notes.length > this.ivSeenNotes;
     this.ivSeenNotes = this.notes.length;
     const pv = grew ? "" : sv.value;
@@ -293,7 +288,7 @@ export class Notebook {
     si.innerHTML =
       amps.map((n) => `<option value="i:${n.n}">#${n.n} · ${n.text}</option>`).join("") +
       volts.map((n) => `<option value="v:${n.n}">#${n.n} · ${n.text} ÷ R</option>`).join("");
-    // por defecto: si lo último anotado es una corriente, va directo; si es una tensión, es V_R y la anterior es Vd
+    // Lo último anotado, si es una corriente, va directo; si es una tensión, es V_R y la anterior, Vd.
     const last = [...amps, ...volts].sort((a, b) => b.n - a.n)[0];
     const lastIsAmp = last?.baseUnit === "A";
     const vd = lastIsAmp ? volts[volts.length - 1] : volts[volts.length - 2] ?? volts[volts.length - 1];
@@ -353,7 +348,7 @@ export class Notebook {
     }
     const p = v.value * i.value;
     const r = i.value !== 0 ? v.value / i.value : Infinity;
-    // propagación de la incertidumbre según la especificación de los rangos (aprox.)
+    // Aproximada: la del rango de 6 V (0,5 % + 2 díg. de 1 mV) y la del de 60 mA (0,8 % + 3 díg. de 10 µA).
     const relV = 0.005 + 2 * 0.001 / Math.max(1e-9, Math.abs(v.value));
     const relI = 0.008 + 3 * 1e-5 / Math.max(1e-9, Math.abs(i.value));
     this.els.calcP.innerHTML = `

@@ -2,27 +2,20 @@ import * as THREE from "three";
 import type { DiodeModel } from "../sim/diode";
 import { MM, canvasTexture, roundedPath, std } from "./util";
 
-/**
- * LED de 5 mm (T-1¾) y diodo axial DO-41 (1N4007), a escala real.
- * Todas las medidas en mm salvo que se indique; la escena trabaja en metros (MM).
- */
-
-/** Separación de las patas del LED (mm) y altura de la base sobre la placa. */
+/** En mm, como el resto de las medidas del LED de 5 mm (T-1¾). */
 export const LED_PITCH = 2.54;
 export const LED_BASE = 4.0;
 const FLANGE_R = 2.9;
 const FLANGE_H = 1.0;
 const BODY_R = 2.5;
-const BODY_TOP = 6.1; // donde empieza la cúpula
+const BODY_TOP = 6.1;
 const DOME_TOP = 8.6;
 
 type P3 = [number, number, number];
 
 /**
- * Recorrido de las patas en el marco local del LED (mm): origen entre los dos agujeros sobre la
- * superficie de la placa, +X del ánodo hacia el cátodo, +Y hacia arriba. La pata del ánodo es más
- * larga: al calzar las dos a la misma profundidad, lo que sobra queda como un codo, como en los
- * LED reales (muchos traen ese codo de fábrica como tope).
+ * En mm, con el origen entre los agujeros sobre la placa y +X del ánodo al cátodo. La pata del ánodo es más larga:
+ * calzadas a la misma profundidad, lo que sobra queda como un codo, como el que muchos LED traen de fábrica.
  */
 export function ledLegPoints(depth = 3): { anode: P3[]; cathode: P3[] } {
   const xa = -LED_PITCH / 2;
@@ -47,7 +40,6 @@ export function ledLegPoints(depth = 3): { anode: P3[]; cathode: P3[] } {
 export const polylineLength = (pts: P3[]): number =>
   pts.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1], p[2] - pts[i][2]), 0);
 
-/** Textura radial compartida para los halos de luz (`disposeTree` no la libera). */
 let haloTex: THREE.Texture | null = null;
 function haloTexture(): THREE.Texture {
   if (haloTex) return haloTex;
@@ -65,24 +57,20 @@ function haloTexture(): THREE.Texture {
 }
 
 export interface Led3D {
-  /** Grupo en el marco local del LED (ya ubicado sobre la placa). */
   group: THREE.Group;
-  /** Centro de la cúpula, en el marco del grupo padre (para la luz). */
+  /** En el marco del padre del grupo: ahí se pone la luz. */
   glowPoint: THREE.Vector3;
   light: THREE.Color;
   setGlow(glow: number): void;
 }
 
-/** Brillo visual (0 … ~1,5) a partir del brillo relativo (1 = 20 mA): el ojo responde de forma logarítmica. */
+/** De 0 a 1,5, desde el brillo relativo (1 = 20 mA): el ojo responde de forma logarítmica. */
 export function glowOf(brightness: number): number {
   if (!(brightness > 0)) return 0;
   return Math.min(1.5, Math.log10(1 + 30 * brightness) / Math.log10(31));
 }
 
-/**
- * LED de 5 mm. `anode` y `cathode` son las bocas de los agujeros (marco del protoboard, en m)
- * donde están sus patas.
- */
+/** `anode` y `cathode`, en m y en el marco del protoboard. */
 export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE.Vector3, burned: boolean): Led3D {
   const group = new THREE.Group();
   const lightColor = new THREE.Color(model.light ?? "#ffffff");
@@ -98,7 +86,6 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
     emissive: lightColor,
     emissiveIntensity: 0,
   });
-  // cuerpo + cúpula
   const prof: THREE.Vector2[] = [new THREE.Vector2(0, FLANGE_H), new THREE.Vector2(BODY_R, FLANGE_H), new THREE.Vector2(BODY_R, BODY_TOP)];
   const domeH = DOME_TOP - BODY_TOP;
   for (let i = 1; i <= 10; i++) {
@@ -114,7 +101,7 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
   );
   body.renderOrder = 2;
   group.add(body);
-  // pestaña de la base con el lado plano del cátodo (+X)
+  // El lado plano marca el cátodo (+X).
   const flat = 2.45;
   const c = Math.acos(flat / FLANGE_R);
   const shape = new THREE.Shape();
@@ -126,7 +113,7 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
   flange.renderOrder = 2;
   group.add(flange);
 
-  // marco interno: el cátodo es el "yunque" grande con la copa reflectora, el ánodo el poste chico
+  // El cátodo es el yunque grande, con la copa reflectora; el ánodo, el poste chico.
   const metal = std("#c3c7cc", 0.3, 0.9);
   const post = (x: number, w: number, top: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w * MM, (top - LED_BASE) * MM, 0.5 * MM), metal);
@@ -143,7 +130,6 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
   const die = new THREE.Mesh(new THREE.BoxGeometry(0.35 * MM, 0.2 * MM, 0.35 * MM), dieMat);
   die.position.set((LED_PITCH / 2 - 0.25) * MM, (LED_BASE + 4.05) * MM, 0);
   group.add(die);
-  // hilo de oro del chip al poste del ánodo
   const bond = new THREE.Mesh(
     new THREE.TubeGeometry(
       new THREE.QuadraticBezierCurve3(
@@ -159,7 +145,6 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
   );
   group.add(bond);
 
-  // patas
   const legMat = std("#c9ccd1", 0.32, 0.9);
   const legs = ledLegPoints();
   for (const pts of [legs.anode, legs.cathode]) {
@@ -170,9 +155,8 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
     group.add(new THREE.Mesh(new THREE.TubeGeometry(path, 32, 0.25 * MM, 6), legMat));
   }
 
-  // halo (sprite aditivo) para el brillo
   const halo = new THREE.Sprite(
-    // mezcla normal (no aditiva): sobre la placa blanca, que ya está saturada, una suma no se vería
+    // Mezcla normal y no aditiva: sobre la placa blanca, ya saturada, una suma no se vería.
     new THREE.SpriteMaterial({ map: haloTexture(), color: lightColor, transparent: true, depthWrite: false, opacity: 0, toneMapped: false }),
   );
   const dome = new THREE.Vector3(0, (LED_BASE + 6.2) * MM, 0);
@@ -181,12 +165,10 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
   halo.visible = false;
   group.add(halo);
 
-  // zona de selección
   const hit = new THREE.Mesh(new THREE.BoxGeometry(7 * MM, (DOME_TOP + LED_BASE + 0.6) * MM, 7 * MM), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = ((DOME_TOP + LED_BASE + 0.6) / 2) * MM;
   group.add(hit);
 
-  // ubicar: origen entre los agujeros, +X del ánodo al cátodo
   const mid = anode.clone().add(cathode).multiplyScalar(0.5);
   const dir = cathode.clone().sub(anode).setY(0).normalize();
   group.position.copy(mid);
@@ -200,7 +182,7 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
     light: lightColor,
     setGlow(glow: number) {
       const g = burned ? 0 : glow;
-      // encendido, el epoxi se dibuja sin tone mapping: con ACES un rojo emisivo intenso vira a naranja
+      // Encendido, el epoxi se dibuja sin tone mapping: con ACES un rojo emisivo intenso vira a naranja.
       const lit = g > 0.03;
       if (epoxy.toneMapped === lit) {
         epoxy.toneMapped = !lit;
@@ -216,22 +198,20 @@ export function buildLed(model: DiodeModel, anode: THREE.Vector3, cathode: THREE
   };
 }
 
-/** Textura del 1N4007: cuerpo negro, banda gris del cátodo y la leyenda a lo largo. */
 export function diodeBodyTexture(burned: boolean, lenMM: number, rMM: number): THREE.CanvasTexture {
   const W = 256;
   const H = 512;
   const { ctx, tex } = canvasTexture(W, H);
   ctx.fillStyle = burned ? "#120d0a" : "#1b1b1d";
   ctx.fillRect(0, 0, W, H);
-  // banda del cátodo: la fracción axial p = 1 es el extremo del cátodo (y = 0 en el canvas)
+  // La fila 0 del canvas es V = 1, el extremo del cátodo.
   ctx.fillStyle = burned ? "#4a4440" : "#c9ccd1";
   ctx.fillRect(0, 0.06 * H, W, 0.15 * H);
   if (!burned) {
-    // leyenda impresa a lo largo del eje, cuatro veces alrededor: según cómo quede montado el
-    // cuerpo, siempre hay una mirando hacia arriba o hacia adelante
+    // Cuatro veces alrededor: según cómo quede montado el cuerpo, siempre hay una hacia arriba o hacia adelante.
     const pxAround = W / (2 * Math.PI * rMM);
     const pxAlong = H / lenMM;
-    for (const u of [0, 0.25, 0.5, 0.75, 1]) { // 0 y 1 son la misma, partida por la costura
+    for (const u of [0, 0.25, 0.5, 0.75, 1]) { // 0 y 1 son la misma, partida por la costura.
       ctx.save();
       ctx.translate(u * W, 0.6 * H);
       ctx.rotate(-Math.PI / 2);

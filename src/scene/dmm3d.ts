@@ -12,7 +12,6 @@ export const DMM_BUTTONS = ["SELECT", "RANGE", "HOLD", "REL"] as const;
 export type DmmButton = (typeof DMM_BUTTONS)[number];
 const BTN_Y = 24;
 const BTN_X: Record<DmmButton, number> = { SELECT: -27, RANGE: -9, HOLD: 9, REL: 27 };
-/** Color de las funciones secundarias (las que se eligen con SELECT) y del botón. */
 const SELECT_COLOR = "#5fa2ff";
 export type JackId = Jack | "COM";
 const JACK_Y = -66;
@@ -21,7 +20,7 @@ const DEPTH = 52;
 
 export const dialAngle = (d: Dial): number => THREE.MathUtils.degToRad(135 - 45 * DIAL_POSITIONS.indexOf(positionOf(d)));
 
-/** Símbolo de diodo (▶|) dibujado con trazos: los glifos ▶ se muestran como emoji en algunos celulares. */
+/** Con trazos: algunos celulares muestran el glifo ▶ como emoji. */
 function diodeSymbol(ctx: CanvasRenderingContext2D, cx: number, cy: number, h: number, color: string): void {
   ctx.save();
   ctx.fillStyle = color;
@@ -44,7 +43,6 @@ function diodeSymbol(ctx: CanvasRenderingContext2D, cx: number, cy: number, h: n
 
 export class Dmm3D {
   readonly group = new THREE.Group();
-  /** Cuerpo inclinado (el grupo externo se apoya en la mesa). */
   readonly body = new THREE.Group();
   private readonly knob = new THREE.Group();
   private readonly lcd: CanvasTex;
@@ -57,18 +55,15 @@ export class Dmm3D {
 
   constructor() {
     this.group.add(this.body);
-    // funda de goma
     const holster = new THREE.Mesh(new RoundedBoxGeometry(92 * MM, 186 * MM, DEPTH * MM, 5, 9 * MM), std("#e3a51b", 0.82));
     tag(holster, "dmm:body");
     this.body.add(holster);
-    // frente
     const face = this.makeFaceTexture();
     const faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(FACE_W * MM, FACE_H * MM), new THREE.MeshStandardMaterial({ map: face, roughness: 0.6 }));
     faceMesh.position.z = (DEPTH / 2 + 0.15) * MM;
     tag(faceMesh, "dmm:body");
     this.body.add(faceMesh);
 
-    // LCD
     this.lcd = canvasTexture(512, 272);
     this.lcdMat = new THREE.MeshStandardMaterial({
       map: this.lcd.tex,
@@ -81,7 +76,6 @@ export class Dmm3D {
     lcdMesh.position.set(LCD.x * MM, LCD.y * MM, (DEPTH / 2 + 0.4) * MM);
     tag(lcdMesh, "dmm:lcd");
     this.body.add(lcdMesh);
-    // vidrio
     const glass = new THREE.Mesh(
       new THREE.PlaneGeometry((LCD.w + 4) * MM, (LCD.h + 4) * MM),
       new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.05, transmission: 0, transparent: true, opacity: 0.08, metalness: 0 }),
@@ -90,7 +84,6 @@ export class Dmm3D {
     tag(glass, "dmm:lcd");
     this.body.add(glass);
 
-    // botones
     for (const b of DMM_BUTTONS) {
       const m = new THREE.Mesh(new RoundedBoxGeometry(15 * MM, 7 * MM, 3 * MM, 3, 1.2 * MM), std(b === "SELECT" ? "#2f6fd6" : "#4a4e55", 0.5));
       m.position.set(BTN_X[b] * MM, BTN_Y * MM, (DEPTH / 2 + 1.2) * MM);
@@ -99,7 +92,6 @@ export class Dmm3D {
       this.body.add(m);
     }
 
-    // llave selectora
     const base = new THREE.Mesh(new THREE.CylinderGeometry(DIAL.r * MM, DIAL.r * MM, 3 * MM, 48), std("#26282c", 0.5));
     base.rotation.x = Math.PI / 2;
     this.knob.add(base);
@@ -114,7 +106,6 @@ export class Dmm3D {
     tag(this.knob, "dmm:dial");
     this.body.add(this.knob);
 
-    // bornas
     for (const j of Object.keys(JACK_X) as JackId[]) {
       const color = j === "COM" ? "#1b1b1b" : "#c62a22";
       const ring = new THREE.Mesh(new THREE.CylinderGeometry(4.6 * MM, 4.6 * MM, 2.5 * MM, 32), std(color, 0.5));
@@ -127,13 +118,11 @@ export class Dmm3D {
       tag(g, j === "COM" ? "dmm:body" : `dmm:jack:${j}`);
       this.body.add(g);
     }
-    // fichas banana
     this.plugs = { red: this.makePlug("#c8261f"), black: this.makePlug("#161616") };
     this.body.add(this.plugs.red, this.plugs.black);
     this.setPlug("black", "COM");
     this.setPlug("red", "VOhm");
 
-    // apoyo trasero (pie rebatible)
     const stand = new THREE.Mesh(new THREE.BoxGeometry(60 * MM, 112 * MM, 3 * MM), std("#d39616", 0.8));
     stand.position.set(0, -10 * MM, (-DEPTH / 2 - 26) * MM);
     stand.rotation.x = 0.55;
@@ -163,7 +152,7 @@ export class Dmm3D {
     this.plugs[which].position.set(JACK_X[jack] * MM, JACK_Y * MM, (DEPTH / 2 + 1.5) * MM);
   }
 
-  /** Extremo trasero de la ficha banana (donde nace el cable) y dirección de salida. */
+  /** Donde nace el cable; `dir` va de la ficha hacia afuera. */
   plugExit(which: "red" | "black"): { pos: THREE.Vector3; dir: THREE.Vector3 } {
     this.group.updateMatrixWorld(true);
     const p = this.plugs[which];
@@ -172,9 +161,9 @@ export class Dmm3D {
     return { pos, dir };
   }
 
-  /** ¿El clic sobre la perilla fue a la derecha (horario) o a la izquierda? */
+  /** 1 es horario. */
   dialSide(world: THREE.Vector3): 1 | -1 {
-    // en el marco del frente (no gira con la perilla)
+    // En el marco del frente, que no gira con la perilla.
     const p = this.body.worldToLocal(world.clone());
     return p.x >= DIAL.x * MM ? 1 : -1;
   }
@@ -198,15 +187,12 @@ export class Dmm3D {
     const M = mmMapper(canvas, FACE_W, FACE_H);
     ctx.fillStyle = "#2a2c30";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    // marco LCD
     ctx.fillStyle = "#16171a";
     roundRect(ctx, M.x(LCD.x - LCD.w / 2 - 3), M.y(LCD.y + LCD.h / 2 + 3), M.s(LCD.w + 6), M.s(LCD.h + 6), M.s(2.5));
     ctx.fill();
     text(ctx, "DM-6000", M.x(-36), M.y(74), M.s(4.2), "#f0b429", "left", 800);
     text(ctx, "TRUE RMS · 6000 CUENTAS", M.x(36), M.y(74), M.s(2.6), "#c9ccd1", "right", 600);
-    // etiquetas de botones
     for (const b of DMM_BUTTONS) text(ctx, b === "REL" ? "REL Δ" : b, M.x(BTN_X[b]), M.y(BTN_Y + 7), M.s(2.8), b === "SELECT" ? SELECT_COLOR : "#d7dade");
-    // escala de la llave
     ctx.strokeStyle = "#5a5f67";
     ctx.lineWidth = M.s(0.8);
     ctx.beginPath();
@@ -227,13 +213,11 @@ export class Dmm3D {
       const lx = M.x(DIAL.x + Math.cos(a) * rl);
       const ly = M.y(DIAL.y + Math.sin(a) * rl);
       if (d === "OHM") {
-        // Ω arriba; ▶| y ·))) (las funciones de SELECT) abajo, en el color del botón
         text(ctx, "Ω", lx, ly - M.s(2.3), M.s(3.6), color, "center", 700);
         diodeSymbol(ctx, lx - M.s(3.6), ly + M.s(2.1), M.s(2.6), SELECT_COLOR);
         text(ctx, "·)))", lx + M.s(1.0), ly + M.s(2.1), M.s(2.9), SELECT_COLOR, "left", 700);
       } else text(ctx, DIAL_LABEL[d], lx, ly, M.s(3.4), color, "center", 700);
     }
-    // bornas
     const jl: Record<JackId, [string, string]> = {
       A: ["10A", "MAX · FUSED"],
       mA: ["mA", "440mA FUSED"],
@@ -277,7 +261,6 @@ export class Dmm3D {
     ann("Δ", 330, d.rel, 30);
     ann("·)))", 380, d.continuity);
     diodeSymbol(ctx, 474, 26, 24, d.diode ? on : off);
-    // signo
     let txt = d.text;
     const neg = txt.startsWith("-");
     if (neg) txt = txt.slice(1);
@@ -287,10 +270,8 @@ export class Dmm3D {
       const shown = txt === "OL" ? " OL " : txt === "LEAd" ? "LEAd" : txt;
       drawSevenSeg(ctx, shown, 4, 64, 54, 66, 128, 20, { on, off, slant: 0.1, thickness: 12 });
     }
-    // unidad
     const unit = d.unit;
     text(ctx, unit, W - 18, 118, unit.length > 1 ? 46 : 54, on, "right", 800);
-    // barra analógica
     const n = 60;
     const bx = 18;
     const bw = (W - 36) / n;
