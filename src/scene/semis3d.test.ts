@@ -57,7 +57,7 @@ describe("TO-92 con el pinout de cada modelo", () => {
 });
 
 describe("Potenciómetro", () => {
-  it("la perilla recorre 300°: el cursor junto a la pata a es el tope antihorario visto desde arriba", () => {
+  it("la perilla recorre 300°: el cursor junto a la pata a es el tope antihorario visto de frente", () => {
     expect(POT_TURN).toBeCloseTo((300 * Math.PI) / 180, 9);
     expect(potKnobAngle(0)).toBeCloseTo(POT_TURN / 2, 9); // Alrededor de +Z, positivo es antihorario visto de frente.
     expect(potKnobAngle(1)).toBeCloseTo(-POT_TURN / 2, 9);

@@ -10,6 +10,7 @@ export const PSU_H = 150;
 export const PSU_D = 250;
 const PANEL_W = 124;
 const PANEL_H = 144;
+/** En mm. Desde el centro del frente se miden los displays, las perillas, los bornes y el botón OUTPUT. */
 const DISP = { y: 42, w: 46, h: 21 };
 const DISP_X = { V: -29, A: 29 };
 const KNOB_Y = -12;

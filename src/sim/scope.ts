@@ -35,6 +35,7 @@ export interface Measure {
   mean: number;
   rms: number;
   freq: number | null;
+  /** En s desde el comienzo de la pantalla: el primer cruce subiendo por el nivel medio. */
   cross: number | null;
   clipped: boolean;
 }
@@ -386,6 +387,7 @@ export class Oscilloscope {
     this.status = "WAIT";
   }
 
+  /** Desde el centro de la pantalla y sin recortar. */
   toDiv(c: 0 | 1, v: number): number {
     return v / this.ch[c].vdiv + this.ch[c].pos;
   }

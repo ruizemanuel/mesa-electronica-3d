@@ -1,7 +1,3 @@
-/**
- * Sale con 0 si en src/ y tools/ solo cambiaron comentarios o tipos, con 1 si cambió el código y con 2 si no pudo
- * comprobarlo.
- */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

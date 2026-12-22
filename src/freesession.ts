@@ -41,7 +41,10 @@ export function createFreeSession(deps: FreeSessionDeps): FreeSession {
   let urlTimer = 0;
   /** Cada sincronización anula las pendientes: un link que termina de armarse tarde no pisa otro estado. */
   let urlSeq = 0;
-  /** Con la URL al día, recargar o compartirla arma la misma mesa. */
+  /**
+   * Con la URL al día, recargar o compartirla arma la misma mesa. Un circuito guía no lleva parámetro: al recargar
+   * vuelve el circuito por defecto.
+   */
   function syncUrl(): void {
     clearTimeout(urlTimer);
     const seq = ++urlSeq;

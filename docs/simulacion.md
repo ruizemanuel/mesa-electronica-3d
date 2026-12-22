@@ -4,7 +4,7 @@ La física de la mesa vive en `src/sim/`: TypeScript puro, sin DOM ni three.js, 
 
 ## Las piezas y cómo encajan
 
-- `circuits.ts` define cada circuito: qué pieza va en qué agujero, los puentes, la fuente, el generador y las puntas del osciloscopio.
+- `circuits.ts` define cada circuito: qué pieza va en qué agujero, los puentes, la fuente, el generador y las puntas del osciloscopio. El primero de `CIRCUITS` es el circuito por defecto, y el panel los lista en ese orden dentro de cada grupo.
 - `bench.ts` es la mesa. Arma el netlist con lo que hay conectado (protoboard, cables, fuente, generador, osciloscopio y multímetro), lo resuelve y avanza el tiempo, la temperatura, los fusibles y los instrumentos.
 - `mna.ts` resuelve en continua, `transient.ts` en el tiempo y `ac.ts` en frecuencia. Los tres leen el mismo netlist.
 - `resistor.ts`, `diode.ts`, `capacitor.ts`, `bjt.ts` y `pot.ts` son las piezas físicas: el valor real de cada muestra, su temperatura y su daño.
@@ -55,6 +55,7 @@ El transistor usa el modelo de Gummel-Poon de continua, el de los `.model` de SP
 | --- | --- | --- |
 | `nf`, `nr` | coeficientes de emisión | 1 |
 | `ise`, `isc` | fugas de baja corriente de B-E y B-C (bajan el β a corrientes chicas) | 0 |
+| `ne`, `nc` | coeficientes de emisión de esas fugas | 1,5 y 2 |
 | `vaf`, `vaRev` | tensiones de Early directa (VAF) e inversa (VAR) | ∞ |
 | `ikf`, `ikr` | codos de alta inyección directa (IKF) e inversa (IKR) | ∞ |
 | `rb`, `rc`, `re` | resistencias serie | 0 |
@@ -118,7 +119,7 @@ La constante de tiempo de cada capacitor sale de la misma respuesta. Al inyectar
 - cada τ del circuito dividida por 16 (con una τ menor que 16 µs, se cuenta como 16 µs);
 - el período del generador dividido por 64.
 
-El circuito nunca pide menos de 0,25 µs. Con 16 puntos por τ, el error del trapezoidal queda en ≈ 0,1 %.
+El piso es de 0,25 µs y lo toca solo la pantalla, con bases de 5 µs/div o menos: el circuito, con la τ contada desde 16 µs, no pide menos de 1 µs. Con 16 puntos por τ, el error del trapezoidal queda en ≈ 0,1 %.
 
 El período del generador se divide en una cantidad entera de pasos, y par si la onda no es senoidal, para que los flancos caigan justo en un paso. Por la misma razón, la fase es un contador entero de pasos y no un tiempo.
 
@@ -213,7 +214,7 @@ Los modelos de diodos y transistores llevan estos campos: `rth`, la resistencia 
 
 - ±5 % de carbón (4 bandas) o ±1 % de metal film (5 bandas).
 - El carbón baja de 300 a 500 ppm por °C. El metal film sube de 20 a 50 ppm por °C.
-- Rth = 125 °C/W ÷ potencia nominal: a potencia nominal el cuerpo llega a ≈ 150 °C, típico de un ¼ W.
+- Rth = 125 °C ÷ potencia nominal: a potencia nominal el cuerpo llega a ≈ 150 °C, típico de un ¼ W.
 - Por encima de 230 °C humea y su valor empieza a correrse, un daño que queda. Por encima de 340 °C se quema y queda abierto.
 
 ### Diodos y LED
@@ -226,7 +227,7 @@ La corriente de saturación se despeja de una tensión directa conocida: `vf` a 
 
 La ruptura del zener es un segundo diodo, del cátodo al ánodo, sobre la misma juntura. Su coeficiente de emisión sale de la resistencia dinámica a la corriente de prueba: rz = n·Vt/Izt + rsz, donde rsz es la parte óhmica.
 
-El brillo de un LED es proporcional a la corriente (1 a 20 mA) y cae ≈ 0,5 % por cada °C de la juntura. Al pasar `tBurn` la pieza queda abierta; en un LED, lo que se corta es el hilo de oro.
+El brillo de un LED es proporcional a la corriente (vale 1 con 20 mA y la juntura a 25 °C) y cae ≈ 0,5 % por cada °C de la juntura. Al pasar `tBurn` la pieza queda abierta; en un LED, lo que se corta es el hilo de oro.
 
 ### Capacitores
 
@@ -344,7 +345,6 @@ Un link promete armar siempre el mismo circuito, con los mismos valores reales. 
 - **El generador de números** (`rng.ts`, mulberry32) y el orden en que cada pieza consume sus sorteos. Por ejemplo, solo los zener sortean Vz: un sorteo más en los otros diodos correría todos los que siguen.
 - **Los circuitos guía y los ejercicios** sortean todas las piezas de una misma secuencia, en el orden de `SAMPLE_ORDER` y, dentro de cada tipo, en el de la lista de piezas. Un tipo nuevo va al final.
 - **Los circuitos libres** sortean cada pieza por separado, a partir de la semilla del circuito, su id y su número de muestra. No importan las otras piezas ni el orden. El número de muestra solo crece: así una pieza nueva no repite los valores de otra que se sacó.
-- **El orden de `CIRCUITS`**: los circuitos nuevos van al final.
 
 `samples.test.ts` y `freebench.test.ts` fijan los valores. Si uno falla, el cambio rompe links ya compartidos.
 

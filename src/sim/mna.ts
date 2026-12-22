@@ -106,6 +106,7 @@ export class Netlist {
   }
 }
 
+/** Su tensión va de `p` a `q`. */
 export interface NlJunction {
   key: string;
   p: number;

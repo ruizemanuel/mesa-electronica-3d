@@ -17,7 +17,6 @@ import {
 import { esc } from "./esc";
 
 export interface ExerciseViewActions {
-  /** Del mismo circuito. */
   newExercise(): void;
   share(text: string): void;
 }

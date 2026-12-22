@@ -140,6 +140,7 @@ const EMPTY: DmmDisplay = {
   leadAlert: false,
 };
 
+/** Las tensiones van de VΩ a COM, y las corrientes, de su borna a COM. */
 export interface DmmWindow {
   duration: number;
   vMean: number;

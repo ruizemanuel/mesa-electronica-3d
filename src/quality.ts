@@ -135,7 +135,10 @@ export class ShadowInvalidator {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  /** Lo oculto no cuenta, tampoco dentro de un grupo oculto: mostrarlo u ocultarlo cambia la suma. */
+  /**
+   * Va antes de renderizar: si no, las sombras quedan un cuadro atrasadas. Lo oculto no cuenta, tampoco dentro de un
+   * grupo oculto: mostrarlo u ocultarlo cambia la suma.
+   */
   check(): void {
     let h = 0;
     let i = 1;

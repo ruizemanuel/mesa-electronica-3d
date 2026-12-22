@@ -240,6 +240,7 @@ export class Transient {
     });
     this.nl.junctions.forEach((d, i) => (this.vj[i] = junctions?.get(d.key) ?? 0));
   }
+  /** Copia por posición: `o` tiene que tener los mismos capacitores, diodos y transistores, en el mismo orden. */
   copyStateFrom(o: Transient): void {
     this.capV.set(o.capV);
     this.capI.set(o.capI);

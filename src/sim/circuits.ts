@@ -477,8 +477,8 @@ export const CIRCUITS: CircuitDef[] = [
       "Probá con una cuadrada de 200 Hz y después de 5 kHz: el filtro redondea los flancos (se come los armónicos altos) y a 5 kHz queda casi un triángulo.",
     ],
   },
-  // Los circuitos nuevos van al final: los links de ejercicio y el circuito por defecto dependen del orden. Los TO-92
-  // llevan la primera pata del pinout en la columna más chica: así la cara plana mira al alumno.
+  // Los circuitos nuevos van al final: el primero es el circuito por defecto y el panel los lista en este orden. Los
+  // TO-92 llevan la primera pata del pinout en la columna más chica: así la cara plana mira al alumno.
   {
     id: "llave",
     group: "Transistores",

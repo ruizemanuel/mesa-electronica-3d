@@ -335,7 +335,6 @@ describe("Pote de 16 mm (WH148)", () => {
     expect(Math.abs(box.min.z + POT_BODY.back * MM)).toBeLessThan(0.1 * MM);
     expect(Math.abs(box.max.z - POT_BODY.front * MM)).toBeLessThan(0.1 * MM);
     expect(Math.abs(box.min.y - 4 * MM)).toBeLessThan(0.2 * MM);
-    // el eje sale de la carcasa hacia el frente, a 12,5 mm de alto, y termina 15 mm delante de la cara de montaje
     const shaft = localBox(pot.group, pot.knob);
     expect(Math.abs((shaft.max.y + shaft.min.y) / 2 - 12.5 * MM)).toBeLessThan(0.1 * MM);
     expect(Math.abs(shaft.max.z - (POT_BODY.front + 15) * MM)).toBeLessThan(0.1 * MM);

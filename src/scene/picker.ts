@@ -9,6 +9,7 @@ export interface PickHit {
 export interface PickHandlers {
   label(p: PickHit): string | null;
   click(p: PickHit | null, ev: PointerEvent): void;
+  /** Con true, usó la rueda: la página no se desplaza y el cartel se rehace. El zoom lo frena `wantsWheel`. */
   wheel?(p: PickHit, delta: number, ev: WheelEvent): boolean;
   /** Con true, la rueda no hace zoom. */
   wantsWheel?(p: PickHit): boolean;

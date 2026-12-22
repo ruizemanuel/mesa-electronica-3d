@@ -22,6 +22,7 @@ export interface PinDeps {
 export interface Pins {
   pinTop: Record<"psu+" | "psu-", THREE.Vector3>;
   genPins: THREE.Group;
+  /** En coordenadas del mundo: el cable entra en `end`, y `dir` va de la punta de la pinza hacia el cable. */
   genClips: Record<"pos" | "neg", { group: THREE.Group | null; end: THREE.Vector3; dir: THREE.Vector3 }>;
   buildGenPins(): void;
   probePose(c: ProbeId, t: ProbeTarget, hover?: boolean): { tip: THREE.Vector3; dir: THREE.Vector3 };

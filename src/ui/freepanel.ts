@@ -45,7 +45,10 @@ export interface FreeInfo {
 
 export type FreeActions = Pick<PanelActions, "setFreeMeta" | "shareFree" | "undoFree" | "clearFree" | "share">;
 
-/** En los guiados la pide el circuito; en el armado y en el práctico de un link alcanza con que haya un transistor. */
+/**
+ * En los guiados la pide el circuito; en el armado y en el práctico de un link alcanza con que haya un transistor. Si
+ * hay más de uno, las curvas se calculan con el primero.
+ */
 export function showsOutputCurves(c: Pick<CircuitDef, "id" | "analysis" | "parts">): boolean {
   if (c.id === FREE_ID || c.id === SHARED_ID) return partsOf(c, "bjt").length > 0;
   return c.analysis === "curves";

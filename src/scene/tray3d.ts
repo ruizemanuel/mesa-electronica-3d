@@ -211,7 +211,6 @@ export class Tray3D {
       this.group.add(bin);
     }
 
-    // Se mueve y se escala, no se rearma.
     this.highlight = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({ color: "#2ef2ff", transparent: true, opacity: 0.32, depthWrite: false }),

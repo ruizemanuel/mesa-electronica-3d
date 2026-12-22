@@ -670,8 +670,8 @@ export class Bench {
   }
 
   /**
-   * 64 puntos por período, 250 por pantalla y 16 por τ: con el trapezoidal, el error queda en ≈ 0,1 %. El
-   * período tiene una cantidad entera de pasos, par en la cuadrada, para que los flancos caigan justo en uno.
+   * Con 16 puntos por τ, el error del trapezoidal queda en ≈ 0,1 %. El período tiene una cantidad entera de pasos,
+   * par si la onda no es senoidal: así los flancos de la cuadrada caen justo en uno.
    */
   private chooseH(): { h: number; steps: number } {
     let target = 1e-3;
@@ -717,7 +717,7 @@ export class Bench {
       }
       return s;
     };
-    // Un puente, una punta o la llave que cambian son una discontinuidad: el primer paso va con Euler.
+    // Un cambio de puente, de punta, de la llave o del generador es una discontinuidad: siguen BE_STEPS pasos con Euler.
     const net = this.build(ohm, mode);
     const sig = net.elements.map((e) => `${e.kind}${e.id}`).join("|") + `|${this.probesKey()}`;
     let beLeft = sig !== this.lastSig || this.gen.revision !== this.lastGenRev ? BE_STEPS : 0;

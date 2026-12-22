@@ -109,7 +109,7 @@ export class DiodePart {
   vfOffset = 0;
   vzOffset = 0;
   readonly bvId: string;
-  /** `current` va de ánodo a cátodo y `brightness` vale 1 a 20 mA. */
+  /** `current` va de ánodo a cátodo; `brightness` vale 1 con 20 mA y la juntura a 25 °C. */
   current = 0;
   power = 0;
   brightness = 0;

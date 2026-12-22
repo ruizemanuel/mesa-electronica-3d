@@ -92,7 +92,10 @@ export class Cable {
     this.mesh.receiveShadow = true;
   }
 
-  /** Las dos direcciones apuntan hacia afuera de cada extremo. */
+  /**
+   * Las dos direcciones apuntan hacia afuera de cada extremo. El medio cae `slack` × 0,35 de la distancia entre
+   * extremos, más `lift`: con `slack` menor que 1, el cable queda más tenso.
+   */
   update(start: THREE.Vector3, startDir: THREE.Vector3, end: THREE.Vector3, endDir: THREE.Vector3, slack = 1.25, endLen?: number): void {
     const built = this.built;
     if (!movedFrom(start, built, 0) && !movedFrom(startDir, built, 3) && !movedFrom(end, built, 6) && !movedFrom(endDir, built, 9)) return;

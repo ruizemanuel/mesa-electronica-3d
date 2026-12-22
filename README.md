@@ -13,7 +13,7 @@ pnpm install
 pnpm dev          # http://127.0.0.1:5173
 pnpm test         # tests de la física (MNA, transitorio, AC, diodos, capacitores, instrumentos, térmica, fusibles) y de la corrección de ejercicios, del armado libre y de los links de prácticos
 pnpm build
-pnpm check:comments [ref]   # ¿cambiaron solo comentarios o tipos contra ref (HEAD si no se da)? Sale con 0 si es así, con 1 si cambió el código y con 2 si no pudo comprobarlo; no mira los .css ni los .py
+pnpm check:comments [ref]   # ¿en src/ y tools/ cambiaron solo comentarios o tipos contra ref (HEAD si no se da)? Sale con 0 si es así, con 1 si cambió el código y con 2 si no pudo comprobarlo; mira solo los .ts, .mjs y .js: ni el CSS, ni Python, ni lo que está en otras carpetas
 ```
 
 Los GLB ya convertidos y comprimidos están en `public/models/` (5,7 MB en total). Para regenerarlos o agregar otros assets:
@@ -153,16 +153,16 @@ Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo
 ## Estructura
 
 ```
-src/sim/      física pura y testeada (mna, transient, ac, resistor, diode, capacitor, bjt, pot, psu, dmm, fgen, scope, circuits, bench, exercise, freebuild, freehint, share)
-src/sim/exercise/ ejercicios: plantillas, banco gemelo, referencias por instrumento y corrección
-src/scene/    three.js: mundo, protoboard, LED y diodos, capacitores, transistores, zener y potes, multímetro, fuente, osciloscopio, generador, puntas/cables, pines de la fuente y del generador, picking, bandeja de piezas y fantasmas del armado
-src/ui/       panel lateral, ejercicios, accesibilidad, curva I-V, curvas de salida, panel del armado y pantalla del osciloscopio
-src/ui/panel/ tarjetas del panel lateral: componentes, generador, osciloscopio y cuaderno
-src/editor.ts editor del armado libre: lo que se tiene en la mano, los clics sobre el protoboard y deshacer
-src/freesession.ts sesión del armado libre y de los prácticos: el link en la URL, compartir y las copias
-src/hints.ts  pistas del panel según el estado de la mesa
-docs/simulacion.md cómo funciona la simulación: convenciones de signo, métodos, modelos, tolerancias y formato de los links
-tools/        descarga y conversión de assets SimReady
+src/sim/            física pura y testeada (mna, transient, ac, resistor, diode, capacitor, bjt, pot, psu, dmm, fgen, scope, circuits, bench, bode, exercise, freebuild, freehint, rng, share)
+src/sim/exercise/   ejercicios: plantillas, banco gemelo, referencias por instrumento y corrección
+src/scene/          three.js: mundo, protoboard, LED y diodos, capacitores, transistores, zener y potes, multímetro, fuente, osciloscopio, generador, puntas/cables, pines de la fuente y del generador, picking, bandeja de piezas y fantasmas del armado
+src/ui/             panel lateral, ejercicios, accesibilidad, curva I-V, curvas de salida, panel del armado y pantalla del osciloscopio
+src/ui/panel/       tarjetas del panel lateral: componentes, generador, osciloscopio y cuaderno
+src/editor.ts       editor del armado libre: lo que se tiene en la mano, los clics sobre el protoboard y deshacer
+src/freesession.ts  sesión del armado libre y de los prácticos: el link en la URL, compartir y las copias
+src/hints.ts        pistas del panel según el estado de la mesa
+docs/simulacion.md  cómo funciona la simulación: convenciones de signo, métodos, modelos, tolerancias y formato de los links
+tools/              descarga y conversión de assets SimReady
 ```
 
 ## Licencia

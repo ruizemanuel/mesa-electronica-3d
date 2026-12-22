@@ -62,7 +62,6 @@ export interface PanelActions {
   /** Sin `nominal`, otra muestra del mismo valor. */
   setPotNominal(id: string, nominal?: number): void;
   setMode(mode: "practice" | "exercise"): void;
-  /** Del mismo circuito. */
   newExercise(): void;
   share(text: string, what?: "resumen" | "link"): void;
   copyToFree(): void;
@@ -104,12 +103,10 @@ export class Panel {
   private els: Record<string, HTMLElement> = {};
   /** El mismo canvas que usa el modelo 3D como textura. */
   scopeCanvas: HTMLCanvasElement | null = null;
-  /** null en la práctica guiada. */
   private session: ExerciseSession | null = null;
   private exerciseUrl = "";
   /** El título viene de un link: se escapa al armar el HTML. */
   private shared: { title: string; hidden: boolean } | null = null;
-  /** null si todavía no se empezó ninguno. */
   private free: FreeInfo | null = null;
   private readonly gen: GenCard;
   private readonly scope: ScopeCard;

@@ -1,4 +1,3 @@
-"""OpenUSD de SimReady a GLB crudos en .cache/glb. Los pasos y el uso están en el README."""
 from __future__ import annotations
 
 import io
@@ -162,7 +161,6 @@ def _primvar(mesh: UsdGeom.Mesh, names):
 
 
 def triangulate(counts: np.ndarray):
-    """En abanico, por cara: devuelve corner_idx[T*3] y face_idx[T]."""
     counts = counts.astype(np.int64)
     starts = np.concatenate([[0], np.cumsum(counts)[:-1]])
     ntri = np.clip(counts - 2, 0, None)

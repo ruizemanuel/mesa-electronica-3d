@@ -211,7 +211,6 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   };
 }
 
-// tools/optimize_models.mjs los comprime con meshopt.
 const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 async function loadPlaced(pl: Placement, lite: boolean): Promise<THREE.Object3D> {
