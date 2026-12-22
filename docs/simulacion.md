@@ -21,7 +21,15 @@ La referencia de las tensiones es el borne − de la fuente (`GROUND`). La tierr
 
 ### Unidades
 
-Todo va en unidades base: V, A, Ω, F, s, Hz y W. Las excepciones son las temperaturas, en °C, y las medidas de las carcasas, en mm.
+Casi todo va en unidades base: V, A, Ω, F, s, Hz y W. Las excepciones:
+
+- Las temperaturas, en °C, y lo que depende de ellas (°C/W, V/°C).
+- Las medidas de las carcasas y el arco de los puentes, en mm. Las distancias entre agujeros, en pasos de 2,54 mm.
+- La longitud de onda de un LED, en nm.
+- La posición vertical de un canal del osciloscopio (`pos`), en divisiones. Los cursores, en fracción de la pantalla, de 0 a 1.
+- La fase entre canales y la del análisis AC, en grados. La del generador, en fracción de período, de 0 a 1.
+- La ganancia del diagrama de Bode y la atenuación de los ejercicios, en dB.
+- La exactitud de un rango del multímetro, en % de la lectura (`pct`) y en dígitos (`dgt`). La tolerancia de un componente, en cambio, va en fracción: 0,05 es ±5 %.
 
 ## Convenciones de signo
 
@@ -360,6 +368,9 @@ El circuito entero va en la URL, sin backend: `?practico=1.<datos>` y `?armado=1
 | `q` | transistor | tipo |
 | `p` | potenciómetro | nominal, posición del cursor |
 
+- Los agujeros de cada pieza van en el orden de `LEGS`: a y b en un resistor y en un capacitor; ánodo y cátodo en un diodo; C, B y E en un transistor; a, cursor y b en un potenciómetro. En un electrolítico, a es la pata +: invertir ese orden daría vuelta los capacitores de los links ya compartidos.
+- Las magnitudes van en unidades base y la tolerancia, en fracción. La posición del cursor va de 0, junto a la pata a, a 1, junto a la b.
+- En el osciloscopio, `pos` va en divisiones, y positiva sube la traza. `hpos` va en s, y positiva corre el disparo a la izquierda.
 - El color de un puente es un índice: rojo, negro, amarillo, verde, azul, naranja y blanco, en ese orden.
 - Los puentes llevan su id, porque las consignas los nombran («quitá JL»), pero no su arco: sale de la geometría (`jumperArc`).
 - Lo que el esquema no tiene (id del circuito, grupo, descripción) vuelve con los valores de `emptyFree`.

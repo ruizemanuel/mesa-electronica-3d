@@ -23,6 +23,7 @@ export type ScopeStatus = "AUTO" | "TRIG'D" | "WAIT" | "STOP" | "ROLL";
 export interface Channel {
   on: boolean;
   vdiv: number;
+  /** En divisiones. */
   pos: number;
   coupling: Coupling;
 }
@@ -40,6 +41,7 @@ export interface Measure {
 
 export interface ScopeRecord {
   volts: [Float32Array, Float32Array];
+  /** En s, respecto del disparo; si no hubo, de la última muestra. */
   t0: number;
   dt: number;
   triggered: boolean;
@@ -119,6 +121,7 @@ export class Oscilloscope {
     { on: true, vdiv: 1, pos: 0, coupling: "DC" },
   ];
   tdiv = 1e-3;
+  /** En s: positiva corre el disparo a la izquierda. */
   hpos = 0;
   readonly trig: { src: 0 | 1; slope: Slope; level: number; mode: TrigMode } = { src: 0, slope: "rise", level: 0, mode: "AUTO" };
   running = true;

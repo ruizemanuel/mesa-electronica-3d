@@ -36,6 +36,7 @@ export function isValidHole(hole: string): boolean {
 export const LEGS = {
   resistor: ["a", "b"],
   diode: ["a", "k"],
+  /** En un electrolítico, a es la pata +. */
   capacitor: ["a", "b"],
   /** El orden en el TO-92 depende del modelo: ver BJT_MODELS. */
   bjt: ["c", "b", "e"],
