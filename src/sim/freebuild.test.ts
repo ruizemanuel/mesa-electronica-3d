@@ -6,6 +6,7 @@ import {
   ID_RE,
   LIMITS,
   POT_BODY,
+  PSU_PIN,
   SHARED_ID,
   addJumper,
   addPart,
@@ -263,7 +264,9 @@ describe("checkPlacement", () => {
   });
 
   it("los agujeros de los pines de la fuente (RT+:2 y RB−:2) están ocupados por la fuente", () => {
-    // los cables de la fuente terminan en un pin clavado ahí (PSU_PIN en main.ts): ni una pata ni un puente entran
+    // los cables de la fuente terminan en un pin clavado ahí (PSU_PIN): ni una pata ni un puente entran
+    expect(PSU_PIN).toEqual({ "psu+": "RT+:2", "psu-": "RB-:2" });
+    for (const h of Object.values(PSU_PIN)) expect(checkPlacement(emptyFree(1).def, [h])).toMatch(/la fuente/);
     const fc = emptyFree(1);
     expect(checkPlacement(fc.def, ["RT+:2", "5a"], undefined, { jumper: true })).toBe("El agujero RT+:2 ya está ocupado por la fuente.");
     expect(checkPlacement(fc.def, ["5j", "RB-:2"])).toBe("El agujero RB-:2 ya está ocupado por la fuente.");

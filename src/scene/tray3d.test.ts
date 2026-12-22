@@ -37,7 +37,8 @@ describe("Bandeja de piezas", () => {
         if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
       });
       const hidden = (m: THREE.Mesh) => !(Array.isArray(m.material) ? m.material : [m.material]).some((x) => x.visible);
-      const cell = boxOf(meshes.filter(hidden));
+      const zone = bin.children.find((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh)!;
+      const cell = boxOf([zone]);
       const parts = boxOf(meshes.filter((m) => !hidden(m)));
       const id = bin.userData.pick as string;
       expect(parts.isEmpty(), id).toBe(false);

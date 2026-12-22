@@ -20,7 +20,7 @@ import type { Oscilloscope } from "./sim/scope";
 import { diodeLabel } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
-import { FREE_ID, SHARED_ID, clearBoard, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
+import { FREE_ID, PSU_PIN, SHARED_ID, clearBoard, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
 import { freeHint } from "./sim/freehint";
 import { BROKEN_LINK, ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
 import { esc, titleOr } from "./ui/esc";
@@ -126,7 +126,6 @@ for (const c of Object.values(cables)) scene.add(c.mesh);
 
 // cables de la fuente al protoboard (terminan en un pin en los rieles)
 const UP = new V3(0, 1, 0);
-const PSU_PIN: Record<"psu+" | "psu-", string> = { "psu+": "RT+:2", "psu-": "RB-:2" };
 /** Largo del pin con su funda: el cable entra por arriba, a esta distancia de la punta. */
 const PIN_TOP = 16.5 * MM;
 /** Pin con funda de la punta de un cable: la punta en el origen y la funda hacia +Y. */

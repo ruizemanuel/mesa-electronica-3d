@@ -160,7 +160,7 @@ export function potKnobAngle(pos: number): number {
  * `can`, `front` y `back` TIENEN QUE COINCIDIR con `POT_BODY` de src/sim/freebuild.ts (la huella en el protoboard): un
  * test de breadboard3d.test.ts lo controla.
  */
-const POT = { can: 17, front: 8.8, back: 2.2, axisH: 12.5, board: 15, bushD: 7, bushL: 6.2, shaftD: 6, shaftL: 15, teeth: 18, lug: 2.8, lugR: 7.8 };
+export const POT = { can: 17, front: 8.8, back: 2.2, axisH: 12.5, board: 15, bushD: 7, bushL: 6.2, shaftD: 6, shaftL: 15, teeth: 18, lug: 2.8, lugR: 7.8 };
 /** Ranura del eje: el plano la dibuja sin cota; 1 mm de ancho y 6 de hondo son estimados de la foto. */
 const POT_SLOT = { w: 1, depth: 6 };
 

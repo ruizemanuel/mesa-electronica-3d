@@ -8,7 +8,7 @@ import { binPart, type TrayBin } from "../sim/freebuild";
 import { buildDo35, buildDo41, buildJumperWire, buildResistor } from "./breadboard3d";
 import { buildCeramic, buildElectrolytic } from "./cap3d";
 import { buildLed } from "./diode3d";
-import { buildPot, buildTo92 } from "./semis3d";
+import { POT, buildPot, buildTo92 } from "./semis3d";
 import { MM, canvasTexture, roundRect, shadows, std, tag, text } from "./util";
 
 /** Compartimentos de la bandeja: la fila de atrás de izquierda a derecha y después la de adelante. */
@@ -71,9 +71,6 @@ function layout(): Cell[] {
 /** Punto de la goma (en m, en el marco de la bandeja) donde se clava una pata. */
 const at = (x: number, z: number) => new THREE.Vector3(x * MM, T.foam * MM, z * MM);
 const PITCH = 2.54;
-/** Del pote de 16 mm (ver `buildPot`): cuánto llega el dorso detrás de las patas y la punta del eje delante (mm). */
-const POT_BACK = 2.2;
-const POT_SHAFT_TIP = 8.8 + 15;
 
 /** Las piezas de muestra de un compartimento, clavadas en la goma con los mismos constructores del protoboard. */
 function samples(c: Cell): THREE.Group {
@@ -112,7 +109,7 @@ function samples(c: Cell): THREE.Group {
     case "pot": {
       // uno solo y de costado: del dorso a la punta del eje mide 26 mm, más que el fondo libre hasta la etiqueta.
       // Las patas van en fila hacia el fondo (a adelante) y el eje mira a la derecha, centrado en el compartimento.
-      const xp = x - (POT_SHAFT_TIP - POT_BACK) / 2;
+      const xp = x - (POT.front + POT.shaftL - POT.back) / 2;
       const zc = (c.z0 + c.z1 - LABEL.gap - LABEL.depth) / 2;
       g.add(buildPot(10e3, at(xp, zc + 2 * PITCH), at(xp, zc), at(xp, zc - 2 * PITCH)).group);
       break;

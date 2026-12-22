@@ -148,13 +148,11 @@ export function footprint(p: PartDef): string[] {
 }
 
 /**
- * Agujeros de los pines de los cables de la fuente (los de `PSU_PIN` en main.ts): están siempre ocupados, y ningún
- * circuito guía los usa. El dueño es como lo nombra el aviso («ya está ocupado por la fuente»).
+ * Agujeros de los pines de los cables de la fuente: están siempre ocupados, y ningún circuito guía los usa.
  */
-const PSU_HOLES: readonly [string, string][] = [
-  ["RT+:2", "la fuente"],
-  ["RB-:2", "la fuente"],
-];
+export const PSU_PIN: Readonly<Record<"psu+" | "psu-", string>> = { "psu+": "RT+:2", "psu-": "RB-:2" };
+/** El dueño es como lo nombra el aviso («ya está ocupado por la fuente»). */
+const PSU_HOLES: readonly [string, string][] = Object.values(PSU_PIN).map((h) => [h, "la fuente"]);
 
 /** Cada agujero ocupado con el id de quien lo ocupa (las pinzas del generador son "gen+" y "gen-"; los pines de la fuente, "la fuente"). */
 function uses(def: CircuitDef): [string, string][] {
