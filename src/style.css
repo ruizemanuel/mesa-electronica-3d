@@ -436,7 +436,12 @@ button.output.on {
   flex-wrap: wrap;
   gap: 6px;
 }
-.jumpers button {
+.jrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.jumpers button[data-jumper] {
   border-left: 5px solid var(--wire);
   font-family: var(--mono);
 }

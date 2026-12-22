@@ -3,6 +3,7 @@ import { bodePoint, bodeSlope, bodeTheory, logSpace, type BodePoint } from "../s
 import { parseAnswer, type Unit } from "../sim/exercise";
 import { formatFreq } from "../sim/fgen";
 import { bodeChartSvg } from "./bode";
+import { theoryNote } from "./theorynote";
 
 type Pt = BodePoint & { id: number };
 
@@ -28,7 +29,7 @@ export class BodeCard {
     this.msg = "";
   }
 
-  html(): string {
+  html(hidden: boolean): string {
     const field = (id: string, label: string, unit: string, hint: string) =>
       `<label>${label} <span class="bd-field"><input id="${id}" type="text" inputmode="decimal" autocomplete="off" placeholder="${hint}"><span class="u">${unit}</span></span></label>`;
     return `<div class="calc bode" id="bode">
@@ -44,7 +45,7 @@ export class BodeCard {
           <div class="small" id="bdMsg" role="status"></div>
           <div class="iv-chart" id="bdChart"></div>
           <table class="notes"><thead><tr><th>f</th><th>Ganancia</th><th>Fase</th><th>Pendiente</th><th></th></tr></thead><tbody id="bdPts"></tbody></table>
-          <p class="small">La pendiente es la del tramo desde el punto anterior, en dB por década. La línea punteada (con «Ver valores teóricos») es la del filtro con los valores nominales.</p>
+          <p class="small">La pendiente es la del tramo desde el punto anterior, en dB por década. ${theoryNote(hidden, "la del filtro con los valores nominales")}</p>
         </div>`;
   }
 

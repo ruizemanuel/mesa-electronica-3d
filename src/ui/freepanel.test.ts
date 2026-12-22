@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { Bench } from "../sim/bench";
 import { CIRCUITS, type BjtDef, type PartDef, type ResistorDef } from "../sim/circuits";
-import { FREE_ID, SHARED_ID, addPart, emptyFree, removeItem, replacePart, setPartValue } from "../sim/freebuild";
-import { binDefaultLabel, freeSectionHtml, showsOutputCurves, type FreeInfo } from "./freepanel";
+import { FREE_ID, SHARED_ID, addPart, emptyFree, freeFromGuided, removeItem, replacePart, setPartValue } from "../sim/freebuild";
+import { binDefaultLabel, freeSectionHtml, jumpersHtml, removeButtonHtml, showsOutputCurves, type FreeInfo } from "./freepanel";
 
 /** Lo contrario de `esc`: lo que el navegador lee de un atributo o de un textarea escapado. */
 const unesc = (s: string): string => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
@@ -106,5 +107,31 @@ describe("binDefaultLabel: el cartel de cada compartimento sale de la pieza que 
     expect(binDefaultLabel("bjt")).toBe("BC547B · NPN TO-92");
     expect(binDefaultLabel("pot")).toBe("10 kΩ lineal");
     expect(binDefaultLabel("jumper")).toBe("cable puente");
+  });
+});
+
+describe("jumpersHtml: los puentes en la sección «Componentes»", () => {
+  const bench = new Bench();
+  bench.loadCircuit("pote");
+  const jumpers = freeFromGuided(bench, 1).def.jumpers;
+
+  it("el botón «Quitar» es el mismo de las piezas", () => {
+    expect(removeButtonHtml("J1")).toBe(` <button class="ghost small" data-remove aria-label="Quitar J1 del protoboard" title="Sacar J1 del protoboard (Ctrl+Z la trae)">Quitar</button>`);
+  });
+
+  it("en el armado libre cada puente se quita o se pone, y además se saca del protoboard", () => {
+    const html = jumpersHtml(jumpers, true);
+    expect(jumpers.length).toBeGreaterThan(0);
+    for (const { id } of jumpers) {
+      expect(html).toContain(`data-jumper="${id}"`);
+      expect(html).toContain(`data-jrow="${id}"`);
+      expect(html).toContain(`aria-label="Quitar ${id} del protoboard"`);
+    }
+  });
+
+  it("fuera del armado libre no se sacan", () => {
+    const html = jumpersHtml(jumpers, false);
+    for (const { id } of jumpers) expect(html).toContain(`data-jumper="${id}"`);
+    expect(html).not.toContain("data-remove");
   });
 });

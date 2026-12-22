@@ -1,6 +1,6 @@
 import { TAP } from "../input";
 import { formatCap, kindOf } from "../sim/capacitor";
-import { partsOf, type CircuitDef } from "../sim/circuits";
+import { partsOf, type CircuitDef, type JumperDef } from "../sim/circuits";
 import { DIODE_MODELS } from "../sim/diode";
 import { FREE_ID, LIMITS, SHARED_ID, binPart, type TrayBin } from "../sim/freebuild";
 import { POWER_LABEL, formatSI } from "../sim/resistor";
@@ -57,6 +57,16 @@ export type FreeActions = Pick<PanelActions, "setFreeMeta" | "shareFree" | "undo
 export function showsOutputCurves(c: Pick<CircuitDef, "id" | "analysis" | "parts">): boolean {
   if (c.id === FREE_ID || c.id === SHARED_ID) return partsOf(c, "bjt").length > 0;
   return c.analysis === "curves";
+}
+
+export function removeButtonHtml(id: string): string {
+  return ` <button class="ghost small" data-remove aria-label="Quitar ${esc(id)} del protoboard" title="Sacar ${esc(id)} del protoboard (Ctrl+Z la trae)">Quitar</button>`;
+}
+
+export function jumpersHtml(jumpers: readonly JumperDef[], inFree: boolean): string {
+  return jumpers
+    .map((j) => `<span class="jrow" data-jrow="${esc(j.id)}"><button data-jumper="${esc(j.id)}" style="--wire:${j.color}">${esc(j.id)}</button>${inFree ? removeButtonHtml(j.id) : ""}</span>`)
+    .join("");
 }
 
 const KEYS = `<kbd>Esc</kbd> cancela · <kbd>Supr</kbd> descarta · <kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace`;

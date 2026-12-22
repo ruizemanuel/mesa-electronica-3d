@@ -13,8 +13,9 @@ import { POT_VALUES, potAW } from "../sim/pot";
 import { initRadioGroups, setPressed, syncRadioGroups } from "./a11y";
 import { esc, tasksHtml, titleOr } from "./esc";
 import { ExerciseView } from "./exerciseview";
-import { FREE_TITLE, SHARED_TITLE, bindFreeSection, freeSectionHtml, showsOutputCurves, syncFreeLinks, type FreeInfo } from "./freepanel";
+import { FREE_TITLE, SHARED_TITLE, bindFreeSection, freeSectionHtml, jumpersHtml, removeButtonHtml, showsOutputCurves, syncFreeLinks, type FreeInfo } from "./freepanel";
 import { graticuleRect } from "./scopescreen";
+import { theoryNote } from "./theorynote";
 import { version } from "../../package.json";
 
 const REPO = "https://github.com/ruizemanuel/mesa-electronica-3d";
@@ -243,6 +244,7 @@ export class Panel {
     // el armado libre y el práctico compartido no tienen modo: no son circuitos guía ni hay ejercicio para ellos
     const hasMode = c.id !== FREE_ID && c.id !== SHARED_ID;
     const inFree = this.inFree;
+    const ivNote = theoryNote(this.hidden, "el modelo nominal del componente");
     this.root.innerHTML = `
       <header class="brand">
         <div>
@@ -315,7 +317,7 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
         <div id="bjts"></div>
         <div id="pots"></div>
         <h3>Puentes <small>(quitá uno para abrir el circuito y medir corriente en serie)</small></h3>
-        <div class="jumpers" id="jumpers">${c.jumpers.map((j) => `<button data-jumper="${j.id}" style="--wire:${j.color}">${j.id}</button>`).join("")}</div>
+        <div class="jumpers" id="jumpers">${jumpersHtml(c.jumpers, inFree)}</div>
       </section>
 
       <section>
@@ -346,11 +348,11 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
           <div class="iv-legend" id="ivLegend"></div>
           <div class="iv-chart" id="ivChart"></div>
           <table class="notes"><thead><tr><th>Componente</th><th>V</th><th>I</th><th>De</th><th></th></tr></thead><tbody id="ivPts"></tbody></table>
-          <p class="small">La línea punteada (con «Ver valores teóricos») es el modelo nominal del componente.</p>
+          ${ivNote && `<p class="small">${ivNote}</p>`}
         </div>`
             : ""
         }
-        ${c.analysis === "lowpass" ? this.bode.html() : ""}
+        ${c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""}
         ${
           showsOutputCurves(c)
             ? `<div class="calc iv oc">
@@ -370,7 +372,7 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
           <div class="iv-legend" id="ocLegend"></div>
           <div class="iv-chart" id="ocChart"></div>
           <table class="notes"><thead><tr><th>Ib</th><th>Vce</th><th>Ic</th><th>De</th><th></th></tr></thead><tbody id="ocPts"></tbody></table>
-          <p class="small">Cada curva junta los puntos con la misma Ib (±10 %). La línea punteada (con «Ver valores teóricos») es el modelo nominal del transistor con esa Ib, a 25 °C.</p>
+          <p class="small">Cada curva junta los puntos con la misma Ib (±10 %). ${theoryNote(this.hidden, "el modelo nominal del transistor con esa Ib, a 25 °C")}</p>
         </div>`
             : ""
         }
@@ -418,6 +420,7 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
     this.root.querySelectorAll<HTMLButtonElement>("[data-dmm]").forEach((btn) => btn.addEventListener("click", () => this.act.dmmButton(btn.dataset.dmm as "RANGE")));
     this.root.querySelectorAll<HTMLButtonElement>("[data-probe]").forEach((btn) => btn.addEventListener("click", () => this.act.pickProbe(btn.dataset.probe as "red")));
     this.root.querySelectorAll<HTMLButtonElement>("[data-jumper]").forEach((btn) => btn.addEventListener("click", () => this.act.toggleJumper(btn.dataset.jumper!)));
+    this.root.querySelectorAll<HTMLElement>("[data-jrow]").forEach((row) => this.bindRemove(row, row.dataset.jrow!));
     $("stow").addEventListener("click", () => this.act.stowProbes());
     this.els.output.addEventListener("click", () => this.act.toggleOutput());
     this.els.mute.addEventListener("click", () => (this.els.mute.textContent = this.act.toggleMute() ? "🔇" : "🔊"));
@@ -924,7 +927,7 @@ ${inFree ? freeSectionHtml(this.free!) : ""}
 
   /** En el Armado libre cada pieza se puede sacar desde el panel (también sin mouse): el botón «Quitar», con un espacio antes. */
   private removeBtn(id: string): string {
-    return this.inFree ? ` <button class="ghost small" data-remove aria-label="Quitar ${esc(id)} del protoboard" title="Sacar ${esc(id)} del protoboard (Ctrl+Z la trae)">Quitar</button>` : "";
+    return this.inFree ? removeButtonHtml(id) : "";
   }
   private bindRemove(row: HTMLElement, id: string): void {
     row.querySelector<HTMLButtonElement>("[data-remove]")?.addEventListener("click", (e) => {

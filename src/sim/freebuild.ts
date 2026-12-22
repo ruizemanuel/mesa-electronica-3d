@@ -311,6 +311,7 @@ export function validateFree(fc: FreeCircuit): string | null {
   if (!Number.isSafeInteger(fc.nextSample) || fc.nextSample < 1) return "La cuenta de muestras no es válida.";
   if (d.seed === undefined || !Number.isSafeInteger(d.seed) || d.seed < 0) return "La semilla no es válida.";
   if (d.name.length > LIMITS.title) return `El título pasa de ${LIMITS.title} caracteres.`;
+  if (/[\r\n]/.test(d.name)) return "El título tiene un salto de línea.";
   if (d.tasks.join("\n").length > LIMITS.tasks) return `Las consignas pasan de ${LIMITS.tasks} caracteres.`;
   if (d.parts.length + d.jumpers.length > LIMITS.items) return `Hay más de ${LIMITS.items} ítems (piezas y puentes).`;
 

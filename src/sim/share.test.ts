@@ -141,6 +141,7 @@ describe("encodeCircuit / decodeCircuit", () => {
   it("encodeCircuit no arma el link de un circuito inválido: tira un Error común con el motivo", async () => {
     const casos: [string, (fc: FreeCircuit) => void, RegExp][] = [
       ["título de 81 caracteres", (fc) => (fc.def.name = "x".repeat(LIMITS.title + 1)), /título/],
+      ["título con salto de línea", (fc) => (fc.def.name = "Práctico\n2"), /título/],
       ["agujero fuera del protoboard", (fc) => (fc.def.parts[0].legs = { a: "99z", b: "5d" } as never), /agujero/],
       ["tensión de 31 V", (fc) => (fc.def.vset = 31), /fuente|tensión/],
       ["valor fuera de la lista", (fc) => ((fc.def.parts[0] as ResistorDef).spec.nominal = 1234), /valor/],
@@ -354,6 +355,8 @@ describe("encodeCircuit / decodeCircuit", () => {
     await rechaza(con((fc) => (resistor(fc, "R2").legs.a = resistor(fc, "R1").legs.b)), /ocupado/i);
     await rechaza(con((fc) => (resistor(fc, "RC").id = "<img")), /id/i);
     await rechaza(con((fc) => (fc.def.name = "x".repeat(LIMITS.title + 1))), /título/i);
+    await rechaza(con((fc) => (fc.def.name = "a\nb")), /título/i);
+    await rechaza(con((fc) => (fc.def.name = "a\rb")), /título/i);
     await rechaza(con((fc) => (fc.def.tasks = ["x".repeat(LIMITS.tasks + 1)])), /consignas/i);
     await rechaza(con((fc) => ((fc.def.parts.find((p) => p.id === "Q1") as BjtDef).type = "BC548" as BjtType)), /tipo/i);
     await rechaza(rawLink(wireOf(lleno(LIMITS.items + 1))), /ítems|piezas/i);
