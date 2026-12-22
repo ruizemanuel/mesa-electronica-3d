@@ -6,10 +6,11 @@ import { Dmm3D, type DmmButton } from "./scene/dmm3d";
 import { Fgen3D, type GenButton } from "./scene/fgen3d";
 import { Cable, GroundClip3D, Probe3D, ScopeProbe3D, type Holdable } from "./scene/leads";
 import { Picker, type PickHit } from "./scene/picker";
+import { createPins } from "./scene/pins";
 import { Psu3D } from "./scene/psu3d";
 import { Scope3D, type ScopeButton, type ScopeKnob } from "./scene/scope3d";
 import { TRAY_BINS, TRAY_LABEL, Tray3D } from "./scene/tray3d";
-import { MM, bncPose, disposeTree, shadows, std, tag } from "./scene/util";
+import { MM, bncPose } from "./scene/util";
 import { BENCH_TOP, VIEWS, createWorld, loadSimReady, swapToLiteModels } from "./scene/world";
 import { Bench, PROBE_IDS, type ProbeId, type ProbeTarget, type PsuPost } from "./sim/bench";
 import { formatCap } from "./sim/capacitor";
@@ -20,13 +21,14 @@ import type { Oscilloscope } from "./sim/scope";
 import { diodeLabel } from "./ui/ivcurve";
 import { colorBands, formatSI, techOf } from "./sim/resistor";
 import { EXERCISE_CIRCUITS, ExerciseSession, applyExercise, exerciseKey, generateExercise, parseExerciseKey, type Exercise } from "./sim/exercise";
-import { FREE_ID, PSU_PIN, SHARED_ID, clearBoard, copyOfShared, emptyFree, freeFromGuided, snapshot, type FreeCircuit, type TrayBin } from "./sim/freebuild";
-import { freeHint } from "./sim/freehint";
+import { FREE_ID, SHARED_ID, clearBoard, copyOfShared, emptyFree, freeFromGuided, type FreeCircuit, type TrayBin } from "./sim/freebuild";
 import { BROKEN_LINK, ShareError, decodeCircuit, encodeCircuit, parseStartup } from "./sim/share";
 import { esc, titleOr } from "./ui/esc";
 import { FREE_TITLE, binDefaultLabel } from "./ui/freepanel";
-import { Panel, type FreeInfo } from "./ui/panel";
+import { Panel } from "./ui/panel";
 import { Editor, holeLabel } from "./editor";
+import { createFreeSession } from "./freesession";
+import { createHints } from "./hints";
 import { installCapture } from "./capture";
 import { IS_TOUCH, TAP } from "./input";
 import { AdaptiveResolution, QUALITY, ShadowInvalidator, detectQuality } from "./quality";
@@ -124,103 +126,7 @@ const cables = {
 };
 for (const c of Object.values(cables)) scene.add(c.mesh);
 
-// cables de la fuente al protoboard (terminan en un pin en los rieles)
-const UP = new V3(0, 1, 0);
-/** Largo del pin con su funda: el cable entra por arriba, a esta distancia de la punta. */
-const PIN_TOP = 16.5 * MM;
-/** Pin con funda de la punta de un cable: la punta en el origen y la funda hacia +Y. */
-function pinGroup(color: string): THREE.Group {
-  const g = new THREE.Group();
-  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * MM, 0.32 * MM, 9 * MM, 8), std("#cfd2d6", 0.3, 0.9));
-  pin.position.y = -1 * MM;
-  const boot = new THREE.Mesh(new THREE.CylinderGeometry(1.6 * MM, 2.0 * MM, 13 * MM, 16), std(color, 0.5));
-  boot.position.y = 10 * MM;
-  g.add(pin, boot);
-  shadows(g, true, false);
-  return g;
-}
-function makePin(color: string, hole: string): THREE.Vector3 {
-  const g = pinGroup(color);
-  g.position.copy(bb.holeWorld(hole));
-  scene.add(g);
-  return g.position.clone().addScaledVector(UP, PIN_TOP);
-}
-const pinTop = { "psu+": makePin("#c62a22", PSU_PIN["psu+"]), "psu-": makePin("#1b1b1b", PSU_PIN["psu-"]) };
-
-// cable del generador: del BNC a una pinza por cable, clavada en el protoboard o, si el circuito todavía no la usa
-// (armado libre), en reposo sobre la mesa delante del generador
-const genPins = new THREE.Group();
-scene.add(genPins);
-/** Cada pinza del generador (su grupo, para poder tomarla desde la escena) y por dónde y hacia dónde le entra el cable. */
-const genClips: Record<"pos" | "neg", { group: THREE.Group | null; end: THREE.Vector3; dir: THREE.Vector3 }> = {
-  pos: { group: null, end: new V3(), dir: new V3() },
-  neg: { group: null, end: new V3(), dir: new V3() },
-};
-/** Pinza sin colocar: acostada sobre la mesa unos centímetros delante del BNC, con la funda hacia el generador. */
-function genClipRest(which: "pos" | "neg"): { at: THREE.Vector3; dir: THREE.Vector3 } {
-  const bnc = fgen3d.bncWorld(bncPose());
-  const fwd = bnc.dir.setY(0).normalize();
-  const side = fwd.clone().cross(UP);
-  const at = bnc.pos.addScaledVector(fwd, 0.085).addScaledVector(side, which === "pos" ? -0.011 : 0.011);
-  // un poco abiertas, como quedan al soltarlas; la funda (Ø 4 mm) apoyada en la mesa
-  const dir = fwd.negate().applyAxisAngle(UP, which === "pos" ? 0.22 : -0.22);
-  return { at: at.setY(BENCH_TOP + 2 * MM), dir };
-}
-function buildGenPins(): void {
-  disposeTree(genPins);
-  genPins.clear();
-  const g = bench.circuit.gen;
-  for (const which of ["pos", "neg"] as const) {
-    const clip = genClips[which];
-    clip.group = null;
-    if (!g) continue;
-    const pin = pinGroup(which === "pos" ? "#c62a22" : "#1b1b1b");
-    const hole = g[which];
-    if (hole) {
-      pin.position.copy(bb.holeWorld(hole));
-      clip.dir.copy(UP);
-    } else {
-      const rest = genClipRest(which);
-      pin.position.copy(rest.at);
-      pin.quaternion.setFromUnitVectors(UP, rest.dir);
-      clip.dir.copy(rest.dir);
-    }
-    clip.end.copy(pin.position).addScaledVector(clip.dir, PIN_TOP);
-    // se toman con un clic en el armado libre (fuera de él, `skip` las ignora y el rayo sigue hasta el agujero)
-    tag(pin, `genclip:${which}`);
-    clip.group = pin;
-    genPins.add(pin);
-  }
-  cables.genRed.mesh.visible = !!genClips.pos.group;
-  cables.genBlack.mesh.visible = !!genClips.neg.group;
-}
-buildGenPins();
-
-// posición de reposo de las puntas sobre la mesa
-const REST: Record<ProbeId, { tip: THREE.Vector3; dir: THREE.Vector3 }> = {
-  red: { tip: new V3(0.125, BENCH_TOP + 0.0035, 0.228), dir: new V3(0.62, 0.06, -0.36).normalize() },
-  black: { tip: new V3(0.14, BENCH_TOP + 0.0035, 0.206), dir: new V3(0.66, 0.06, -0.3).normalize() },
-  ch1: { tip: new V3(-0.16, BENCH_TOP + 0.0045, 0.2), dir: new V3(0.25, 0.05, -0.97).normalize() },
-  ch2: { tip: new V3(-0.125, BENCH_TOP + 0.0045, 0.212), dir: new V3(0.3, 0.05, -0.95).normalize() },
-  sgnd: { tip: new V3(-0.185, BENCH_TOP + 0.003, 0.17), dir: new V3(0.2, 0.08, -0.97).normalize() },
-};
-
-function probePose(c: ProbeId, t: ProbeTarget, hover = false): { tip: THREE.Vector3; dir: THREE.Vector3 } {
-  if (!t) return REST[c];
-  const side = c === "red" || c === "ch2" ? 1 : -1;
-  if (t.kind === "hole") {
-    const tip = bb.holeWorld(t.hole, hover ? -3 : c === "sgnd" ? 0.5 : 1.5);
-    // mangos inclinados hacia atrás y hacia afuera para no tapar el protoboard; los del osciloscopio, hacia él
-    // las del osciloscopio, inclinadas hacia atrás y a la derecha, del lado de los BNC (paradas, o hacia
-    // la izquierda, taparían la pantalla)
-    if (c === "ch1" || c === "ch2") return { tip, dir: (c === "ch1" ? new V3(0.42, 0.62, -0.66) : new V3(0.62, 0.6, -0.5)).normalize() };
-    if (c === "sgnd") return { tip, dir: new V3(0, 1, -0.25).normalize() };
-    return { tip, dir: new V3(0.5 * side, 1, -0.6).normalize() };
-  }
-  const { pos, dir } = psu3d.postWorld(t.post);
-  if (hover) pos.addScaledVector(dir, 3 * MM);
-  return { tip: pos, dir: dir.clone().add(new V3(0.12 * side, 0.55, 0)).normalize() };
-}
+const { pinTop, genPins, genClips, buildGenPins, probePose } = createPins({ scene, bench, bb, psu3d, fgen3d, cables });
 
 // ------------------------------------------------------------------ UI
 const toasts = document.getElementById("toasts")!;
@@ -295,124 +201,33 @@ const randomSeed = () => 1000 + Math.floor(Math.random() * 9000);
 /** Semilla de un circuito libre nuevo (sus valores reales; viaja en el link). */
 const freeSeed = () => Math.floor(Math.random() * 1e9);
 const exerciseUrl = (ex: Exercise) => `${location.origin}${location.pathname}?ejercicio=${exerciseKey(ex)}`;
-/** Texto del link del práctico abierto, para que la URL lo vuelva a llevar al elegirlo de nuevo en el selector. */
-let sharedLink = "";
-/** Links del armado libre en curso (los de la última URL sincronizada). */
-let freeLinks = { shareUrl: "", editUrl: "" };
-let urlTimer = 0;
-/** Cada sincronización anula las pendientes: un link libre que termina de armarse tarde no pisa otro estado. */
-let urlSeq = 0;
-/**
- * La URL de la página lleva lo que hay en la mesa, así recargar o compartirla arma lo mismo: el ejercicio
- * (`?ejercicio=`), el práctico abierto (`?practico=`, con el texto del link original) o el armado libre (`?armado=`,
- * que se arma comprimido un rato después del último cambio). Un circuito guía no lleva ninguno.
- */
-function syncUrl(): void {
-  clearTimeout(urlTimer);
-  const seq = ++urlSeq;
-  if (editor?.active) {
-    urlTimer = window.setTimeout(() => void writeFreeUrl(seq), 300);
-    return;
-  }
-  writeUrl(session ? ["ejercicio", exerciseKey(session.ex)] : bench.circuit.id === SHARED_ID && sharedLink ? ["practico", sharedLink] : null);
-}
-function writeUrl(param: [string, string] | null): void {
-  const q = new URLSearchParams(location.search);
-  for (const k of ["ejercicio", "practico", "armado"]) q.delete(k);
-  if (param) q.set(param[0], param[1]);
-  const qs = q.toString();
-  history.replaceState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}${location.hash}`);
-}
-/** El circuito libre como está en la mesa, con los instrumentos; con algo tomado de la mesa, como estaba antes de tomarlo. */
-function freeAsBuilt(): FreeCircuit | null {
-  if (!editor?.fc) return null;
-  const h = editor.hold;
-  return snapshot(bench, h && h.kind !== "bin" ? h.before : editor.fc);
-}
-/** El link del circuito y los dos que salen de él: el que se comparte (`?practico=`) y el de seguir editando (`?armado=`). Tira si no valida. */
-async function freeLinksOf(fc: FreeCircuit): Promise<{ payload: string; links: typeof freeLinks }> {
-  const payload = await encodeCircuit(fc);
-  const base = `${location.origin}${location.pathname}`;
-  return { payload, links: { shareUrl: `${base}?practico=${payload}`, editUrl: `${base}?armado=${payload}` } };
-}
-const NO_LINKS = { shareUrl: "", editUrl: "" };
-async function writeFreeUrl(seq: number): Promise<void> {
-  const fc = freeAsBuilt();
-  if (!fc) return;
-  let made: Awaited<ReturnType<typeof freeLinksOf>> | null = null;
-  try {
-    made = await freeLinksOf(fc);
-  } catch (e) {
-    // un circuito que no valida no da link: queda la URL anterior y el panel no muestra links (el motivo, solo al compartir)
-    if (import.meta.env.DEV) console.warn("armado libre sin link:", e);
-  }
-  if (seq !== urlSeq || !editor?.active || !editor.fc) return;
-  if (made) writeUrl(["armado", made.payload]);
-  freeLinks = made?.links ?? NO_LINKS;
-  panel.setFree(freeInfo(editor.fc));
-}
-/** «Compartir»: arma los dos links del circuito como está ahora y copia el de compartir. Si no valida, avisa por qué (es del autor) y no muestra links. */
-async function shareFree(): Promise<void> {
-  const fc = freeAsBuilt();
-  if (!fc) return;
-  let made: Awaited<ReturnType<typeof freeLinksOf>>;
-  try {
-    made = await freeLinksOf(fc);
-  } catch (e) {
-    // el motivo describe el circuito del que arma (un tope pasado, por ejemplo) y lo ayuda a corregirlo; es texto de la
-    // app, pero se escapa igual. Del lado que abre un link, en cambio, el motivo no se muestra nunca.
-    if (editor?.active && editor.fc) {
-      freeLinks = NO_LINKS;
-      panel.setFree(freeInfo(editor.fc));
-    }
-    toast(`<b>No se pudo armar el link.</b> ${esc(e instanceof Error ? e.message : String(e))}`, "bad");
-    return;
-  }
-  if (!editor?.active || !editor.fc) return;
-  freeLinks = made.links;
-  panel.setFree(freeInfo(editor.fc));
-  await shareText(made.links.shareUrl, "link");
-}
-/** Algo de la mesa cambió (instrumentos, puntas, puentes, cursores): en el armado libre la URL lo guarda. */
-function freeTouched(): void {
-  if (editor?.active) syncUrl();
-}
-function freeInfo(fc: FreeCircuit): FreeInfo {
-  return { title: fc.def.name, tasks: fc.def.tasks, hidden: fc.hidden, ...freeLinks };
-}
+const freeSession = createFreeSession({
+  bench,
+  editor,
+  world,
+  get panel() {
+    return panel;
+  },
+  get session() {
+    return session;
+  },
+  clearSession() {
+    session = null;
+  },
+  setHolding,
+  toast,
+  shareText,
+});
+const { syncUrl, freeTouched, freeInfo, shareFree, enterFree, restoreFree, leaveFree } = freeSession;
 /** El editor aplicó una edición (o entró al armado libre): pinzas, panel y URL. */
 function freeChanged(fc: FreeCircuit): void {
   buildGenPins();
   panel.setFree(freeInfo(fc));
   panel.render();
   // la pista enseguida: si la sección queda vacía hasta el próximo cuadro, al llenarse el panel se corre (se edita seguido)
-  panel.setHint(computeHint());
+  panel.setHint(hints.compute());
   syncHoldClass();
   syncUrl();
-}
-/** Entra al armado libre con este circuito (la mesa se arma desde cero, con la bandeja y la vista «Armado»). */
-function enterFree(fc: FreeCircuit): void {
-  if (!editor) return;
-  if (session) {
-    session = null;
-    panel.setExercise(null);
-  }
-  setHolding(null);
-  editor.start(fc);
-  world.goTo(VIEWS.armado);
-}
-/** El circuito libre que reemplazó la última «Editar una copia» (una sola ranura): el aviso de la copia trae un botón para volver a él. */
-let prevFree: FreeCircuit | null = null;
-function restoreFree(fc: FreeCircuit): void {
-  // el botón vale una sola vez, y solo para el reemplazo más reciente
-  if (prevFree !== fc) return;
-  prevFree = null;
-  enterFree(fc);
-  toast(`Volviste a «${esc(titleOr(fc.def.name, FREE_TITLE))}».`, "info");
-}
-/** Sale del armado libre antes de armar otra cosa (el circuito libre queda en memoria para volver). */
-function leaveFree(): void {
-  if (editor?.active) editor.stop();
 }
 function rebuildBoard(hidden = valuesHidden()): void {
   bb.build(bench.circuit, bench, hidden);
@@ -451,7 +266,7 @@ function openShared(fc: FreeCircuit, link: string): void {
   rebuildBoard(fc.hidden);
   // recién con la mesa armada: si algo fallara antes, el práctico anterior sigue siendo el de la memoria
   shared = fc;
-  sharedLink = link;
+  freeSession.rememberSharedLink(link);
   panel.setShared({ title: fc.def.name, hidden: fc.hidden });
   panel.render();
   syncUrl();
@@ -487,7 +302,7 @@ const panel = new Panel(
       return;
     }
     if (id === SHARED_ID && shared) {
-      openShared(shared, sharedLink);
+      openShared(shared, freeSession.sharedLink);
       return;
     }
     leaveFree();
@@ -520,8 +335,8 @@ const panel = new Panel(
     if (!editor || session) return;
     // lo que la copia reemplaza se guarda un rato (sin ventana que frene la mesa): el aviso trae un botón para volver
     const old = editor.fc;
-    prevFree = old && old.def.parts.length + old.def.jumpers.length > 0 ? old : null;
-    const replaced = prevFree;
+    const replaced = old && old.def.parts.length + old.def.jumpers.length > 0 ? old : null;
+    freeSession.rememberReplaced(replaced);
     const fromShared = bench.circuit.id === SHARED_ID ? shared : null;
     const fc = fromShared ? copyOfShared(fromShared, freeSeed()) : freeFromGuided(bench, freeSeed());
     enterFree(fc);
@@ -1354,78 +1169,14 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------ pistas contextuales
-/** La pista del circuito libre, calculada solo cuando cambia el circuito (cada edición da un objeto nuevo): no aloca en el resto de los ciclos. */
-let hintFc: FreeCircuit | null = null;
-let hintText: string | null = null;
-function freeHintOf(fc: FreeCircuit): string | null {
-  if (fc !== hintFc) {
-    hintFc = fc;
-    hintText = freeHint(fc.def);
-  }
-  return hintText;
-}
-function computeHint(): string {
-  const b = bench;
-  const d = b.dmm;
-  // en el armado libre el generador está siempre, pero cuenta recién cuando tiene alguna pinza clavada
-  const gen = b.circuit.gen?.pos || b.circuit.gen?.neg ? b.circuit.gen : undefined;
-  const t = (s: string) => `<span class="i">💡</span> ${s}`;
-  const w = (s: string) => `<span class="i">⚠️</span> ${s}`;
-  if (holding)
-    return t(
-      IS_TOUCH
-        ? `Sosteniendo <b>${HOLD_NAME[holding]}</b>: apoyá el dedo sobre la mesa y arrastrá. La mira va un poco más arriba del dedo; al soltar, se apoya donde está la mira. Soltar en un lugar vacío la devuelve a la mesa.`
-        : `Sosteniendo <b>${HOLD_NAME[holding]}</b>: hacé clic en un agujero del protoboard, en la pata de un componente o en un borne de la fuente. <kbd>Esc</kbd> cancela.`,
-    );
-  if (b.groundLoop())
-    return w(
-      "<b>Lazo de masa</b>: la pinza de masa del osciloscopio y la del generador van las dos a la tierra del enchufe. Al apoyarla en otro nodo, ese nodo queda en corto con la masa del generador. Usá un solo punto de masa (el riel −) y medí las diferencias con dos canales.",
-    );
-  const swollen = [...b.caps.values()].find((c) => c.state === "inflado");
-  if (swollen) return w(`<b>${swollen.id}</b> está inflado (abierto). Reemplazalo en el panel de componentes.`);
-  const hotCap = [...b.caps.values()].find((c) => c.reversed && c.tempC > 40);
-  if (hotCap) return w(`<b>${hotCap.id}</b> está al revés y se calienta (${hotCap.tempC.toFixed(0)} °C): la fuga inversa lo hace conducir como un diodo. Dalo vuelta.`);
-  if (d.leadAlert) return w("<b>LEAd</b>: la punta roja está en una borna de corriente pero la llave no está en ese modo. Así el multímetro es un <b>cortocircuito</b> entre las puntas.");
-  if ((d.dial === "mA" && d.fuseMa.blown) || (d.dial === "A" && d.fuseA.blown)) return w("El fusible de esa borna está quemado: el multímetro va a marcar 0. Cambialo en el panel.");
-  const hot = [...b.diodes.values()].find((p) => p.state === "ok" && p.model.led && p.current > p.model.ifMax);
-  if (hot) return w(`<b>${hot.id}</b> conduce ${formatSI(hot.current, "A", 2)} y su máximo es ${formatSI(hot.model.ifMax, "A")}: se está calentando (${hot.tempC.toFixed(0)} °C).`);
-  const burnt = [...b.diodes.values()].find((p) => p.state === "quemado");
-  if (burnt) return w(`<b>${burnt.id}</b> está quemado (abierto). Reemplazalo en el panel de componentes.`);
-  // las pistas del protoboard van después de los avisos de lo que pasa en el circuito (lazo de masa, calor, humo, un fusible, el LEAd):
-  // un riel suelto no puede esconder un LED que se quema. Son solo de quien arma: un práctico compartido no las muestra (delatarían las fallas puestas a propósito)
-  if (editor?.active && editor.fc) {
-    const hint = freeHintOf(editor.fc);
-    if (hint) return t(esc(hint));
-  }
-  if (gen && !b.gen.output) return t(`La salida del generador está apagada: presioná <b>OUTPUT</b> en el generador (o en el panel).`);
-  if ((d.dial === "mA" || d.dial === "A") && d.red === "VOhm") return t(`Para medir corriente pasá la punta roja a la borna <b>${d.dial === "A" ? "10A" : "mA"}</b>.`);
-  if ((d.dial === "mA" || d.dial === "A") && !b.jumperRemoved())
-    return t(`El amperímetro va en <b>serie</b>: quitá un puente (${TAP.toLowerCase()} sobre él) y apoyá las puntas en los dos agujeros que quedaron sueltos.`);
-  if ((d.dial === "OHM" || d.dial === "CONT") && b.psu.output) return w("Estás midiendo resistencia con la fuente encendida: la lectura no es válida. Apagá la salida (OUTPUT).");
-  if (d.dial === "DIODE" && b.psu.output) return w("La prueba de diodos se hace con el circuito <b>sin alimentar</b>: apagá la salida (OUTPUT).");
-  if (d.dial === "DIODE")
-    return t(
-      "<b>▶︎| Prueba de diodos</b>: el multímetro inyecta 1 mA. Punta roja en el ánodo y negra en el cátodo: marca la caída en directa (≈ 0,55 V un diodo de silicio, 1,6–2,7 V un LED, que además se prende apenas). Al revés marca <b>OL</b>.",
-    );
-  if (d.dial === "OHM" && b.probes.red && b.probes.black && b.jumpersAsBuilt())
-    return t("Medir un resistor <b>en el circuito</b> incluye los caminos en paralelo. Para medirlo solo, abrí los puentes que lo conectan al resto.");
-  if (d.dial === "VAC" && !b.transient) return t("En V~ (alterna) una tensión continua se lee ≈ 0: el instrumento bloquea la componente DC.");
-  if (d.dial === "VAC") return t("En V~ el multímetro mide el valor eficaz verdadero (TRUE RMS) de la parte alterna, con un ancho de banda de unos pocos kHz: a frecuencias altas lee de menos.");
-  if (d.dial === "VDC" && b.transient && gen) return t("Con una señal que varía, en V⎓ el multímetro muestra el <b>promedio</b>: integra durante ≈ 0,3 s. Para ver la forma de onda está el osciloscopio.");
-  if (gen && d.dial === "OFF") {
-    const sc = b.scope;
-    if (b.speed < 0.95) return t(`La señal es rápida para este equipo: la simulación va en cámara lenta (×${b.speed.toFixed(2).replace(".", ",")}). En el osciloscopio no se nota: la traza es la misma.`);
-    if (sc.measures.every((m) => m?.clipped)) return t("La señal no entra en la pantalla: girá VOLTS/DIV (o usá <b>AUTOSET</b>) hasta que ocupe unas 6 divisiones.");
-    if (sc.cursor.mode === "off")
-      return t(`Para medir tiempos y tensiones encendé los cursores con <b>CURSOR</b> y arrastralos sobre la pantalla${IS_TOUCH ? " del panel" : " (la del osciloscopio o la del panel)"}. <b>AUTOSET</b> acomoda las escalas solo.`);
-    return t(`Cursores de ${sc.cursor.mode === "time" ? "tiempo: ΔT es el tiempo entre A y B, y 1/ΔT la frecuencia si abarcan un período" : "tensión: ΔV es la diferencia entre A y B"}. El cursor que se mueve es el más cercano a donde ${IS_TOUCH ? "apoyás el dedo" : "hacés clic"}.`);
-  }
-  if (d.dial === "OFF") return t(IS_TOUCH ? "Encendé el multímetro: tocá la llave del lado derecho para girarla (o elegí la función en el panel)." : "Encendé el multímetro girando la llave (clic o rueda sobre ella).");
-  if (!b.psu.output && !gen && (d.dial === "VDC" || d.dial === "mA" || d.dial === "A")) return t(`La salida de la fuente está apagada: presioná <b>OUTPUT</b>${IS_TOUCH ? "" : " (o la tecla <kbd>O</kbd>)"}.`);
-  if (!b.probes.red || !b.probes.black) return t(IS_TOUCH ? "Tomá una punta (botones del panel o tocándola en la mesa) y apoyala en el circuito." : "Tomá las puntas (clic en ellas, o teclas <kbd>R</kbd> y <kbd>N</kbd>) y apoyalas en el circuito.");
-  if (b.psu.output && b.psu.mode === "CC") return t("La fuente está en <b>CC</b>: limita la corriente y baja la tensión. Subí el límite de corriente si querés que vuelva a CV.");
-  return t(`Anotá las lecturas en el cuaderno${IS_TOUCH ? "" : " (<kbd>Espacio</kbd>)"} para calcular la potencia.`);
-}
+const hints = createHints({
+  bench,
+  editor,
+  holdName: HOLD_NAME,
+  get holding() {
+    return holding;
+  },
+});
 
 // el link de un ejercicio (?ejercicio=serie-4821) o de un práctico (?practico=…) lo abre directamente
 {
@@ -1555,7 +1306,7 @@ function stepFrame(dt: number): void {
   if (uiTimer <= 0) {
     uiTimer = 0.2;
     panel.update();
-    panel.setHint(computeHint());
+    panel.setHint(hints.compute());
   }
   world.tick(dt);
   shadowInvalidator.check();
