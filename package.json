@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "check:comments": "node tools/check-comments.mjs",
     "assets:fetch": "node tools/py.mjs tools/fetch_assets.py",
     "assets:convert": "node tools/py.mjs tools/usd_to_glb.py",
     "record": "node tools/record-showcase.mjs",
