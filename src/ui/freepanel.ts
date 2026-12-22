@@ -55,7 +55,7 @@ export function showsOutputCurves(c: Pick<CircuitDef, "id" | "analysis" | "parts
 }
 
 export function removeButtonHtml(id: string): string {
-  return ` <button class="ghost small" data-remove aria-label="Quitar ${esc(id)} del protoboard" title="Sacar ${esc(id)} del protoboard (Ctrl+Z la trae)">Quitar</button>`;
+  return ` <button class="ghost small" data-remove aria-label="Quitar ${esc(id)} del protoboard" title="Sacar ${esc(id)} del protoboard (Ctrl+Z lo deshace)">Quitar</button>`;
 }
 
 export function jumpersHtml(jumpers: readonly JumperDef[], inFree: boolean): string {

@@ -100,8 +100,6 @@ function slopeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: numbe
 }
 
 export interface ScopeDrawOptions {
-  /** Sin uso. */
-  fpsHint?: boolean;
   /** Respecto del tiempo real. */
   speed?: number;
 }

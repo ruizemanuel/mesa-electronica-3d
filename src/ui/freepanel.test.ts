@@ -111,7 +111,7 @@ describe("jumpersHtml: los puentes en la sección «Componentes»", () => {
   const jumpers = freeFromGuided(bench, 1).def.jumpers;
 
   it("el botón «Quitar» es el mismo de las piezas", () => {
-    expect(removeButtonHtml("J1")).toBe(` <button class="ghost small" data-remove aria-label="Quitar J1 del protoboard" title="Sacar J1 del protoboard (Ctrl+Z la trae)">Quitar</button>`);
+    expect(removeButtonHtml("J1")).toBe(` <button class="ghost small" data-remove aria-label="Quitar J1 del protoboard" title="Sacar J1 del protoboard (Ctrl+Z lo deshace)">Quitar</button>`);
   });
 
   it("en el armado libre cada puente se quita o se pone, y además se saca del protoboard", () => {
