@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { disposeTree } from "./util";
+import { disposeTree, panView } from "./util";
 
 function listen(out: string[], resources: Record<string, THREE.EventDispatcher<{ dispose: object }>>): void {
   for (const [name, r] of Object.entries(resources)) r.addEventListener("dispose", () => out.push(name));
@@ -62,5 +62,27 @@ describe("disposeTree", () => {
     disposeTree(group);
 
     expect(disposed.sort()).toEqual(["ownGeo", "ownMat", "spriteMat"]);
+  });
+});
+
+describe("panView: correr el encuadre sin girar la cámara", () => {
+  it.each([
+    [0, 0.2],
+    [0.15, 0],
+    [-0.1, 0.05],
+  ])("el centro del encuadre queda corrido (%f, %f) de la pantalla", (x, y) => {
+    const cam = new THREE.PerspectiveCamera(38, 0.92, 0.01, 10);
+    const pos = new THREE.Vector3(0.37, 0.88, 0.38);
+    const target = new THREE.Vector3(0.255, 0.765, 0.04);
+    const centro = target.clone();
+    const dir = target.clone().sub(pos);
+    panView(pos, target, cam, { x, y });
+    expect(target.clone().sub(pos).distanceTo(dir)).toBeLessThan(1e-12);
+    cam.position.copy(pos);
+    cam.lookAt(target);
+    cam.updateMatrixWorld();
+    const p = centro.project(cam);
+    expect(p.x / 2).toBeCloseTo(x, 6);
+    expect(p.y / 2).toBeCloseTo(y, 6);
   });
 });

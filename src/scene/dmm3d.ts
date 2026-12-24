@@ -162,6 +162,14 @@ export class Dmm3D {
     return { pos, dir };
   }
 
+  dialWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.knob.getWorldPosition(out);
+  }
+  jackWorld(jack: JackId, out: THREE.Vector3): THREE.Vector3 {
+    this.body.updateWorldMatrix(true, false);
+    return out.set(JACK_X[jack] * MM, JACK_Y * MM, (DEPTH / 2 + 2.5) * MM).applyMatrix4(this.body.matrixWorld);
+  }
+
   /** 1 es horario. */
   dialSide(world: THREE.Vector3): 1 | -1 {
     // En el marco del frente, que no gira con la perilla.

@@ -145,6 +145,9 @@ button:hover {
   border-color: #3c424b;
   background: #252930;
 }
+.guide-sec:focus {
+  outline: none;
+}
 #panel button:focus-visible,
 #panel select:focus-visible,
 #panel input:focus-visible,
@@ -679,16 +682,20 @@ table.theory td span {
 }
 .tour-title {
   color: var(--accent);
-  font-size: 12px;
   font-weight: 700;
 }
 .tour .tour-text {
   margin-top: 3px;
 }
-.tour .tour-reading {
-  margin-top: 4px;
+.tour-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  font-size: 12px;
+}
+.tour-reading {
   color: var(--muted);
-  font-size: 13px;
 }
 .tour-reading b {
   color: var(--text);
@@ -696,6 +703,7 @@ table.theory td span {
 }
 .tour-acts {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
   margin-top: 10px;
@@ -813,6 +821,9 @@ table.theory td span {
   .toast {
     max-width: none;
   }
+  .tour {
+    bottom: 10px;
+  }
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
@@ -822,6 +833,15 @@ table.theory td span {
   }
   #toasts {
     left: calc((100vw - 320px) / 2);
+  }
+  /* Con poco alto, la tarjeta va al costado: abajo taparía la mitad de la mesa. */
+  .tour {
+    left: 8px;
+    bottom: 8px;
+    transform: none;
+    width: min(270px, 38%);
+    padding: 8px 12px 10px;
+    font-size: 13px;
   }
 }
 

@@ -139,3 +139,14 @@ export interface BncPose {
 }
 
 export const bncPose = (): BncPose => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3() });
+
+/** `shift`: cuánto se corre lo que se ve, en fracciones del ancho y del alto; +x a la derecha y +y hacia arriba. */
+export function panView(pos: THREE.Vector3, target: THREE.Vector3, camera: THREE.PerspectiveCamera, shift: { x: number; y: number }): void {
+  const dir = target.clone().sub(pos);
+  const h = 2 * dir.length() * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const right = dir.clone().cross(camera.up).normalize();
+  const up = right.clone().cross(dir).normalize();
+  const move = right.multiplyScalar(-shift.x * h * camera.aspect).addScaledVector(up, -shift.y * h);
+  pos.add(move);
+  target.add(move);
+}

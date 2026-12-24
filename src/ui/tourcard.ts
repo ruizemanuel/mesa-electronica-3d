@@ -92,7 +92,7 @@ export class TourCard {
     this.root.setAttribute("aria-label", "Recorrido de la primera medición");
     this.root.hidden = true;
     // La lectura cambia varias veces por segundo: el lector de pantalla escucha un texto aparte, que cambia con el paso.
-    this.root.innerHTML = `<p class="tour-title"></p><p class="tour-text"></p><p class="tour-reading" hidden>Multímetro: <b></b></p>
+    this.root.innerHTML = `<div class="tour-head"><p class="tour-title"></p><p class="tour-reading" hidden>Multímetro: <b></b></p></div><p class="tour-text"></p>
       <div class="tour-acts"><button type="button" class="primary"></button><button type="button" class="ghost"></button></div>`;
     const $ = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
     this.title = $(".tour-title");

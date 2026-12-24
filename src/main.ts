@@ -13,6 +13,7 @@ import { TRAY_BINS, TRAY_LABEL, Tray3D } from "./scene/tray3d";
 import { MM, bncPose } from "./scene/util";
 import { BENCH_TOP, VIEWS, createWorld, loadSimReady, swapToLiteModels } from "./scene/world";
 import { Bench, PROBE_IDS, type ProbeId, type ProbeTarget, type PsuPost } from "./sim/bench";
+import { TOUR_CIRCUIT } from "./sim/tour";
 import { formatCap } from "./sim/capacitor";
 import { flatFaceFront, partsOf } from "./sim/circuits";
 import { DIAL_LABEL, type Jack } from "./sim/dmm";
@@ -31,10 +32,13 @@ import { createFreeSession } from "./freesession";
 import { createHints } from "./hints";
 import { installCapture } from "./capture";
 import { IS_TOUCH, TAP } from "./input";
+import { createTour } from "./tour";
 import { AdaptiveResolution, QUALITY, ShadowInvalidator, detectQuality } from "./quality";
 
 const V3 = THREE.Vector3;
-const CAPTURE = new URLSearchParams(location.search).has("capture");
+/** La URL de entrada: después, `syncUrl` puede sacarle un link roto. */
+const entrySearch = location.search;
+const CAPTURE = new URLSearchParams(entrySearch).has("capture");
 if (CAPTURE) document.body.classList.add("capture");
 const quality = CAPTURE ? detectQuality("?calidad=alta") : detectQuality();
 const bench = new Bench();
@@ -550,6 +554,21 @@ const panel = new Panel(
   toggleMute() {
     audio.muted = !audio.muted;
     return audio.muted;
+  },
+  startTour() {
+    audio.unlock();
+    leaveFree();
+    session = null;
+    panel.setExercise(null);
+    bench.loadCircuit(TOUR_CIRCUIT);
+    // `loadCircuit` deja el multímetro como estaba.
+    bench.dmm.setDial("OFF");
+    bench.dmm.red = "VOhm";
+    bench.refreshDmm();
+    rebuildBoard();
+    panel.render();
+    syncUrl();
+    tour.start();
   },
   },
   scope3d.screen,
@@ -1148,6 +1167,41 @@ const hints = createHints({
   },
 });
 
+const tour = createTour({
+  bench,
+  world,
+  viewport: viewportEl,
+  bb,
+  dmm3d,
+  psu3d,
+  probes,
+  get holding() {
+    return holding;
+  },
+  get exercise() {
+    return session !== null;
+  },
+  setHolding,
+  placeProbe,
+  toggleJumper,
+  toggleOutput,
+  pressDmm,
+  setMeter() {
+    bench.dmm.red = "VOhm";
+    bench.dmm.setDial("VDC");
+    bench.refreshDmm();
+    audio.click();
+  },
+  setPsu(v, i) {
+    bench.psu.setVoltage(v, bench.time);
+    bench.psu.setCurrent(i, bench.time);
+    panel.syncPsuInputs();
+  },
+  toGuide() {
+    panel.scrollTo("guide");
+  },
+});
+
 {
   const start = CAPTURE ? null : parseStartup(location.search, IS_TOUCH);
   if (start?.kind === "ejercicio") {
@@ -1185,7 +1239,11 @@ const assetsReady = loadSimReady(scene, quality, (n, total, id) => {
   });
   shadowInvalidator.invalidate();
   if (CAPTURE) loading.classList.add("done");
-  else setTimeout(() => loading.classList.add("done"), 300);
+  else
+    setTimeout(() => {
+      loading.classList.add("done");
+      tour.offer(entrySearch, CAPTURE);
+    }, 300);
 });
 
 const shadowInvalidator = new ShadowInvalidator(world.renderer, [
@@ -1271,9 +1329,11 @@ function stepFrame(dt: number): void {
   if (uiTimer <= 0) {
     uiTimer = 0.2;
     panel.update();
-    panel.setHint(hints.compute());
+    tour.update(0.2);
+    panel.setHint(tour.hint() ?? hints.compute());
   }
   world.tick(dt);
+  tour.place(dt);
   shadowInvalidator.check();
   world.renderer.render(scene, camera);
 }

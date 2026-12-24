@@ -4,7 +4,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { LITE_MODELS, type Quality } from "../quality";
-import { canvasTexture, shadows } from "./util";
+import { canvasTexture, panView, shadows } from "./util";
 
 /** Medida sobre la geometría convertida. */
 export const BENCH_TOP = 0.668;
@@ -54,7 +54,7 @@ export interface World {
   controls: OrbitControls;
   lampLight: THREE.PointLight;
   setShadowMapSize(size: number): void;
-  goTo(view: CameraView): void;
+  goTo(view: CameraView, shift?: { x: number; y: number }): void;
   fit(view: CameraView): CameraView;
   tick(dt: number): void;
 }
@@ -173,15 +173,12 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   window.addEventListener("resize", onResize);
 
   let tween: { fromPos: THREE.Vector3; fromTarget: THREE.Vector3; toPos: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
-  const goTo = (view: CameraView) => {
+  const goTo = (view: CameraView, shift?: { x: number; y: number }) => {
     const to = fit(view);
-    tween = {
-      fromPos: camera.position.clone(),
-      fromTarget: controls.target.clone(),
-      toPos: new THREE.Vector3(...to.pos),
-      toTarget: new THREE.Vector3(...to.target),
-      t: 0,
-    };
+    const toPos = new THREE.Vector3(...to.pos);
+    const toTarget = new THREE.Vector3(...to.target);
+    if (shift) panView(toPos, toTarget, camera, shift);
+    tween = { fromPos: camera.position.clone(), fromTarget: controls.target.clone(), toPos, toTarget, t: 0 };
   };
 
   return {

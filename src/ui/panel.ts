@@ -46,6 +46,7 @@ export interface PanelActions {
   stowProbes(): void;
   pickProbe(c: ProbeId): void;
   toggleMute(): boolean;
+  startTour(): void;
   setGen(p: { wave?: Wave; freq?: number; vpp?: number; offset?: number; output?: boolean }): void;
   scope(fn: (s: Oscilloscope) => void): void;
   setCap(id: string, nominal: number): void;
@@ -267,7 +268,7 @@ ${this.notebook.html(c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""
         </ul>
         <div id="theory" hidden></div>
       </section>`
-          : `<section>
+          : `<section class="guide-sec" tabindex="-1">
         <h2>Guía</h2>
         ${c.id === FREE_ID ? "" : `<ol class="tasks">${tasksHtml(c.tasks)}</ol>`}
         ${
@@ -285,6 +286,7 @@ ${this.notebook.html(c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""
         <ul>
           ${IS_TOUCH ? TOUCH_HELP : MOUSE_HELP}
         </ul>
+        <button class="ghost" id="startTour">Hacer el recorrido</button>
       </section>`;
 
     const $ = (id: string) => this.root.querySelector<HTMLElement>(`#${id}`)!;
@@ -298,6 +300,7 @@ ${this.notebook.html(c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""
     this.root.querySelectorAll<HTMLButtonElement>("[data-probe]").forEach((btn) => btn.addEventListener("click", () => this.act.pickProbe(btn.dataset.probe as "red")));
     $("stow").addEventListener("click", () => this.act.stowProbes());
     this.els.output.addEventListener("click", () => this.act.toggleOutput());
+    $("startTour").addEventListener("click", () => this.act.startTour());
     this.els.mute.addEventListener("click", () => (this.els.mute.textContent = this.act.toggleMute() ? "🔇" : "🔊"));
     const vset = this.els.vset as HTMLInputElement;
     const iset = this.els.iset as HTMLInputElement;
@@ -354,8 +357,9 @@ ${this.notebook.html(c.analysis === "lowpass" ? this.bode.html(this.hidden) : ""
     this.parts.selectPart(id);
   }
 
-  scrollTo(which: "scope" | "gen"): void {
-    const el = which === "scope" ? this.root.querySelector(".scope-sec") : this.root.querySelector("#genReadout")?.closest("section");
+  scrollTo(which: "scope" | "gen" | "guide"): void {
+    const el = which === "gen" ? this.root.querySelector("#genReadout")?.closest("section") : this.root.querySelector<HTMLElement>(`.${which}-sec`);
+    if (which === "guide") el?.focus({ preventScroll: true });
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 

@@ -170,6 +170,10 @@ export class Psu3D {
     return this.group.localToWorld(new THREE.Vector3(POST_X[p] * MM, yc + POST_Y * MM - 3 * MM, (PSU_D / 2 + 12) * MM));
   }
 
+  outputWorld(out: THREE.Vector3): THREE.Vector3 {
+    return this.outBtn.getWorldPosition(out);
+  }
+
   pressOutput(): void {
     this.outBtn.position.z -= 1.5 * MM;
     setTimeout(() => (this.outBtn.position.z += 1.5 * MM), 150);
