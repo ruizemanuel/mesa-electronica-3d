@@ -10,6 +10,7 @@
   --green: #3ccf6a;
   --blue: #5b8def;
   --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --panel-w: 400px;
   font-family: "Inter", "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -45,7 +46,7 @@ body.holding #viewport canvas {
 }
 
 #panel {
-  width: 400px;
+  width: var(--panel-w);
   flex: none;
   background: var(--panel);
   border-left: 1px solid var(--line);
@@ -201,7 +202,8 @@ kbd {
 }
 .row.two {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   align-items: center;
 }
 .row.two label {
@@ -213,6 +215,7 @@ kbd {
 .row.buttons,
 .row.probes {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .row.buttons button {
@@ -232,6 +235,7 @@ kbd {
 }
 .seg {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .seg button {
@@ -629,7 +633,8 @@ table.theory td span {
 #toasts {
   position: fixed;
   top: 16px;
-  left: calc((100vw - 400px) / 2);
+  left: calc((100vw - var(--panel-w)) / 2);
+  max-width: calc(100vw - var(--panel-w) - 16px);
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -797,7 +802,8 @@ table.theory td span {
   transition: width 0.3s;
 }
 
-@media (max-width: 900px) {
+/* Un celular acostado tiene poco alto: ahí el panel va al costado. */
+@media (max-width: 559px), (max-width: 900px) and (min-height: 521px) {
   #app {
     flex-direction: column;
   }
@@ -819,6 +825,7 @@ table.theory td span {
     left: 50%;
     top: 10px;
     width: calc(100% - 24px);
+    max-width: none;
   }
   .toast {
     max-width: none;
@@ -828,20 +835,25 @@ table.theory td span {
   }
 }
 
-@media (max-height: 520px) and (orientation: landscape) {
+@media (min-width: 560px) and (max-height: 520px) {
+  :root {
+    --panel-w: clamp(260px, 40vw, 320px);
+  }
   #panel {
-    width: 320px;
     font-size: 12px;
   }
+  .views {
+    grid-template-columns: repeat(3, 1fr);
+  }
   #toasts {
-    left: calc((100vw - 320px) / 2);
+    top: 8px;
   }
   /* Con poco alto, la tarjeta va al costado: abajo taparía la mitad de la mesa. */
   .tour {
     left: 8px;
     bottom: 8px;
     transform: none;
-    width: min(270px, 38%);
+    width: clamp(150px, 38%, 270px);
     padding: 8px 12px 10px;
     font-size: 13px;
   }

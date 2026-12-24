@@ -150,3 +150,12 @@ export function panView(pos: THREE.Vector3, target: THREE.Vector3, camera: THREE
   pos.add(move);
   target.add(move);
 }
+
+type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom">;
+
+/** El `shift` de `panView` que centra el encuadre en lo que `card` deja libre: arriba de ella o, si va al costado, a su derecha. */
+export function clearOf(view: Box, card: Box): { x: number; y: number } {
+  const width = view.right - view.left;
+  const beside = (card.left + card.right) / 2 - view.left < width * 0.4;
+  return beside ? { x: (card.right - view.left) / 2 / width, y: 0 } : { x: 0, y: (view.bottom - card.top) / 2 / (view.bottom - view.top) };
+}

@@ -4,7 +4,7 @@ import type { Breadboard3D } from "./scene/breadboard3d";
 import type { Dmm3D, DmmButton } from "./scene/dmm3d";
 import type { Holdable } from "./scene/leads";
 import type { Psu3D } from "./scene/psu3d";
-import { MM } from "./scene/util";
+import { MM, clearOf } from "./scene/util";
 import { VIEWS, type CameraView, type World } from "./scene/world";
 import type { Bench, ProbeId, ProbeTarget } from "./sim/bench";
 import { TOUR_HOLE, TourRun, type TourState } from "./sim/tour";
@@ -44,6 +44,7 @@ export interface Tour {
 }
 
 const PROBES_VIEW: CameraView = { name: "Puntas", pos: [0.095, 0.95, 0.42], target: [0.095, 0.67, 0.155], width: 0.34 };
+const SUPPLY_VIEW: CameraView = { ...VIEWS.fuente, width: 0.2 };
 const VIEW_DELAY = 0.6;
 /** En ms: el segundo toque de un doble clic no puede hacer el paso siguiente ni cerrar el final. */
 const REPEAT_GUARD = 600;
@@ -53,14 +54,14 @@ const store = () => localStorage;
 function viewOf(st: TourState): CameraView {
   switch (st.kind) {
     case "take":
-      return st.where?.kind === "post" ? VIEWS.fuente : PROBES_VIEW;
+      return st.where?.kind === "post" ? SUPPLY_VIEW : PROBES_VIEW;
     case "place":
     case "jumper":
       return VIEWS.protoboard;
     case "output":
     case "wait":
     case "noReading":
-      return VIEWS.fuente;
+      return SUPPLY_VIEW;
     default:
       return VIEWS.multimetro;
   }
@@ -113,12 +114,9 @@ export function createTour(deps: TourDeps): Tour {
       if (!delay) go(next);
     }
   }
-  /** Centra el encuadre en lo que la tarjeta deja libre: arriba de ella o, si va al costado, a su derecha. */
   function go(v: CameraView): void {
     width = viewport.clientWidth;
-    const c = card.root;
-    const beside = c.offsetLeft + c.offsetWidth < width * 0.6;
-    world.goTo(v, beside ? { x: (c.offsetLeft + c.offsetWidth) / 2 / width, y: 0 } : { x: 0, y: (viewport.clientHeight - c.offsetTop) / 2 / viewport.clientHeight });
+    world.goTo(v, clearOf(viewport.getBoundingClientRect(), card.root.getBoundingClientRect()));
   }
 
   function start(): void {

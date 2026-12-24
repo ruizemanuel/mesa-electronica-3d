@@ -55,7 +55,7 @@ export interface World {
   lampLight: THREE.PointLight;
   setShadowMapSize(size: number): void;
   goTo(view: CameraView, shift?: { x: number; y: number }): void;
-  fit(view: CameraView): CameraView;
+  fit(view: CameraView, aspect?: number): CameraView;
   /** Con true, la cámara se movió por un `goTo`. */
   tick(dt: number): boolean;
 }
@@ -90,14 +90,14 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.zoomToCursor = true;
   controls.screenSpacePanning = true;
-  const fit = (view: CameraView): CameraView => {
-    if (camera.aspect >= DESIGN_ASPECT) return view;
+  const fit = (view: CameraView, aspect = camera.aspect): CameraView => {
+    if (aspect >= DESIGN_ASPECT) return view;
     // 0 = pantalla de diseño, 1 = celular vertical (aspecto ≈ 0,85).
-    const narrow = Math.min(1, (DESIGN_ASPECT / camera.aspect - 1) / 0.85);
+    const narrow = Math.min(1, (DESIGN_ASPECT / aspect - 1) / 0.85);
     const t0 = new THREE.Vector3(...view.target);
     const s = new THREE.Spherical().setFromVector3(new THREE.Vector3(...view.pos).sub(t0));
     if (view.width) {
-      const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+      const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect);
       s.radius = Math.max(s.radius, (view.width / 2 / Math.tan(hfov / 2)) * 1.04);
       const p = new THREE.Vector3().setFromSpherical(s).add(t0);
       return { ...view, pos: p.toArray() as [number, number, number] };
@@ -175,7 +175,8 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
 
   let tween: { fromPos: THREE.Vector3; fromTarget: THREE.Vector3; toPos: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
   const goTo = (view: CameraView, shift?: { x: number; y: number }) => {
-    const to = fit(view);
+    // Corrido hacia un costado, lo que se ve tiene que entrar en el ancho libre.
+    const to = fit(view, camera.aspect * (1 - 2 * Math.abs(shift?.x ?? 0)));
     const toPos = new THREE.Vector3(...to.pos);
     const toTarget = new THREE.Vector3(...to.target);
     if (shift) panView(toPos, toTarget, camera, shift);

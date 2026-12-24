@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { disposeTree, panView } from "./util";
+import { clearOf, disposeTree, panView } from "./util";
 
 function listen(out: string[], resources: Record<string, THREE.EventDispatcher<{ dispose: object }>>): void {
   for (const [name, r] of Object.entries(resources)) r.addEventListener("dispose", () => out.push(name));
@@ -84,5 +84,33 @@ describe("panView: correr el encuadre sin girar la cámara", () => {
     const p = centro.project(cam);
     expect(p.x / 2).toBeCloseTo(x, 6);
     expect(p.y / 2).toBeCloseTo(y, 6);
+  });
+});
+
+describe("clearOf: cuánto correr el encuadre para que un cartel no lo tape", () => {
+  const vista = (width: number, height: number, left = 0) => ({ left, top: 0, right: left + width, bottom: height });
+
+  it.each([
+    ["teléfono en vertical", 412, 448, 380],
+    ["escritorio", 1040, 810, 380],
+    ["vista de 4720 px", 4720, 1440, 380],
+  ])("con el cartel abajo al centro, sube la mitad de lo que ocupa (%s)", (_, w, h, ancho) => {
+    const s = clearOf(vista(w, h), { left: (w - ancho) / 2, top: h - 150, right: (w + ancho) / 2, bottom: h - 16 });
+    expect(s.x).toBe(0);
+    expect(s.y).toBeCloseTo(75 / h, 9);
+  });
+
+  it.each([
+    [595, 226],
+    [308, 150],
+  ])("con el cartel al costado, corre a la derecha (vista de %i px)", (w, ancho) => {
+    const s = clearOf(vista(w, 360), { left: 8, top: 200, right: 8 + ancho, bottom: 352 });
+    expect(s.y).toBe(0);
+    expect(s.x).toBeCloseTo((8 + ancho) / 2 / w, 9);
+  });
+
+  it("mide desde el borde de la vista, no desde el de la página", () => {
+    const s = clearOf(vista(600, 360, 200), { left: 208, top: 200, right: 434, bottom: 352 });
+    expect(s.x).toBeCloseTo(234 / 2 / 600, 9);
   });
 });
