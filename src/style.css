@@ -655,6 +655,101 @@ table.theory td span {
   transform: translateY(-6px);
 }
 
+.tour {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(380px, calc(100% - 24px));
+  background: rgba(20, 22, 26, 0.96);
+  border: 1px solid #39404a;
+  border-top: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 14px 12px;
+  font-size: 14px;
+  line-height: 1.4;
+  z-index: 10;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+}
+.tour[hidden] {
+  display: none;
+}
+.tour p {
+  margin: 0;
+}
+.tour-title {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.tour .tour-text {
+  margin-top: 3px;
+}
+.tour .tour-reading {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.tour-reading b {
+  color: var(--text);
+  font-family: var(--mono);
+}
+.tour-acts {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.tour button.primary {
+  width: auto;
+  padding: 7px 14px;
+}
+.tour button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.tour-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 11;
+}
+.tour-ring[hidden] {
+  display: none;
+}
+.tour-ring i {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px rgba(20, 22, 26, 0.75),
+    inset 0 0 0 2px rgba(20, 22, 26, 0.75);
+  animation: tour-pulse 1.4s ease-in-out infinite;
+}
+@keyframes tour-pulse {
+  50% {
+    transform: scale(1.22);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-ring i {
+    animation: none;
+  }
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 #loading {
   position: fixed;
   inset: 0;
@@ -733,6 +828,9 @@ table.theory td span {
 @media (hover: none) and (pointer: coarse) {
   kbd {
     display: none;
+  }
+  .tour button {
+    min-height: 40px;
   }
   #panel button,
   #panel select,
