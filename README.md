@@ -85,6 +85,14 @@ La imagen de vista previa del link (`public/og.jpg`, 1200×630) también sale de
 
 La potencia no la mide un multímetro: se anota V e I en el **cuaderno de mediciones** y la calculadora hace P = V·I, con la incertidumbre que suman los dos instrumentos.
 
+## Recorrido de la primera visita
+
+En la primera visita la mesa ofrece hacer una medición guiada de un minuto: girar la llave del multímetro, apoyar las dos puntas sobre R1 y prender la fuente, hasta leer 5 V.
+
+- **Se hace en la mesa.** Un anillo marca el punto y la tarjeta dice qué hacer. Vale cualquier orden, y también hacerlo desde el panel. «Hacelo por mí» cumple el paso con las mismas acciones de la mesa.
+- **El final muestra lo que marca el multímetro.** Si la fuente está prendida y no hay lectura (HOLD, 0 V, límite de corriente), avisa en vez de felicitar.
+- **Aparece una sola vez**, y nunca con un link compartido. Es lo único que la app guarda en el navegador (`localStorage`). Se repite con «Hacer el recorrido», en la sección «Controles» del panel.
+
 ## Circuitos
 
 Ley de Ohm, serie (divisor), paralelo, mixto y **efecto de carga del voltímetro** (divisor de 4,7 MΩ: en teoría 5,00 V, el instrumento lee ≈ 4,05 V). Para medir corriente se quita un **puente** y el multímetro se pone en serie, como en un protoboard real. En el **divisor con potenciómetro** (10 kΩ) el cursor toma de 0 a 5 V; con una carga de 10 kΩ en la salida, la tensión ya no es la calculada.
@@ -138,7 +146,7 @@ Además de los circuitos guía, en la PC se puede **armar un circuito propio** e
 
 ## Accesibilidad
 
-Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo, cursores, modo) son grupos de radio: `role="radiogroup"` con su nombre, cada opción `role="radio"` con `aria-checked`, foco itinerante y flechas para elegir (Inicio y Fin van a los extremos). Los botones que se prenden y apagan (CH1, CH2, OUTPUT, STOP, los puentes, el sonido) llevan `aria-pressed`, los de símbolos (▲ ▼ ◀ ▶ ↗ ↘) tienen nombre, y el foco del teclado se ve. En el celular, el teclado achica la página (`interactive-widget=resizes-content`) para que el campo que se edita quede a la vista.
+Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo, cursores, modo) son grupos de radio: `role="radiogroup"` con su nombre, cada opción `role="radio"` con `aria-checked`, foco itinerante y flechas para elegir (Inicio y Fin van a los extremos). Los botones que se prenden y apagan (CH1, CH2, OUTPUT, STOP, los puentes, el sonido) llevan `aria-pressed`, los de símbolos (▲ ▼ ◀ ▶ ↗ ↘) tienen nombre, y el foco del teclado se ve. En el celular, el teclado achica la página (`interactive-widget=resizes-content`) para que el campo que se edita quede a la vista. El recorrido de la primera visita se completa solo con el teclado, anuncia cada paso y no toma el foco al aparecer; con `prefers-reduced-motion`, el anillo no late.
 
 ## Controles
 
@@ -153,14 +161,15 @@ Los controles segmentados del panel (borna, forma de onda, acoplamiento, disparo
 ## Estructura
 
 ```
-src/sim/            física pura y testeada (mna, transient, ac, resistor, diode, capacitor, bjt, pot, psu, dmm, fgen, scope, circuits, bench, bode, exercise, freebuild, freehint, rng, share)
+src/sim/            física pura y testeada (mna, transient, ac, resistor, diode, capacitor, bjt, pot, psu, dmm, fgen, scope, circuits, bench, bode, exercise, freebuild, freehint, rng, share, tour)
 src/sim/exercise/   ejercicios: plantillas, banco gemelo, referencias por instrumento y corrección
 src/scene/          three.js: mundo, protoboard, LED y diodos, capacitores, transistores, zener y potes, multímetro, fuente, osciloscopio, generador, puntas/cables, pines de la fuente y del generador, picking, bandeja de piezas y fantasmas del armado
-src/ui/             panel lateral, ejercicios, accesibilidad, curva I-V, curvas de salida, diagrama de Bode, panel del armado y pantalla del osciloscopio
+src/ui/             panel lateral, ejercicios, accesibilidad, curva I-V, curvas de salida, diagrama de Bode, panel del armado, tarjeta del recorrido y pantalla del osciloscopio
 src/ui/panel/       tarjetas del panel lateral: componentes, generador, osciloscopio y cuaderno
 src/editor.ts       editor del armado libre: lo que se tiene en la mano, los clics sobre el protoboard y deshacer
 src/freesession.ts  sesión del armado libre y de los prácticos: el link en la URL, compartir y las copias
 src/hints.ts        pistas del panel según el estado de la mesa
+src/tour.ts         recorrido de la primera visita: cámara, anillo y tarjeta (src/tourseen.ts, cuándo se ofrece)
 docs/simulacion.md  cómo funciona la simulación: convenciones de signo, métodos, modelos, tolerancias y formato de los links
 tools/              descarga y conversión de assets SimReady, grabador de video, imagen del link y verificador de comentarios
 ```
