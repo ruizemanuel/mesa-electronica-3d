@@ -348,7 +348,7 @@ Un link promete armar siempre el mismo circuito, con los mismos valores reales. 
 - **Los circuitos guía y los ejercicios** sortean todas las piezas de una misma secuencia, en el orden de `SAMPLE_ORDER` y, dentro de cada tipo, en el de la lista de piezas. Un tipo nuevo va al final.
 - **Los circuitos libres** sortean cada pieza por separado, a partir de la semilla del circuito, su id y su número de muestra. No importan las otras piezas ni el orden. El número de muestra solo crece: así una pieza nueva no repite los valores de otra que se sacó.
 
-`samples.test.ts` y `freebench.test.ts` fijan los valores. Si uno falla, el cambio rompe links ya compartidos.
+`samples.test.ts` y `freebench.test.ts` fijan los valores. Si cambia el de un ejercicio o el de un circuito libre, el cambio rompe links ya compartidos. `samples.test.ts` controla además dos cosas que no están en ningún link: cuáles son los 11 primeros circuitos guía y las muestras de la práctica guiada.
 
 ### Formato v1
 
