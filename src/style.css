@@ -352,11 +352,13 @@ button.output.on {
   flex: none;
 }
 .psym {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  background: radial-gradient(circle, #d8dbe0 0 28%, #8d939c 30% 40%, #2c5aa0 42%);
-  border: 1px solid #1d3d6e;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background:
+    linear-gradient(#141518, #141518) center / 1px 5px no-repeat,
+    radial-gradient(circle closest-side, #eceef0 0 34%, #4d5259 37% 41%, #989ea6 44% 60%, #5f656d 63% 66%, #c4c8cd 69%);
+  border: 1px solid #7a808a;
   flex: none;
 }
 .potctl {
