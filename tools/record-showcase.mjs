@@ -679,7 +679,67 @@ async function guionArmado() {
   await hold(0.6);
 }
 
-const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores, novedades: guionNovedades, armado: guionArmado };
+async function guionRecorrido() {
+  // A 1920 px, la tarjeta a tamaño normal no se lee en un teléfono. El latido del anillo es CSS y correría en tiempo real.
+  await page.addStyleTag({
+    content: `.tour { width: 540px; font-size: 20px; padding: 16px 20px 18px; } .tour-head { font-size: 17px; } .tour button { font-size: 18px; }
+      .tour-ring i { animation: none; transform: scale(1.25); } .cap-caption { top: 30px; bottom: auto; }`,
+  });
+  const far = { pos: [0.09, 1.27, 1.2], target: [0.05, 0.69, 0.0] };
+  const general = await ev(() => ({ pos: window.VIEWS.general.pos, target: window.VIEWS.general.target }));
+  mouse = [VIEW.width * 0.05, VIEW.height * 0.3];
+  // Antes de grabar: el primer cuadro es la miniatura y lleva el título.
+  await caption("Nuevo: tu primera medición, guiada", "Un minuto, y con tus manos");
+  await ev(() => window.tour.offer("", false));
+  await warmup(far);
+  const title = () => ev(() => document.querySelector(".tour:not([hidden]) .tour-title")?.textContent ?? "");
+  async function expectStep(t) {
+    if (!(await title()).startsWith(t)) throw new Error(`Se esperaba «${t}» y la tarjeta dice «${await title()}»`);
+  }
+  const ring = () => elXY(".tour-ring i");
+  const VIEW_CHANGE = 1.7; // 0,6 s de espera y 0,9 s de cámara.
+
+  mark("oferta");
+  await camTo(general, 2.6, { curve: easeOut });
+  await expectStep("Primera");
+  await clickOn(".tour .primary", 0.8, 0.3);
+  await caption(null);
+
+  mark("llave");
+  await hold(1.3);
+  await expectStep("Paso 1");
+  await clickOn("dial+", 0.7, 0.35);
+  await click(0.3);
+
+  mark("puntas");
+  for (const [step, next] of [["Paso 2", "Paso 3"], ["Paso 3", "Paso 4"]]) {
+    await hold(VIEW_CHANGE);
+    await expectStep(step);
+    await clickOn(await ring(), 0.6, VIEW_CHANGE);
+    await clickOn(await ring(), 0.6, 0.35);
+    await expectStep(next);
+  }
+
+  mark("encender");
+  await hold(VIEW_CHANGE);
+  await clickOn(await ring(), 0.6, 0.5);
+  await expectStep("Listo");
+
+  mark("lectura");
+  await moveTo([VIEW.width * 0.65, VIEW.height * 0.72], 0.9); // Madera: sobre un instrumento mostraría su cartel.
+  await hold(3.4);
+  const volts = await ev(() => window.__capture.bench.dmm.display.value);
+  if (!(volts > 4.8 && volts < 5.2)) throw new Error(`El multímetro no marca los 5 V (${volts})`);
+  await clickOn(".tour .primary", 0.7, 1.3);
+  if (await title()) throw new Error("La tarjeta no se cerró");
+
+  mark("final");
+  await card("Mesa de electrónica 3D", `Entrá y medí: funciona en el navegador, también en el celular<br><code>${LINK || "mesa-electronica-3d.vercel.app"}</code>`, "v0.7.0");
+  await camTo({ pos: [0.06, 1.06, 0.86], target: [0.05, 0.71, 0.0] }, 2.6, { curve: (t) => t });
+  await hold(0.6);
+}
+
+const GUIONES = { showcase: guionShowcase, led: guionLed, osciloscopio: guionOsciloscopio, transistores: guionTransistores, novedades: guionNovedades, armado: guionArmado, recorrido: guionRecorrido };
 if (!GUIONES[GUION]) throw new Error(`Guion desconocido: ${GUION} (hay: ${Object.keys(GUIONES).join(", ")})`);
 await GUIONES[GUION]();
 

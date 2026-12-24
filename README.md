@@ -58,6 +58,7 @@ pnpm record:osc              # -> media/osciloscopio.mp4: clip de 18 s del filtr
 pnpm record:bjt              # -> media/transistores.mp4: clip de 21 s del emisor común (ganancia, recorte y AUTOSET)
 pnpm record:novedades        # -> media/novedades.mp4: clip de 39 s de la v0.5.0 (un ejercicio corregido y el emisor común)
 pnpm record:armado           # -> media/armado.mp4: clip de 34 s de la v0.6.0 (armado libre y práctico compartido)
+pnpm record:recorrido        # -> media/recorrido.mp4: clip de 30 s de la v0.7.0 (el recorrido de la primera visita)
 node tools/record-showcase.mjs --url tu-dominio.app   # texto de la placa final
 ```
 

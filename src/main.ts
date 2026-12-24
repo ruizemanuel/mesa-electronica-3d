@@ -1385,6 +1385,7 @@ if (import.meta.env.DEV || CAPTURE) {
     VIEWS,
     THREE,
     quality,
+    tour,
     exercise: () => session,
     async shareCurrent(): Promise<string> {
       const link = `${location.origin}${location.pathname}?practico=${await encodeCircuit(freeFromGuided(bench, 1234))}`;

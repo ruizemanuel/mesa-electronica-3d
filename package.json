@@ -19,6 +19,7 @@
     "record:bjt": "node tools/record-showcase.mjs --guion transistores",
     "record:novedades": "node tools/record-showcase.mjs --guion novedades",
     "record:armado": "node tools/record-showcase.mjs --guion armado",
+    "record:recorrido": "node tools/record-showcase.mjs --guion recorrido",
     "assets:optimize": "node tools/optimize_models.mjs"
   },
   "dependencies": {
