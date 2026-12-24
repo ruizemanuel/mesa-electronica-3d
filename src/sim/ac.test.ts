@@ -34,6 +34,14 @@ describe("Análisis AC (pequeña señal)", () => {
     expect(mag(sG.v("out"))).toBeLessThan(Math.SQRT1_2 + 0.01);
   });
 
+  it("un cable ideal une los nodos, y suelto no hace singular la matriz", () => {
+    const net = new Netlist().v("V", "a", "0", 0).c("C1", "a", "m", 10e-9).c("C2", "n", "0", 40e-9).wire("m", "n").wire("x", "y");
+    const s = acSolve(net, "0", 5e3, "V");
+    expect(mag(s.v("m"))).toBeCloseTo(0.2, 6);
+    expect(s.v("n")).toEqual(s.v("m"));
+    expect(mag(s.vab("x", "y"))).toBe(0);
+  });
+
   it("divisor capacitivo: C1/(C1+C2) a cualquier frecuencia", () => {
     const net = new Netlist().v("V", "a", "0", 0).c("C1", "a", "m", 10e-9).c("C2", "m", "0", 40e-9);
     for (const f of [50, 5e3, 1e6]) expect(mag(acSolve(net, "0", f, "V").v("m"))).toBeCloseTo(0.2, 6);

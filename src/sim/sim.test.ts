@@ -28,6 +28,24 @@ describe("MNA", () => {
     const s = solve(net, "0");
     expect(Math.abs(s.v("x"))).toBeLessThan(1e-6);
   });
+
+  it("un cable ideal une los nodos: la misma tensión en las dos puntas, también a través de otro cable o de masa", () => {
+    const net = new Netlist().v("V1", "in", "0", 10).r("R1", "in", "a", 1000).r("R2", "c", "g", 3000);
+    net.wire("a", "b").wire("b", "c").wire("g", "0");
+    const s = solve(net, "0");
+    close(s.v("c"), 7.5);
+    expect(s.v("a")).toBe(s.v("c"));
+    expect(s.v("b")).toBe(s.v("c"));
+    expect(s.v("g")).toBe(0);
+    close(s.iR("R1"), 2.5e-3);
+  });
+
+  it("un cable ideal sin nada más conectado no hace singular la matriz", () => {
+    const net = new Netlist().v("V1", "a", "0", 5).r("R1", "a", "0", 100).wire("x", "y");
+    const s = solve(net, "0");
+    close(s.iR("R1"), 0.05);
+    expect(s.vab("x", "y")).toBe(0);
+  });
 });
 
 describe("Resistores", () => {
@@ -131,6 +149,31 @@ describe("Circuitos", () => {
     const sum = t.parts.reduce((s, p) => s + p.i, 0);
     close(t.itotal, sum, 1e-6);
     close(t.itotal, 5 / 1000 + 5 / 2200 + 5 / 4700, 1e-6);
+  });
+
+  it("la teoría se puede calcular con cualquier combinación de puentes quitados", () => {
+    for (const c of CIRCUITS) {
+      const b = new Bench();
+      b.loadCircuit(c);
+      const ids = c.jumpers.map((j) => j.id);
+      for (let m = 0; m < 1 << ids.length; m++) {
+        ids.forEach((id, k) => b.jumperPresent.set(id, !(m & (1 << k))));
+        const off = `${c.id} sin ${ids.filter((_, k) => m & (1 << k)).join(", ") || "quitar nada"}`;
+        expect(() => b.theory(), off).not.toThrow();
+        expect(Number.isFinite(b.theory().itotal), off).toBe(true);
+      }
+    }
+  });
+
+  it("con el circuito abierto en las dos puntas, la teoría da corriente cero", () => {
+    const b = new Bench();
+    b.loadCircuit("pote");
+    b.jumperPresent.set("J1", false);
+    b.jumperPresent.set("J3", false);
+    const t = b.theory();
+    expect(Math.abs(t.itotal)).toBeLessThan(1e-9);
+    for (const p of t.parts) expect(p.i).toBeLessThan(1e-9);
+    for (const p of t.pots) expect(Math.abs(p.iaw)).toBeLessThan(1e-9);
   });
 });
 

@@ -423,3 +423,40 @@ describe("Una sola pinza del generador", () => {
     expect(Number.isFinite(none.truth().itotal)).toBe(true);
   });
 });
+
+describe("Teoría en el armado libre", () => {
+  const theory = (fc: FreeCircuit) => {
+    const b = new Bench();
+    b.loadCircuit(fc.def);
+    return b.theory();
+  };
+  const divider = () => {
+    let fc = put(put(emptyFree(SEED), "resistor", ["5d", "9d"]), "resistor", ["9c", "13c"]);
+    fc = addJumper(fc, "RT+:5", "5a");
+    return addJumper(fc, "13a", "RB-:14");
+  };
+
+  it("un puente suelto no cambia nada, ni en el protoboard vacío ni al lado de un circuito", () => {
+    expect(theory(addJumper(emptyFree(SEED), "10a", "14a")).itotal).toBeCloseTo(0, 9);
+    const base = theory(divider());
+    const t = theory(addJumper(divider(), "20a", "24a"));
+    expect(base.itotal).toBeCloseTo(5 / 2000, 9);
+    expect(t.itotal).toBeCloseTo(5 / 2000, 9);
+    for (const p of t.parts) expect(p.v).toBeCloseTo(2.5, 6);
+  });
+
+  it("con las pinzas del generador al aire o en un circuito sin masa", () => {
+    for (const which of ["pos", "neg"] as const) {
+      const b = new Bench();
+      b.loadCircuit(setGenClip(divider(), which, "28a").def);
+      b.gen.setOutput(true);
+      expect(b.theory().itotal, which).toBeCloseTo(5 / 2000, 9);
+    }
+  });
+
+  it("con un puente que pone en corto la fuente, la corriente es enorme pero finita", () => {
+    const t = theory(addJumper(divider(), "RT+:10", "RB-:10"));
+    expect(Number.isFinite(t.itotal)).toBe(true);
+    expect(t.itotal).toBeGreaterThan(1e3);
+  });
+});

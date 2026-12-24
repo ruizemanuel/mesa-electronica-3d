@@ -101,8 +101,10 @@ export class Transient {
   constructor(net: Netlist, ground: NodeId, h: number, gmin = GMIN) {
     if (!(h > 0)) throw new Error(`Paso inválido: ${h}`);
     this.h = h;
-    const idx = (n: NodeId): number => {
-      if (n === ground) return -1;
+    const gnd = net.node(ground);
+    const idx = (name: NodeId): number => {
+      const n = net.node(name);
+      if (n === gnd) return -1;
       let k = this.nodeIndex.get(n);
       if (k === undefined) {
         k = this.nodeIndex.size;
@@ -129,6 +131,7 @@ export class Transient {
       }
     }
     const n = this.nodeIndex.size;
+    net.indexWired(this.nodeIndex);
     const N = n + vsrc.length;
     this.N = N;
     const A = new Float64Array(N * N);

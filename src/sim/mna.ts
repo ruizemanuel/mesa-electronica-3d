@@ -75,6 +75,29 @@ export const VT_25 = (1.380649e-23 * 298.15) / 1.602176634e-19;
 
 export class Netlist {
   readonly elements: Element[] = [];
+  private readonly wired = new Map<NodeId, NodeId>();
+
+  /**
+   * Cable ideal: los dos nodos pasan a ser uno. Con 1 µΩ no alcanza: sumado a 1 MS, `gmin` se pierde en el
+   * redondeo y un cable suelto deja singular la matriz.
+   */
+  wire(a: NodeId, b: NodeId): this {
+    const from = this.node(a);
+    const to = this.node(b);
+    if (from === to) return this;
+    for (const [n, r] of this.wired) if (r === from) this.wired.set(n, to);
+    this.wired.set(from, to);
+    return this;
+  }
+  node(n: NodeId): NodeId {
+    return this.wired.get(n) ?? n;
+  }
+  indexWired(nodeIndex: Map<NodeId, number>): void {
+    for (const [n, r] of this.wired) {
+      const k = nodeIndex.get(r);
+      if (k !== undefined) nodeIndex.set(n, k);
+    }
+  }
 
   r(id: string, a: NodeId, b: NodeId, ohms: number): this {
     if (!(ohms > 0)) throw new Error(`Resistencia ${id} inválida: ${ohms}`);
@@ -380,8 +403,10 @@ export function pnjlim(vnew: number, vold: number, nvt: number, vcrit: number): 
 
 export function solve(net: Netlist, ground: NodeId, gmin = GMIN, opts: SolveOptions = {}): Solution {
   const nodeIndex = new Map<NodeId, number>();
-  const idx = (n: NodeId): number => {
-    if (n === ground) return -1;
+  const gnd = net.node(ground);
+  const idx = (name: NodeId): number => {
+    const n = net.node(name);
+    if (n === gnd) return -1;
     let k = nodeIndex.get(n);
     if (k === undefined) {
       k = nodeIndex.size;
@@ -412,6 +437,7 @@ export function solve(net: Netlist, ground: NodeId, gmin = GMIN, opts: SolveOpti
     }
   }
   const n = nodeIndex.size;
+  net.indexWired(nodeIndex);
   const m = vsrc.length;
   const N = n + m;
   const A = new Float64Array(N * N);

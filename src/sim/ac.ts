@@ -40,8 +40,10 @@ export interface AcOptions {
 export function acSolve(net: Netlist, ground: NodeId, freq: number, source: string, opts: AcOptions = {}): AcSolution {
   const gmin = opts.gmin ?? GMIN;
   const nodeIndex = new Map<NodeId, number>();
-  const idx = (n: NodeId): number => {
-    if (n === ground) return -1;
+  const gnd = net.node(ground);
+  const idx = (name: NodeId): number => {
+    const n = net.node(name);
+    if (n === gnd) return -1;
     let k = nodeIndex.get(n);
     if (k === undefined) {
       k = nodeIndex.size;
@@ -68,6 +70,7 @@ export function acSolve(net: Netlist, ground: NodeId, freq: number, source: stri
   }
   if (!net.elements.some((e) => e.kind === "V" && e.id === source)) throw new Error(`Fuente ${source} inexistente`);
   const n = nodeIndex.size;
+  net.indexWired(nodeIndex);
   const N = n + nv;
   const M = 2 * N;
   const A = new Float64Array(M * M);

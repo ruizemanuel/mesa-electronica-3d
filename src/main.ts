@@ -1291,11 +1291,11 @@ if (CAPTURE) {
   if (import.meta.env.DEV) Object.assign(window, { adaptive });
   let last = performance.now();
   const loop = (now: number) => {
+    requestAnimationFrame(loop); // Va primero para que un error en un cuadro no detenga la mesa.
     const raw = (now - last) / 1000;
     last = now;
     adaptive.tick(raw);
     stepFrame(Math.min(0.1, raw));
-    requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
 }

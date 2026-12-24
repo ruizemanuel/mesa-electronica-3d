@@ -509,14 +509,16 @@ export class Bench {
     const withDmm = opts.withDmm ?? true;
     const ideal = opts.ideal ?? false;
     const net = new Netlist();
-    const small = (r: number) => (ideal ? 1e-6 : r);
-    net.r("lead:psu+", "psu+", "RT+", small(LEAD_PSU));
-    net.r("lead:psu-", "psu-", "RB-", small(LEAD_PSU));
+    const wire = (id: string, x: string, y: string, ohms: number) => (ideal ? net.wire(x, y) : net.r(id, x, y, ohms));
+    // Ideales, los de la fuente siguen con 1 µΩ: así un puente entre los rieles da una corriente enorme y no un
+    // lazo sin solución.
+    net.r("lead:psu+", "psu+", "RT+", ideal ? 1e-6 : LEAD_PSU);
+    net.r("lead:psu-", "psu-", "RB-", ideal ? 1e-6 : LEAD_PSU);
     for (const j of this.circuit.jumpers) {
       if (!this.jumperPresent.get(j.id)) continue;
       const a = netOfHole(j.a);
       const b = netOfHole(j.b);
-      if (a !== b) net.r(`jumper:${j.id}`, a, b, small(JUMPER));
+      if (a !== b) wire(`jumper:${j.id}`, a, b, JUMPER);
     }
     // Sin `partsOf`, que arma un arreglo: `build` corre en cada cuadro.
     const parts = this.circuit.parts;
@@ -574,11 +576,11 @@ export class Bench {
     // Con OUTPUT apagado, el relé desconecta la salida.
     const g = this.circuit.gen;
     if (g) {
-      if (g.neg) net.r("lead:gen-", EARTH, netOfHole(g.neg), small(LEAD_GEN));
+      if (g.neg) wire("lead:gen-", EARTH, netOfHole(g.neg), LEAD_GEN);
       if (this.gen.output) {
         net.v("gen:V", "gen:int", EARTH, opts.genValue ?? this.gen.valueAt(this.genStep / this.genSteps));
         net.r("gen:rout", "gen:int", "gen:out", ideal ? this.gen.rout : this.gen.rout);
-        if (g.pos) net.r("lead:gen+", "gen:out", netOfHole(g.pos), small(LEAD_GEN));
+        if (g.pos) wire("lead:gen+", "gen:out", netOfHole(g.pos), LEAD_GEN);
       }
     }
     if (!ideal) {

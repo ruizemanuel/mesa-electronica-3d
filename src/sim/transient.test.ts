@@ -57,6 +57,14 @@ describe("Transitorio: capacitor con modelo de compañía", () => {
     expect(sys.vC("C")).toBeCloseTo(10 * Math.exp(-2), 3);
   });
 
+  it("un cable ideal une los nodos también en el transitorio", () => {
+    const sys = new Transient(new Netlist().v("V", "in", "0", 6).r("R1", "in", "a", 1000).r("R2", "b", "0", 2000).wire("a", "b").wire("x", "y"), "0", 1e-6);
+    sys.step();
+    sys.commit();
+    expect(sys.v("a")).toBeCloseTo(4, 6);
+    expect(sys.v("b")).toBe(sys.v("a"));
+  });
+
   it("sin ringing: tras un salto, unos pasos de Euler implícito evitan que la corriente oscile", () => {
     // Un sistema rígido: τ = 0,5 µs ≪ h = 100 µs.
     const run = (firstBE: boolean) => {

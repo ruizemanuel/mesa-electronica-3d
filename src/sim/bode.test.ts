@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Bench } from "./bench";
 import { bodePoint, bodeSlope, bodeTheory, logSpace } from "./bode";
+import { addJumper, freeFromGuided } from "./freebuild";
 
 describe("Bode", () => {
   it("un punto anotado: dB = 20·log₁₀(Vpp CH2 / Vpp CH1) y la fase tal cual", () => {
@@ -42,6 +43,23 @@ describe("Bode", () => {
     });
     // El banco del alumno no se toca.
     expect(b.gen.output).toBe(false);
+  });
+
+  it("un puente suelto en el protoboard no cambia la curva teórica", () => {
+    const guided = new Bench();
+    guided.loadCircuit("pasabajos");
+    const fc = freeFromGuided(guided, 1);
+    const curve = (def: typeof fc.def) => {
+      const b = new Bench();
+      b.loadCircuit(def);
+      return bodeTheory(b, [100, 1600, 20000]);
+    };
+    const base = curve(fc.def);
+    expect(base).toHaveLength(3);
+    curve(addJumper(fc, "28a", "30a").def).forEach((p, i) => {
+      expect(p.db).toBeCloseTo(base[i].db, 9);
+      expect(p.deg!).toBeCloseTo(base[i].deg!, 9);
+    });
   });
 
   it("sin generador o sin las dos puntas del osciloscopio no hay curva", () => {

@@ -72,6 +72,8 @@ Cada juntura tiene una clave (`D1`, `Q1:be`, `Q1:bc`). Con ella se guarda su úl
 
 **gmin.** Como SPICE, agrega 1 pS de cada nodo a masa y en paralelo con cada juntura. Sin eso, un nodo flotante haría singular la matriz. A cambio, un circuito abierto no da cero justo, sino unos pA. Lo que queda por debajo de 1 fA, 1 fV o 1 fW es ruido numérico, y `formatSI` lo muestra como 0.
 
+**Cables ideales.** `Netlist.wire` une dos nodos en uno solo, sin resistencia. Lo usa la teoría para los puentes y los cables del generador. Un cable de 1 µΩ no sirve: su conductancia de 1 MS tapa el pS de gmin en el redondeo, y un puente suelto deja singular la matriz. Los cables de la fuente sí quedan en 1 µΩ, para que un puente entre los rieles dé una corriente enorme y no un lazo sin solución.
+
 **Newton-Raphson.** Con un diodo o un transistor el sistema deja de ser lineal. En cada iteración, cada rama se reemplaza por su modelo linealizado, i ≈ ieq + Σ g·vj: una fuente de corriente más transconductancias controladas por las junturas. Dos cuidados evitan que la exponencial lo haga diverger:
 
 - El salto de tensión de cada juntura se limita como en SPICE 3 (`pnjlim`).
