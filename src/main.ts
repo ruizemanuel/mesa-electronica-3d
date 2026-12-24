@@ -569,6 +569,8 @@ const panel = new Panel(
     panel.render();
     syncUrl();
     tour.start();
+    // `render` rehízo el panel, y con él el botón que tenía el foco.
+    tour.focus();
   },
   },
   scope3d.screen,
@@ -1332,7 +1334,7 @@ function stepFrame(dt: number): void {
     tour.update(0.2);
     panel.setHint(tour.hint() ?? hints.compute());
   }
-  world.tick(dt);
+  if (world.tick(dt) && (holding || editor?.hold)) picker.refresh();
   tour.place(dt);
   shadowInvalidator.check();
   world.renderer.render(scene, camera);

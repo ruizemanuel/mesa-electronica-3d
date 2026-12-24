@@ -52,7 +52,7 @@ Los dos lados de R1 son la tira 14a–e y la 14f–j. También valen los puntos 
 
 **El paso sale del estado de la mesa, no de una cuenta de clics.** Es el primero de la lista que todavía no se cumple. Así vale hacerlo en la mesa, en el panel o con el teclado, y también en otro orden; si el visitante deshace algo, el recorrido vuelve a ese paso.
 
-**El final queda fijo.** Una vez alcanzado no vuelve a un paso anterior: la guía pide después apagar la fuente, quitar J1 y pasar a mA, y el recorrido no puede protestar por eso. La tarjeta se cierra con sus botones, o sola en cuanto el visitante toca la llave, una punta, un puente o la fuente.
+**El final queda fijo.** Una vez alcanzado no vuelve a un paso anterior: la guía pide después apagar la fuente, quitar J1 y pasar a mA, y el recorrido no puede protestar por eso. La tarjeta se cierra con sus botones, o sola en cuanto el visitante toca la llave, HOLD, REL, una punta, un puente o la fuente.
 
 **Dos encuadres para las puntas.** En la vista Protoboard, las puntas en reposo quedan fuera de cuadro. Mientras no hay una punta en la mano, la cámara muestra juntos el protoboard y las puntas, con el anillo en la que hay que tomar. Al tomarla, va a la vista Protoboard, con el anillo en la tira. Ese encuadre es propio del recorrido: no suma un botón de vista ni una tecla.
 
@@ -65,6 +65,7 @@ Los dos lados de R1 son la tira 14a–e y la 14f–j. También valen los puntos 
 - **Punta roja en mA o en 10A.** Es parte del paso 1: la tarjeta pide pasarla a VΩ.
 - **La fuente está prendida y el multímetro no marca.** Pasa con HOLD o REL puestos, o con la fuente en 0 V o limitando la corriente. Si un segundo después de prenderla no hay lectura, la tarjeta lo dice y pide revisar esas tres cosas. «Hacelo por mí» saca HOLD y REL y vuelve la fuente a 5 V y 0,1 A.
 - **Puente J1 o J2 quitado.** Tiene prioridad sobre cualquier paso, porque sin él la lectura sería 0. La tarjeta pide reponerlo.
+- **Una punta en la mano.** Va antes que todo, también que el puente: cualquier clic la suelta, así que la tarjeta pide apoyarla. Tomar de nuevo una punta ya apoyada vuelve a su paso.
 - **Cambio de circuito o de modo.** El recorrido se cierra sin aviso.
 
 ## La tarjeta
@@ -102,7 +103,7 @@ La pista del panel muestra el mismo texto que la tarjeta en los cuatro pasos, y 
 
 ### Accesibilidad
 
-- La tarjeta es una región con nombre y anuncia cada paso (`aria-live="polite"`). No atrapa el foco ni lo toma al aparecer.
+- La tarjeta es una región con nombre y anuncia cada paso (`aria-live="polite"`). No atrapa el foco ni lo toma al aparecer; sí al repetir el recorrido desde «Controles», porque el visitante lo pidió.
 - Va antes que el panel en el orden de Tab. «Hacelo por mí» conserva el foco de un paso al otro: con Tab y Enter se completa todo el recorrido.
 - Apoyar una punta en un agujero necesita puntero. Con el teclado, ese paso se hace con «Hacelo por mí».
 - El pulso del anillo se apaga con `prefers-reduced-motion`.

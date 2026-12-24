@@ -37,6 +37,8 @@ body {
 #viewport canvas {
   display: block;
   outline: none;
+  /* Chrome de Android pinta de celeste toda la vista 3D en cada toque. */
+  -webkit-tap-highlight-color: transparent;
 }
 body.holding #viewport canvas {
   cursor: crosshair !important;

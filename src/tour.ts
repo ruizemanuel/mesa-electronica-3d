@@ -35,6 +35,7 @@ export interface TourDeps {
 export interface Tour {
   offer(search: string, capture: boolean): void;
   start(): void;
+  focus(): void;
   hint(): string | null;
   /** Unas veces por segundo, junto con el panel. */
   update(dt: number): void;
@@ -44,7 +45,7 @@ export interface Tour {
 
 const PROBES_VIEW: CameraView = { name: "Puntas", pos: [0.095, 0.95, 0.42], target: [0.095, 0.67, 0.155], width: 0.34 };
 const VIEW_DELAY = 0.6;
-/** En ms: el segundo toque de un doble clic no puede hacer también el paso siguiente. */
+/** En ms: el segundo toque de un doble clic no puede hacer el paso siguiente ni cerrar el final. */
 const REPEAT_GUARD = 600;
 const PROBE_GRIP = 55 * MM;
 const store = () => localStorage;
@@ -128,6 +129,7 @@ export function createTour(deps: TourDeps): Tour {
   }
 
   function doStep(st: TourState): void {
+    deps.setHolding(null);
     switch (st.kind) {
       case "jumper":
         deps.toggleJumper(st.ring);
@@ -138,7 +140,6 @@ export function createTour(deps: TourDeps): Tour {
         break;
       case "take":
       case "place":
-        deps.setHolding(null);
         deps.placeProbe(st.probe, { kind: "hole", hole: TOUR_HOLE[st.side] });
         break;
       case "output":
@@ -177,6 +178,7 @@ export function createTour(deps: TourDeps): Tour {
     run.tick(dt, deps.holding, deps.exercise);
     // Usar la mesa sin contestar también es una respuesta.
     if (before === "offer" && run.phase === "closed") markSeen(store);
+    if (before === "steps" && run.phase === "fin") lastMain = performance.now();
     render();
   }
 
@@ -221,6 +223,7 @@ export function createTour(deps: TourDeps): Tour {
       render();
     },
     start,
+    focus: () => card.focus(),
     hint: () => (run.phase === "steps" && run.state ? `<span class="i">💡</span> ${tourText(run.state, IS_TOUCH)}` : null),
     update,
     place,

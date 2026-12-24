@@ -34,6 +34,7 @@ export class Picker {
   private hovered: PickHit | null = null;
   private down: { x: number; y: number; p: PickHit | null; dragging: boolean; lastY: number; touch: boolean } | null = null;
   private aim: { id: number } | null = null;
+  private last: PointerEvent | null = null;
   private readonly tip: HTMLDivElement;
   private readonly aimEl: HTMLDivElement;
   private tipTimer = 0;
@@ -63,6 +64,7 @@ export class Picker {
       this.h.contextMenu?.();
     });
     dom.addEventListener("pointerleave", () => {
+      if (!this.aim) this.last = null;
       this.tip.style.opacity = "0";
     });
   }
@@ -88,6 +90,7 @@ export class Picker {
   }
 
   private aimUpdate(e: PointerEvent): void {
+    this.last = e;
     const pt = this.aimPoint(e);
     const p = this.pick(pt);
     this.h.move?.(p, e);
@@ -99,6 +102,7 @@ export class Picker {
 
   private endAim(): void {
     this.aim = null;
+    this.last = null;
     this.controls.enabled = true;
     this.aimEl.classList.remove("on");
     this.tip.style.opacity = "0";
@@ -126,6 +130,7 @@ export class Picker {
       this.showTip(this.down.p, e);
       return;
     }
+    this.last = e.pointerType === "touch" ? null : e;
     const tol = this.down?.touch ? 10 : 4;
     if (this.down && !this.down.dragging && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > tol && this.down.p && this.h.canDrag?.(this.down.p)) {
       this.down.dragging = true;
@@ -222,7 +227,10 @@ export class Picker {
     }
   }
 
-  refreshTip(e: PointerEvent): void {
-    this.onMove(e);
+  /** Con el puntero quieto y la cámara en movimiento, lo que hay debajo cambia sin ningún evento. */
+  refresh(): void {
+    if (!this.last || this.down) return;
+    this.camera.updateMatrixWorld();
+    this.onMove(this.last);
   }
 }

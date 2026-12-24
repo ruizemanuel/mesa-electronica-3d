@@ -103,6 +103,10 @@ export class TourCard {
     this.altBtn = $<HTMLButtonElement>("button.ghost");
     this.mainBtn.addEventListener("click", () => act.main());
     this.altBtn.addEventListener("click", () => act.alt());
+    // Con Enter apretado, el navegador repite el clic y haría un paso tras otro.
+    this.root.addEventListener("keydown", (e) => {
+      if (e.repeat && e.key === "Enter") e.preventDefault();
+    });
     this.status = document.createElement("p");
     this.status.className = "sr-only";
     this.status.setAttribute("role", "status");
@@ -125,6 +129,10 @@ export class TourCard {
       this.shown = key;
       this.status.textContent = `${v.title}. ${this.text.textContent}`;
     }
+  }
+
+  focus(): void {
+    this.mainBtn.focus({ preventScroll: true });
   }
 
   hide(): void {

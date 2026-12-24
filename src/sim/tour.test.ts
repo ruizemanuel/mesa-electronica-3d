@@ -140,6 +140,27 @@ describe("tourState: las puntas", () => {
     expect(estado(b, "black")).toEqual({ step: 2, kind: "place", ring: "bottom", probe: "black", side: "bottom" });
   });
 
+  it("lo que está en la mano va primero: con un puente quitado o sin la llave, pide apoyar la punta", () => {
+    const b = mesa();
+    expect(estado(b, "red")).toEqual({ step: 1, kind: "place", ring: "top", probe: "red", side: "top" });
+    llave(b);
+    roja(b);
+    b.jumperPresent.set("J1", false);
+    expect(estado(b, "black")).toEqual({ step: 3, kind: "place", ring: "bottom", probe: "black", side: "bottom" });
+  });
+
+  it("una punta apoyada que se vuelve a tomar deja de contar como apoyada", () => {
+    const b = mesa();
+    llave(b);
+    roja(b);
+    negra(b);
+    expect(estado(b, "black")).toEqual({ step: 3, kind: "place", ring: "bottom", probe: "black", side: "bottom" });
+    expect(estado(b, "red")).toEqual({ step: 2, kind: "place", ring: "top", probe: "red", side: "top" });
+    output(b);
+    correr(b);
+    expect(estado(b, "black").kind).toBe("place");
+  });
+
   it("una punta del osciloscopio en la mano no cambia el paso", () => {
     const b = mesa();
     llave(b);
@@ -164,7 +185,7 @@ describe("tourState: la mesa no da lectura", () => {
     roja(b);
     b.jumperPresent.set("J1", true);
     b.jumperPresent.set("J2", false);
-    expect(estado(b, "black")).toEqual({ step: 3, kind: "jumper", ring: "J2" });
+    expect(estado(b)).toEqual({ step: 3, kind: "jumper", ring: "J2" });
     negra(b);
     expect(estado(b)).toEqual({ step: 4, kind: "jumper", ring: "J2" });
   });
@@ -324,6 +345,27 @@ describe("TourRun", () => {
     tick(run, b);
     expect(run.phase).toBe("closed");
     tick(run, b, 1);
+    expect(run.phase).toBe("closed");
+  });
+
+  it.each(["HOLD", "REL"] as const)("poner %s cierra el final: la lectura deja de ser la de R1", (boton) => {
+    const { b, run } = terminado();
+    if (boton === "HOLD") b.dmm.pressHold();
+    else b.dmm.pressRel();
+    tick(run, b);
+    expect(run.phase).toBe("closed");
+  });
+
+  it("si se llega con una punta del osciloscopio en la mano, el final no se cierra solo", () => {
+    const b = mesa();
+    const run = new TourRun(b);
+    run.start();
+    for (const paso of [llave, roja, negra, output]) paso(b);
+    tick(run, b, 1, "ch1");
+    expect(run.phase).toBe("fin");
+    tick(run, b, 0.2, null);
+    expect(run.phase).toBe("fin");
+    tick(run, b, 0.2, "ch1");
     expect(run.phase).toBe("closed");
   });
 

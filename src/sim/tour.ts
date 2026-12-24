@@ -11,7 +11,7 @@ export type TourState =
   | { step: 1; kind: "jack"; ring: "jack" }
   | { step: 1; kind: "dial"; ring: "dial"; turns: number }
   | { step: 2 | 3; kind: "take"; ring: ProbeColor; probe: ProbeColor; side: TourSide; where: ProbeTarget }
-  | { step: 2 | 3; kind: "place"; ring: TourSide; probe: ProbeColor; side: TourSide }
+  | { step: 1 | 2 | 3; kind: "place"; ring: TourSide; probe: ProbeColor; side: TourSide }
   | { step: 4; kind: "output"; ring: "output" }
   | { step: 4; kind: "wait" | "noReading"; ring: null }
   | { step: "fin"; kind: "done"; ring: null; reversed: boolean };
@@ -31,10 +31,18 @@ const opposite = (s: TourSide): TourSide => (s === "top" ? "bottom" : "top");
 /** `waited`: segundos en el paso 4 con la fuente prendida y sin lectura. */
 export function tourState(b: Bench, holding: ProbeId | null, waited: number): TourState {
   const d = b.dmm;
-  const red = sideOf(b, b.probes.red);
-  const black = sideOf(b, b.probes.black);
+  const held = holding === "red" || holding === "black" ? holding : null;
+  const red = held === "red" ? null : sideOf(b, b.probes.red);
+  const black = held === "black" ? null : sideOf(b, b.probes.black);
   const meterReady = d.dial === "VDC" && d.red === "VOhm";
   const step = !meterReady ? 1 : !red ? 2 : black !== opposite(red) ? 3 : 4;
+  const sideFor = (c: ProbeColor): TourSide => {
+    const other = c === "red" ? black : red;
+    return other ? opposite(other) : c === "red" ? "top" : "bottom";
+  };
+
+  // Con una punta en la mano, cualquier clic la suelta: pedir otra cosa la haría fallar.
+  if (held && step !== 4) return { step, kind: "place", ring: sideFor(held), probe: held, side: sideFor(held) };
 
   const removed = b.circuit.jumpers.find((j) => !b.jumperPresent.get(j.id));
   if (removed) return { step, kind: "jumper", ring: removed.id };
@@ -44,11 +52,8 @@ export function tourState(b: Bench, holding: ProbeId | null, waited: number): To
     return { step, kind: "dial", ring: "dial", turns: DIAL_POSITIONS.indexOf("VDC") - DIAL_POSITIONS.indexOf(positionOf(d.dial)) };
   }
   if (step === 2 || step === 3) {
-    const held = holding === "red" || holding === "black" ? holding : null;
-    const probe = held ?? (step === 2 ? "red" : "black");
-    const other = probe === "red" ? black : red;
-    const side = other ? opposite(other) : probe === "red" ? "top" : "bottom";
-    return held ? { step, kind: "place", ring: side, probe, side } : { step, kind: "take", ring: probe, probe, side, where: b.probes[probe] };
+    const probe = step === 2 ? "red" : "black";
+    return { step, kind: "take", ring: probe, probe, side: sideFor(probe), where: b.probes[probe] };
   }
   if (!b.psu.output) return { step, kind: "output", ring: "output" };
   const v = d.display.on && !d.hold && d.relRef === null ? d.display.value : null;
@@ -63,6 +68,7 @@ export class TourRun {
   state: TourState | null = null;
   private waited = 0;
   private touched = "";
+  private held: ProbeId | null = null;
 
   constructor(private readonly bench: Bench) {}
 
@@ -80,7 +86,9 @@ export class TourRun {
   tick(dt: number, holding: ProbeId | null, exercise: boolean): void {
     if (this.phase === "closed") return;
     const used = this.phase !== "steps" && this.key() !== this.touched;
-    if (used || exercise || this.bench.circuit.id !== TOUR_CIRCUIT || (this.phase === "fin" && holding)) {
+    const took = this.phase === "fin" && holding !== null && holding !== this.held;
+    this.held = holding;
+    if (used || took || exercise || this.bench.circuit.id !== TOUR_CIRCUIT) {
       this.close();
       return;
     }
@@ -103,6 +111,6 @@ export class TourRun {
   private key(): string {
     const b = this.bench;
     const probes = PROBE_IDS.map((p) => b.netOf(b.probes[p], "libre")).join();
-    return [b.circuit.id, b.dmm.dial, b.dmm.red, probes, [...b.jumperPresent.values()].join(), b.psu.output, b.psu.vset, b.psu.iset].join("|");
+    return [b.circuit.id, b.dmm.dial, b.dmm.red, b.dmm.hold, b.dmm.relRef !== null, probes, [...b.jumperPresent.values()].join(), b.psu.output, b.psu.vset, b.psu.iset].join("|");
   }
 }

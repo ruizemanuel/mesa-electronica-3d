@@ -56,7 +56,8 @@ export interface World {
   setShadowMapSize(size: number): void;
   goTo(view: CameraView, shift?: { x: number; y: number }): void;
   fit(view: CameraView): CameraView;
-  tick(dt: number): void;
+  /** Con true, la cámara se movió por un `goTo`. */
+  tick(dt: number): boolean;
 }
 
 export function createWorld(container: HTMLElement, quality: Quality, opts: { preserveDrawingBuffer?: boolean } = {}): World {
@@ -196,6 +197,7 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
     goTo,
     fit,
     tick(dt: number) {
+      const moved = tween !== null;
       if (tween) {
         tween.t = Math.min(1, tween.t + dt / 0.9);
         const e = tween.t < 0.5 ? 4 * tween.t ** 3 : 1 - (-2 * tween.t + 2) ** 3 / 2;
@@ -204,6 +206,7 @@ export function createWorld(container: HTMLElement, quality: Quality, opts: { pr
         if (tween.t >= 1) tween = null;
       }
       controls.update();
+      return moved;
     },
   };
 }
