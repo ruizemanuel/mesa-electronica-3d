@@ -12,6 +12,7 @@ import { h, type PanelCtx } from "./ctx";
 const pinout = (t: BjtType) => BJT_MODELS[t].pinout.map((x) => x.toUpperCase()).join("-");
 const pct = (pos: number) => `${(Math.round(pos * 1000) / 10).toFixed(1).replace(".", ",")} %`;
 const POWERS: PowerRating[] = [0.25, 0.5, 1, 2];
+const rowOf = (id: string) => `:is(.resistor[data-id="${id}"], .diode[data-did="${id}"], .cap[data-cid="${id}"], .bjt[data-qid="${id}"], .pot[data-pid="${id}"])`;
 
 export class PartsList {
   private els: Record<string, HTMLElement> = {};
@@ -71,12 +72,11 @@ export class PartsList {
           this.renderBjts();
         });
       }
-      row.querySelector("[data-flip]")!.addEventListener("click", () => {
+      this.bindPress(row, q.id, "[data-flip]", () => {
         this.ctx.act.flipBjt(q.id);
         this.renderBjts(); // Cambiaron los agujeros del renglón.
-        wrap.querySelector<HTMLElement>(`[data-qid="${q.id}"] [data-flip]`)?.focus();
       });
-      row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceBjt(q.id));
+      this.bindPress(row, q.id, "[data-replace]", () => this.ctx.act.replaceBjt(q.id));
       this.bindRemove(row, q.id);
       if (q.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
@@ -100,7 +100,7 @@ export class PartsList {
         this.ctx.act.setPotNominal(p.id, Number((e.target as HTMLSelectElement).value));
         this.renderPots();
       });
-      row.querySelector("[data-replace]")?.addEventListener("click", () => this.ctx.act.setPotNominal(p.id));
+      this.bindPress(row, p.id, "[data-replace]", () => this.ctx.act.setPotNominal(p.id));
       this.bindRemove(row, p.id);
       const inp = row.querySelector<HTMLInputElement>("[data-pos]")!;
       inp.addEventListener("input", () => {
@@ -123,9 +123,9 @@ export class PartsList {
         <div class="rhead"><b>${c.id}</b><span class="csym ${part.polarized ? "elec" : ""}"></span><span class="tape">${part.polarized ? "electrolítico" : "cerámico"} · valor tapado</span><span class="rstate" data-state></span></div>
         <div class="rinfo"><span class="small" data-where></span><span>${part.polarized ? `<button class="ghost small" data-flip>Dar vuelta</button> ` : ""}<button class="ghost small" data-dis title="Un corto con el destornillador">Descargar</button> <button class="ghost small" data-replace hidden>Reemplazar</button></span></div>
         <div class="rinfo"><span data-temp></span></div>`;
-        row.querySelector("[data-flip]")?.addEventListener("click", () => this.ctx.act.flipCap(c.id));
+        this.bindPress(row, c.id, "[data-flip]", () => this.ctx.act.flipCap(c.id));
         row.querySelector("[data-dis]")!.addEventListener("click", () => this.ctx.act.dischargeCap(c.id));
-        row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceCap(c.id));
+        this.bindPress(row, c.id, "[data-replace]", () => this.ctx.act.replaceCap(c.id));
         if (c.id === this.selectedPart) row.classList.add("selected");
         wrap.appendChild(row);
         continue;
@@ -141,9 +141,9 @@ export class PartsList {
         this.ctx.act.setCap(c.id, Number((e.target as HTMLSelectElement).value));
         this.renderCaps();
       });
-      row.querySelector("[data-flip]")?.addEventListener("click", () => this.ctx.act.flipCap(c.id));
+      this.bindPress(row, c.id, "[data-flip]", () => this.ctx.act.flipCap(c.id));
       row.querySelector("[data-dis]")!.addEventListener("click", () => this.ctx.act.dischargeCap(c.id));
-      row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceCap(c.id));
+      this.bindPress(row, c.id, "[data-replace]", () => this.ctx.act.replaceCap(c.id));
       this.bindRemove(row, c.id);
       if (c.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
@@ -162,8 +162,8 @@ export class PartsList {
         <div class="rhead"><b>${d.id}</b><span class="dsym${m.led ? " led" : ""}" style="--c:${m.light ?? "#1b1b1d"}" title="${diodeLabel(part.type, true)}"></span><span class="small">${diodeLabel(part.type, true)}</span><span class="rstate" data-state></span></div>
         <div class="rinfo"><span class="small" data-where></span><span><button class="ghost small" data-flip>Dar vuelta</button> <button class="ghost small" data-replace hidden>Reemplazar</button></span></div>
         <div class="rinfo"><span data-temp></span></div>`;
-        row.querySelector("[data-flip]")!.addEventListener("click", () => this.ctx.act.flipDiode(d.id));
-        row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceDiode(d.id));
+        this.bindPress(row, d.id, "[data-flip]", () => this.ctx.act.flipDiode(d.id));
+        this.bindPress(row, d.id, "[data-replace]", () => this.ctx.act.replaceDiode(d.id));
         if (d.id === this.selectedPart) row.classList.add("selected");
         wrap.appendChild(row);
         continue;
@@ -179,8 +179,8 @@ export class PartsList {
         this.ctx.act.setDiode(d.id, (e.target as HTMLSelectElement).value as DiodeType);
         this.renderDiodes();
       });
-      row.querySelector("[data-flip]")!.addEventListener("click", () => this.ctx.act.flipDiode(d.id));
-      row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceDiode(d.id));
+      this.bindPress(row, d.id, "[data-flip]", () => this.ctx.act.flipDiode(d.id));
+      this.bindPress(row, d.id, "[data-replace]", () => this.ctx.act.replaceDiode(d.id));
       this.bindRemove(row, d.id);
       if (d.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
@@ -199,7 +199,7 @@ export class PartsList {
         row.innerHTML = `
         <div class="rhead"><b>${r.id}</b><span class="tape">valor tapado con cinta</span><span class="rstate" data-state></span></div>
         <div class="rinfo"><span data-temp></span><button class="ghost small" data-replace hidden>Reemplazar</button></div>`;
-        row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceResistor(r.id));
+        this.bindPress(row, r.id, "[data-replace]", () => this.ctx.act.replaceResistor(r.id));
         if (r.id === this.selectedPart) row.classList.add("selected");
         wrap.appendChild(row);
         continue;
@@ -226,11 +226,19 @@ export class PartsList {
           this.renderResistors();
         }),
       );
-      row.querySelector("[data-replace]")!.addEventListener("click", () => this.ctx.act.replaceResistor(r.id));
+      this.bindPress(row, r.id, "[data-replace]", () => this.ctx.act.replaceResistor(r.id));
       this.bindRemove(row, r.id);
       if (r.id === this.selectedPart) row.classList.add("selected");
       wrap.appendChild(row);
     }
+  }
+
+  /** En el armado libre estas acciones rearman el panel: el foco vuelve al mismo botón de la pieza. */
+  private bindPress(row: HTMLElement, id: string, button: "[data-flip]" | "[data-replace]", run: () => void): void {
+    row.querySelector(button)?.addEventListener("click", () => {
+      run();
+      this.ctx.root.querySelector<HTMLElement>(`${rowOf(id)} ${button}`)?.focus();
+    });
   }
 
   /** En el armado libre cada pieza se puede sacar también sin el mouse. */
@@ -255,9 +263,7 @@ export class PartsList {
     this.renderCaps();
     this.renderBjts();
     this.renderPots();
-    this.ctx.root
-      .querySelector(`.resistor[data-id="${id}"], .diode[data-did="${id}"], .cap[data-cid="${id}"], .bjt[data-qid="${id}"], .pot[data-pid="${id}"]`)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    this.ctx.root.querySelector(rowOf(id))?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   update(showTruth: boolean): void {

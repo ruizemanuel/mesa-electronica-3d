@@ -1100,7 +1100,12 @@ document.addEventListener("change", (e) => {
   if (e.target instanceof HTMLSelectElement) e.target.blur();
 });
 
+// `:focus-visible` no sirve para saberlo: Chrome lo activa con cualquier tecla, también después de un clic.
+let pointerFocus = false;
+window.addEventListener("pointerdown", () => (pointerFocus = true), true);
+
 window.addEventListener("keydown", (e) => {
+  if (/^(Tab|Arrow)/.test(e.key)) pointerFocus = false;
   const target = e.target as HTMLElement;
   // En los campos de texto las teclas son del campo, Ctrl+Z incluido.
   if (target.closest("input, select, textarea") || target.isContentEditable) return;
@@ -1126,6 +1131,8 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === "r" || e.key === "R") setHolding("red");
   else if (e.key === "n" || e.key === "N") setHolding("black");
   else if (e.key === " ") {
+    // Después de un clic el foco queda en el botón, pero el atajo tiene que seguir anotando.
+    if (!pointerFocus && target.closest("button, summary")) return;
     e.preventDefault();
     panel.noteReading();
   } else if (e.key === "o" || e.key === "O") toggleOutput();
